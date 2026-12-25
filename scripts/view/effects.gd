@@ -15,6 +15,8 @@ var _puffs := {}
 var _shells: Array = []  ## [node, velocity, spin, age, height of the ground, bounces]
 var _shell_mesh := CylinderMesh.new()
 var _shell_mat: Material
+var _lever_mesh := BoxMesh.new()
+var _lever_mat: Material
 var _near_flash: StandardMaterial3D  ## for the player's own gun
 var _spark_mat := Materials.glow(Color(1, .7, .3), 6)
 var _quad := QuadMesh.new()
@@ -42,6 +44,8 @@ func _ready() -> void:
 	_shell_mesh.bottom_radius = .0045
 	_shell_mesh.height = .036
 	_shell_mesh.radial_segments = 8
+	_lever_mesh.size = Vector3(.009, .048, .003)
+	_lever_mat = Materials.get_material("metal", Color(.45, .45, .44), .2, .8, false)
 	_shell_mat = Materials.get_material("metal", Color(1.2, .85, .35), .2, .9, false)
 
 
@@ -146,8 +150,10 @@ func impact(point: Vector3, normal: Vector3, kind: String, bullet := true, heard
 ## Gives a live grenade a body, and a sound when it bounces.
 func show_grenade(g: Grenade) -> void:
 	var m := GrenadeModel.new()
-	m.has_pin = false
+	m.fly(g)
 	g.add_child(m)
+	if g.velocity.length() > 1.0:
+		_spring_lever(g)
 	g.bounced.connect(func(speed: float) -> void: Sfx.play_at("grenade_bounce", g.global_position, minf(0, speed * 1.5 - 12), 22))
 
 
@@ -291,6 +297,15 @@ func _mark(point: Vector3, normal: Vector3, width := .11) -> void:
 	d.distance_fade_begin = 28 if width < 1 else 70
 	var side := normal.cross(Vector3.UP if absf(normal.y) < .9 else Vector3.RIGHT).normalized()
 	d.global_transform = Transform3D(Basis(side, normal, side.cross(normal)), point).rotated_local(Vector3.UP, randf() * TAU)
+
+
+## The lever springs off as the grenade leaves the hand.
+func _spring_lever(g: Grenade) -> void:
+	eject_shell(Transform3D(Basis.IDENTITY, g.global_position))
+	var s: Array = _shells[-1]
+	s[0].mesh = _lever_mesh
+	s[0].material_override = _lever_mat
+	s[1] = g.velocity * .35 + Vector3(randf_range(-1, 1), randf_range(1, 2), randf_range(-1, 1))
 
 
 func eject_shell(at: Transform3D) -> void:

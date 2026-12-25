@@ -214,6 +214,8 @@ func _ready() -> void:
 	check(p.state.action == PlayerState.Act.COOK and game.view._throw_arm.visible, "holding G holds the grenade")
 	key(KEY_G, false)
 	await ticks(5)
+	check(p.state.grenades == 2 and game.current.grenades.is_empty(), "letting go swings the arm first")
+	await ticks(8)
 	check(p.state.grenades == 1 and game.current.grenades.size() == 1 and game.current.grenades[0].get_child_count() == 2, "letting go throws it")
 	game.input.yaw = -PI / 2
 	await ticks(210)

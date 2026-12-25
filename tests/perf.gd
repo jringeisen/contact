@@ -127,6 +127,7 @@ func firsts() -> void:
 		me.cmd.grenade = false
 		await watch(n + "strike", func() -> void: me.cmd.melee = true, 5)
 		me.cmd.melee = false
+		await watch(n + "enemy death", func() -> void: foe.take_damage(500, game.player.eye()), 6)
 		await watch(n + "enemy spawn", func() -> void: foe.spawn(Vector3(-27, .05, 6.5), PI / 2), 4)
 		await watch(n + "own spawn", func() -> void: game.player.spawn(Vector3(-34, .05, 5), -PI / 2), 4)
 		await watch(n + "pistol", func() -> void: me.cmd.slot = 1, 8)

@@ -161,6 +161,7 @@ func _begin(info: Dictionary) -> void:
 	current.brains[player] = input
 	view = FirstPersonView.new()
 	view.setup(player, input, effects, current.sides[player.state.team])
+	current.killed.connect(view.on_killed)
 	_round.add_child(view)
 
 	for s in current.soldiers:
@@ -174,6 +175,7 @@ func _begin(info: Dictionary) -> void:
 				_give_to_bot(s)
 		var v := SoldierView.new()
 		v.setup(s, effects, current.sides[s.state.team], s.state.team != player.state.team)
+		current.killed.connect(v.on_killed)
 		_round.add_child(v)
 	for s in current.soldiers:
 		s.fired.connect(_on_fired.bind(s))

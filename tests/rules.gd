@@ -268,9 +268,11 @@ func grenades() -> void:
 	cmd.grenade = true
 	await ticks(1)
 	cmd.grenade = false
-	await ticks(30)
+	await ticks(24)
+	check(a.state.action == PlayerState.Act.THROW and game.grenades.is_empty(), "the arm swings before the grenade leaves the hand")
+	await ticks(16)
 	check(game.grenades.size() == 1 and a.state.grenades == 1, "a tap throws one grenade")
-	await ticks(235)
+	await ticks(225)
 	check(booms.size() == 1 and booms[0].distance_to(a.global_position) > 10, "goes off after its fuse, %.1f m away" % (booms[0].distance_to(a.global_position) if booms else 0.0))
 	# Damage by distance, and cover.
 	var v: Soldier = r[1]
@@ -303,6 +305,16 @@ func grenades() -> void:
 	game.apply_damage(a, v, 500, false)
 	check(game.grenades.size() == 1, "dying with the pin out drops the grenade")
 	cmd.grenade = false
+	await ticks(200)
+	game.grenades.map(func(g: Grenade) -> void: g.free())
+	game.grenades.clear()
+	cmd.grenade = true
+	await ticks(40)
+	cmd.grenade = false
+	await ticks(4)
+	check(a.state.action == PlayerState.Act.THROW and game.grenades.is_empty(), "letting go begins the swing")
+	game.apply_damage(a, v, 500, false)
+	check(game.grenades.size() == 1 and game.grenades[0].velocity.length() < 1.0, "dying in the middle of the swing drops it too")
 	# Thrown hard at every wall, none leaves the level.
 	game.grenades.map(func(g: Grenade) -> void: g.free())
 	game.grenades.clear()

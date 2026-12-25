@@ -202,13 +202,18 @@ func _step_action(cmd: PlayerCommand, delta: float) -> void:
 			if now >= pin:
 				state.fuse -= delta
 				if state.fuse <= 0.0:
-					state.grenades -= 1
-					state.action = PlayerState.Act.NONE
-					game.explode(eye() + view_basis() * Vector3(-.2, -.1, -.4), self)
+					_blow_up_in_hand()
 				elif not cmd.grenade:
-					_throw(view_basis() * Basis(Vector3.RIGHT, THROW_LOFT) * Vector3.FORWARD * Armory.equipment("frag").throw_mps + velocity * .5)
-					_begin(PlayerState.Act.THROW, .45)
+					_begin(PlayerState.Act.THROW, Armory.equipment("frag").throw_s)
 			return
+		PlayerState.Act.THROW:  # the arm swings first; the grenade leaves the hand on the way
+			var at: float = Armory.equipment("frag").release_s
+			if before < at:
+				state.fuse -= delta
+				if state.fuse <= 0.0:
+					_blow_up_in_hand()
+				elif now >= at:
+					_throw(view_basis() * Basis(Vector3.RIGHT, THROW_LOFT) * Vector3.FORWARD * Armory.equipment("frag").throw_mps + velocity * .5)
 		PlayerState.Act.MELEE:
 			var at: float = Armory.equipment("melee").hit_at_s
 			if before < at and now >= at:
@@ -241,11 +246,29 @@ func _swap() -> void:
 	_click = 0.0
 
 
+func _blow_up_in_hand() -> void:
+	state.grenades -= 1
+	state.action = PlayerState.Act.NONE
+	state.action_left = 0.0
+	game.explode(eye() + view_basis() * Vector3(-.2, -.1, -.4), self)
+
+
+## Whether there is a grenade in the hand, pin out or not.
+func holds_grenade() -> bool:
+	return state.action == PlayerState.Act.COOK or (state.action == PlayerState.Act.THROW and state.action_time() < Armory.equipment("frag").release_s)
+
+
+## Whether a grenade with its pin out is still in the hand.
+func holds_live_grenade() -> bool:
+	var frag := Armory.equipment("frag")
+	return (state.action == PlayerState.Act.COOK and state.fuse > 0.0 and state.action_time() >= frag.pin_s) or (state.action == PlayerState.Act.THROW and state.action_time() < frag.release_s)
+
+
 func _throw(speed: Vector3) -> void:
 	state.grenades -= 1
 	# From the left hand, unless that is inside a wall.
 	var from := eye()
-	var hand := from + view_basis() * Vector3(-.18, -.02, -.35)
+	var hand := from + view_basis() * Vector3(-.13, .055, -.50)
 	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, hand, LAYER_WORLD))
 	game.throw_grenade(self, from if hit else hand, speed, state.fuse)
 
@@ -497,7 +520,7 @@ func take_damage(amount: float, from: Vector3) -> bool:
 	state.alive = false
 	state.deaths += 1
 	state.reload_left = 0.0
-	if state.action == PlayerState.Act.COOK and state.fuse > 0.0 and state.action_time() >= Armory.equipment("frag").pin_s:
+	if holds_live_grenade():
 		_throw(Vector3.ZERO)  # a grenade with its pin out falls from the hand
 	state.action = PlayerState.Act.NONE
 	_collider.set_deferred("disabled", true)

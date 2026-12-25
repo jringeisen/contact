@@ -1,8 +1,8 @@
 extends Node3D
 ## Close-up pictures of a soldier in each pose, on a plain background.
-## Run: godot --path . res://tests/lineup.tscn -- <folder> [us|russia] [close] [gun] [stand crouch run sprint reload dead ...]
+## Run: godot --path . res://tests/lineup.tscn -- <folder> [us|russia] [close] [gun] [stand crouch run sprint reload ...], see tests/motion.gd for deaths
 
-const POSES := ["stand", "crouch", "run", "sprint", "reload", "up", "dead", "pistol", "pistol_run", "cook", "butt", "slide"]
+const POSES := ["stand", "crouch", "run", "sprint", "reload", "up", "pistol", "pistol_run", "cook", "butt", "slide"]
 
 func _ready() -> void:
 	var args := Array(OS.get_cmdline_user_args())
@@ -62,7 +62,6 @@ func _ready() -> void:
 		if pose == "reload":
 			st.reload_total = 2.0
 			st.reload_left = 1.0
-		st.alive = pose != "dead"
 		st.slot = 1 if pose.begins_with("pistol") else 0
 		if pose in ["cook", "butt"]:
 			st.action = PlayerState.Act.COOK if pose == "cook" else PlayerState.Act.MELEE
@@ -77,7 +76,7 @@ func _ready() -> void:
 		cam.fov = 48
 		add_child(cam)
 		for i in 3:
-			cam.look_at_from_position(spots[i], Vector3(0, 1.32, -.35) if "close" in args else Vector3(0, .92, -.1) if st.alive else Vector3(0, .1, 0))
+			cam.look_at_from_position(spots[i], Vector3(0, 1.32, -.35) if "close" in args else Vector3(0, .92, -.1))
 			cam.make_current()
 			for k in 2:
 				await RenderingServer.frame_post_draw

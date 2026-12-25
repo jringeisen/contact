@@ -11,6 +11,24 @@ const PISTOL_AIM_AT := -.54
 const RIGHT_ELBOW := Vector3(.22, -.46, -.02)  ## from the eye
 const LEFT_ELBOW := Vector3(-.24, -.46, -.02)
 
+## The left hand's way through a throw, from the eye: seconds, where the grenade is, how it is
+## turned, and where the elbow is.
+const DRAW := [
+	[.00, Vector3(-.24, -.46, -.26), Vector3(-.5, .1, .1), Vector3(-.28, -.75, .02)],
+	[.15, Vector3(-.060, -.165, -.38), Vector3(-.10, .35, -.10), Vector3(-.26, -.46, -.08)],
+	[.21, Vector3(-.052, -.160, -.38), Vector3(-.10, .38, -.12), Vector3(-.26, -.46, -.08)],
+	[.28, Vector3(-.130, -.170, -.35), Vector3(.10, .20, .20), Vector3(-.33, -.44, -.04)],
+	[.48, Vector3(-.200, -.050, -.32), Vector3(.40, .05, .25), Vector3(-.36, -.36, -.06)],
+	[.75, Vector3(-.190, -.062, -.33), Vector3(.34, .05, .22), Vector3(-.35, -.37, -.07)],
+]
+const SWING := [
+	[.065, Vector3(-.250, .000, -.22), Vector3(.70, .00, .30), Vector3(-.40, -.30, .04)],
+	[.150, Vector3(-.130, .055, -.50), Vector3(-.40, .05, -.05), Vector3(-.27, -.20, -.22)],
+	[.235, Vector3(-.030, -.110, -.56), Vector3(-1.05, .10, -.35), Vector3(-.20, -.32, -.24)],
+	[.340, Vector3(.010, -.330, -.44), Vector3(-1.35, .10, -.50), Vector3(-.18, -.55, -.14)],
+	[.460, Vector3(-.080, -.560, -.30), Vector3(-1.20, .10, -.40), Vector3(-.25, -.80, .00)],
+]
+
 var soldier: Soldier
 var input: LocalInput
 var camera := Camera3D.new()
@@ -24,6 +42,12 @@ var _right_arm: Node3D
 var _left_arm: Node3D
 var _models := {}  ## WeaponStats -> model, both guns kept ready
 var _throw_arm := Node3D.new()  ## a second left hand, for grenades
+var _throw_hand: HandModel
+var _throw_sleeve: Node3D
+var _throw_pose := []  ## as last shown, so that the swing sets off from there
+var _throw_from := []
+var _throw_act := PlayerState.Act.NONE
+var _heave := 0.0  ## the body's part in a throw: back, then forward
 var _grenade := GrenadeModel.new()
 var _tilt := 0.0  ## camera roll from walls and slides, radians
 var _slid := 0.0
@@ -50,7 +74,10 @@ var _fade := 0.0
 var _last_pose := []  ## [position, rotation, left hand's hold, magazine] as last shown
 var _fade_from := []
 var _shake := 0.0
-var _dead := 0.0
+var _fallen: Ragdoll  ## the player's own body once dead; not seen, but the view rides in its head
+var _fell_from := Basis.IDENTITY  ## how the head was turned at death
+var _fell_eye := Vector3.ZERO  ## the eye, in the head's own space
+var _blow := []
 var _step_side := 1.0
 var _time := 0.0
 var _shown: WeaponStats
@@ -129,6 +156,25 @@ func rehearse(on: bool) -> void:
 		_grenade.show()
 
 
+## Told of every kill, to fall the way the blow sends them.
+func on_killed(victim: Soldier, killer: Soldier, headshot: bool, how: String) -> void:
+	if victim == soldier:
+		_blow = Ragdoll.blow(victim, killer, headshot, how)
+
+
+func _fall(eye: Vector3) -> void:
+	var st := soldier.state
+	_fallen = Ragdoll.new()
+	add_child(_fallen)
+	_fallen.start(Ragdoll.standing(soldier.get_global_transform_interpolated().origin, st.yaw, st.crouch_amount), soldier.velocity)
+	var head := _fallen.at("head")
+	_fell_from = head.basis
+	_fell_eye = head.affine_inverse() * eye
+	if _blow:
+		_fallen.hit.callv(_blow)
+	_blow = []
+
+
 ## A blast this many metres away shakes the view.
 func blast(distance: float) -> void:
 	_shake = minf(1.0, _shake + clampf(1.3 - distance / 16.0, 0, 1))
@@ -152,11 +198,10 @@ func _hands() -> void:
 	camera.add_child(_throw_arm)
 	_throw_arm.hide()
 	var hand := HandModel.new(true, _side, true)
-	hand.take(HandModel.on("any", "grenade"))
+	_throw_hand = hand
 	_throw_arm.add_child(hand)
-	var arm := _arm()
-	_throw_arm.add_child(arm)
-	_reach(arm, hand, Vector3(-.10, -.40, .16))
+	_throw_sleeve = _arm()
+	_throw_arm.add_child(_throw_sleeve)
 	_grenade.first_person = true
 	_throw_arm.add_child(_grenade)
 	_set_layer(_throw_arm)
@@ -244,7 +289,6 @@ func _process(delta: float) -> void:
 	if speed > 1.0 and signf(sin(_bob)) != signf(before):
 		Sfx.play_ui(Sfx.step_on("metal" if st.move == PlayerState.Move.WALL else Sfx.underfoot(feet, get_world_3d())), -23 + speed * 1.3 - st.crouch_amount * 6)
 
-	_dead = move_toward(_dead, 0.0 if st.alive else 1.0, delta * (2.2 if not st.alive else 99.0))
 	# Lean away from a wall being run along, and slightly into a slide.
 	var lean := 0.0
 	if st.alive and st.move == PlayerState.Move.WALL:
@@ -264,18 +308,39 @@ func _process(delta: float) -> void:
 		_roll_v += (-_roll * 300 - _roll_v * 24) * h
 		_roll += _roll_v * h
 	_shake = move_toward(_shake, 0, delta * 3.2)
-	var ease_dead := _dead * _dead * (3 - 2 * _dead)
 	var bob_y: float = absf(sin(_bob)) * .028 * _bob_amount * Tuning.feedback().bob
-	global_position = feet + Vector3.UP * (lerpf(soldier.shown_eye_height(), .28, ease_dead) + (bob_y - _dip) * (1 - aim))
+	global_position = feet + Vector3.UP * (soldier.shown_eye_height() + (bob_y - _dip) * (1 - aim))
 	var view := Vector2(input.yaw, input.pitch)
 	global_rotation = Vector3(view.y, view.x, 0)
 	# Shaking and shots only roll and shift the camera. If they turned it, shots would miss the crosshair.
 	camera.position = Vector3(sin(_time * 39 + 1), sin(_time * 47), 0) * .008 * _shake * (1 - aim)
-	camera.rotation = Vector3(0, 0, sin(_bob) * .0035 * _bob_amount + _tilt + ease_dead * .9 + sin(_time * 31) * .008 * _shake + _roll)
+	camera.position += Vector3(-.012 * absf(_heave), -.010 * maxf(0, -_heave), .022 * _heave) * Tuning.feedback().poses
+	camera.rotation = Vector3(0, 0, sin(_bob) * .0035 * _bob_amount + _tilt + sin(_time * 31) * .008 * _shake + _roll)
+
+	if not st.alive:
+		if _fallen == null:
+			_fall(global_position)
+		_ride_down()
+	elif _fallen:
+		_fallen.free()
+		_fallen = null
+		_blow = []
 
 	var zoom := lerpf(1.0, _shown.aim_zoom(), aim) * lerpf(1.0, .94, maxf(_sprint, _slid * (1 - aim))) * (1 - _kick * .25)
 	camera.fov = rad_to_deg(2 * atan(tan(deg_to_rad(Settings.fov) / 2) * 9.0 / 16.0 / zoom))
 	_pose_gun(delta, view, speed, aim)
+
+
+## The eye goes where the head goes, but turns only part of the way with it, so that the view
+## tips and settles without spinning.
+func _ride_down() -> void:
+	var head := _fallen.at("head")
+	global_position = head * _fell_eye
+	var turned := (head.basis * _fell_from.inverse()).get_rotation_quaternion()
+	var look := (Basis(Quaternion.IDENTITY.slerp(turned, .5)) * global_basis).get_euler()
+	# Never left staring at the floor or straight up.
+	look.x = lerpf(look.x, clampf(look.x, -.12, .45), smoothstep(.1, .7, _fallen.time))
+	global_basis = Basis.from_euler(look)
 
 
 func _pose_gun(delta: float, view: Vector2, speed: float, aim: float) -> void:
@@ -327,12 +392,17 @@ func _pose_gun(delta: float, view: Vector2, speed: float, aim: float) -> void:
 	_low = lerpf(_low, 1.0 if throwing else 0.0, 1 - exp(-delta * (13 if throwing else 9)))
 	pos += Vector3(.07, -.10, .03) * _low
 	rot += Vector3(-.10, .10, -.35) * _low
+	# The gun hand comes in to hook the ring, and pulls away with it.
+	var pin := smoothstep(.02, .15, since_start) * (1 - smoothstep(.20, .34, since_start)) if act == PlayerState.Act.COOK else 0.0
+	pos += Vector3(-.045, .035, .01) * pin
+	rot += Vector3(.10, .12, .10) * pin
+	pos += Vector3(.02, -.03, .03) * _heave
 	if act == PlayerState.Act.MELEE:
 		var draw_back := smoothstep(0, .08, since_start) * (1 - smoothstep(.08, .16, since_start))
 		var blow := smoothstep(.07, .18, since_start) * (1 - smoothstep(.26, .68, since_start))
 		pos += Vector3(.03, 0, .07) * draw_back + Vector3(-.13, .05, -.17 if pistol else -.10) * blow
 		rot += Vector3(.05, -.15, 0) * draw_back + (Vector3(.35, .35, .9) if pistol else Vector3(.10, 1.25, .35)) * blow
-	_pose_throw(act, since_start)
+	_pose_throw(act, since_start, delta)
 
 	# The action: driven back by each shot, or worked by the left hand on a pump.
 	rifle.magazine.position = rifle.mag_rest
@@ -439,22 +509,34 @@ func _pose_shells(st: PlayerState) -> Array:
 	return [Vector3.ZERO, Vector3.ZERO, 0.0, HandModel.moved(HandModel.on("any", "shell"), rifle.magazine.position, true)]
 
 
-## The left arm holding up a grenade, then sending it over the top.
-func _pose_throw(act: PlayerState.Act, t: float) -> void:
+## The left arm brings up a grenade, gives the pin a tug, draws back beside the head and
+## swings over. The grenade leaves the fingers on the way, and the arm carries on down.
+func _pose_throw(act: PlayerState.Act, t: float, delta: float) -> void:
+	var cooking := act == PlayerState.Act.COOK
 	_throw_arm.visible = soldier.state.alive and act in [PlayerState.Act.COOK, PlayerState.Act.THROW]
-	if not _throw_arm.visible:
-		return
-	_grenade.visible = act == PlayerState.Act.COOK
-	var held := Vector3(-.150, -.105, -.40)
-	if act == PlayerState.Act.COOK:
-		var up := smoothstep(0, .28, t)
-		_throw_arm.position = Vector3(-.22, -.42, -.30).lerp(held, up) + Vector3(0, sin(_time * 1.9) * .003, 0)
-		_throw_arm.rotation = Vector3(-.5 * (1 - up), .15, .10)
-	else:
-		var out := smoothstep(0, .12, t)
-		var down := smoothstep(.12, .42, t)
-		_throw_arm.position = held.lerp(Vector3(-.09, -.10, -.60), out).lerp(Vector3(-.16, -.50, -.45), down)
-		_throw_arm.rotation = Vector3(-.40 * out, .1, -.15 * out)
+	var lean := 0.0
+	if _throw_arm.visible:
+		if act != _throw_act:
+			_throw_from = _throw_pose.duplicate() if _throw_pose else KeyPoses.at(DRAW, .5)
+		var breath := Vector3(0, sin(_time * 1.9) * .003, 0)
+		if cooking:
+			_throw_pose = KeyPoses.at(DRAW, t)
+			_throw_pose[0] += breath * smoothstep(.4, .8, t)
+			lean = .5 * smoothstep(.28, .5, t)
+		else:
+			_throw_pose = KeyPoses.at([[0.0] + _throw_from] + SWING, t)
+			lean = 1.0 if t < .06 else -1.0 if t < .24 else 0.0
+		var out := GrenadeModel.release_at()
+		var held := cooking or t < out
+		_grenade.visible = held
+		_grenade.show_pin(cooking and t < GrenadeModel.PIN_OUT)
+		var at := Transform3D(Basis.from_euler(_throw_pose[1]), _throw_pose[0])
+		_grenade.transform = at
+		_throw_hand.take(HandModel.opened(HandModel.on("any", "grenade"), 0.0 if held else smoothstep(0, .05, t - out)))
+		_throw_hand.transform = at * _throw_hand.transform
+		_reach(_throw_sleeve, _throw_hand, _throw_pose[2])
+	_throw_act = act
+	_heave = lerpf(_heave, lean, 1 - exp(-delta * 16))
 
 
 ## Time since the last tick, so that hands move on every picture of a fast screen.

@@ -38,6 +38,11 @@ Everything runs 60 times a second whatever the frame rate.
 - **F6** pauses, writes a copy of the numbers, each gun's included, to `user://tuning.json` and shows it in Finder. Saving that file changes a game you play alone at once. Delete it to go back; a copy from another version is ignored.
 - When playing together, everyone uses the host's numbers, fixed when the round starts. The `feedback` numbers stay each player's own.
 
+## Throws and deaths
+
+- A throw is a few poses in time (`DRAW` and `SWING` in `FirstPersonView`, and in `SoldierView` for everyone else), joined by `KeyPoses`. The rules let the grenade go `release_s` into the swing, so if that number changes, the pose at that time must change too.
+- `Ragdoll` takes over a body at death. The muscles hold for a moment, then the knees give and the body falls the way it was moving and was pushed; `Ragdoll.blow` says how hard each kind of kill pushes. It is only for show: nothing in the rules reads it, and every computer works out its own. After dying, the player's view rides in the head of one that is not drawn.
+
 ## Respawns and bots
 
 `LevelSurvey` measures the finished level in the first second of a round: cover and the sides it protects, ledges to climb, walls to vault, and places to come back at. It needs no hand-placed marks, so a changed level is measured again by itself.
@@ -100,6 +105,11 @@ What a frame costs, for each graphics level (run it before and after any visual 
 
     godot --path . res://tests/bench.tscn -- 0 1 2
 
+Many bodies falling at once, checked for how they end up, and strips of pictures of a throw or a death (listed in `tests/motion.gd`):
+
+    godot --headless --fixed-fps 60 --path . res://tests/falls.tscn
+    godot --path . --fixed-fps 60 --resolution 480x270 res://tests/motion.tscn -- <folder> [russia] [throw eyes_throw shot blast ...]
+
 Close-ups of a soldier in each pose. With `card` in place of a pose, it draws the picture for the side screen (`models/*_card.png`):
 
     godot --path . --resolution 1280x720 res://tests/lineup.tscn -- <folder> [us|russia] [stand sprint ...]
@@ -127,6 +137,6 @@ Install the 4.7.2 export templates in Godot, then:
 
 Then, on a Mac with the Developer ID certificate, sign it and have Apple scan it, so that it opens without a warning:
 
-    tools/sign-mac.sh Contact-mac.zip Contact-0.13.0.zip
+    tools/sign-mac.sh Contact-mac.zip Contact-0.14.0.zip
 
-The signed zip goes on this repository's Releases page, under a tag such as `v0.13.0`.
+The signed zip goes on this repository's Releases page, under a tag such as `v0.14.0`.

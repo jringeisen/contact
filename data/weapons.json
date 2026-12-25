@@ -36,6 +36,8 @@
    "carried": 2,
    "pin_s": 0.35,
    "fuse_s": 4.0,
+   "release_s": 0.15,
+   "throw_s": 0.5,
    "throw_mps": 17,
    "damage": 150,
    "full_damage_m": 2.0,

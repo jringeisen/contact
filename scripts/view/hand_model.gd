@@ -69,6 +69,16 @@ static func between(a: Array, b: Array, share: float) -> Array:
 	return out
 
 
+## A hold letting go: the hand stays where it is and the fingers come away.
+static func opened(a: Array, share: float) -> Array:
+	if share <= 0.0:
+		return a
+	var out := a.duplicate()
+	for i in range(6, a.size()):
+		out[i] = lerpf(a[i], RELAXED[i] * .6, share)
+	return out
+
+
 ## The same hold somewhere else on the gun. `by` is in the gun's own space.
 static func moved(a: Array, by: Vector3, left := false) -> Array:
 	var out := a.duplicate()
