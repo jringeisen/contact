@@ -33,7 +33,7 @@ Everything runs 60 times a second whatever the frame rate.
 
 `Soldier._step_weapon` holds firing and reloading. Time left over from one shot counts towards the next, so guns keep their listed rate. Each gun's recoil follows its `recoil_pattern` in the weapon table, `[up, side]` per shot; the second half repeats. Fully aimed shots go exactly where the sight points, from where the player last saw it. For that, nothing in `FirstPersonView` may turn the camera away from `LocalInput`, and the aimed gun is held with its sight in the middle. `WeaponStats.LOADED_AT` must match the moment the magazine goes in on screen.
 
-- **F3** shows speed, movement state, frame time, spread, recoil, damage and how long the last kill took.
+- **F3** shows speed, movement state, frame time, late frames in the last ten seconds, spread, recoil, damage and how long the last kill took.
 - **F4** switches thrust jump and wall run on or off, when playing alone. `advanced_movement` in the tuning file is the same switch.
 - **F6** pauses, writes a copy of the numbers, each gun's included, to `user://tuning.json` and shows it in Finder. Saving that file changes a game you play alone at once. Delete it to go back; a copy from another version is ignored.
 - When playing together, everyone uses the host's numbers, fixed when the round starts. The `feedback` numbers stay each player's own.
@@ -44,6 +44,12 @@ Everything runs 60 times a second whatever the frame rate.
 
 - `Match._pick_spawn` takes the best place that no living enemy can see. The first spawn of a round is always at the team's own end.
 - `BotBrain` uses the same commands as a player. It goes behind cover when hurt or reloading, sometimes goes round the side, and slides, thrusts, climbs and wall runs. The Settings slider moves it between the `easy` and `hard` numbers.
+
+## Frame rate
+
+- `Game._rehearse` draws every effect once behind the "Get ready" cover. Add a new effect to `Effects.rehearse`, or its first use will stutter.
+- `SteadyFrames` lowers the drawn resolution in steps, to 60% at the least, when frames take too long, and raises it again later. It undoes a step that gained nothing.
+- In `LevelBuilder`, set `casts` to false for flat trim, so that it is left out of the sun's shadow.
 
 ## Sound
 
@@ -85,6 +91,11 @@ Pictures of the menus for playing together:
 
     godot --path . --resolution 1600x900 res://tests/menus.tscn -- <folder>
 
+`perf` with `round` times the game's own work in a whole round, `steady` checks the sharpness control, and `firsts` (needs a screen) counts what the graphics card has to prepare at the first shot, hit, blast and spawn. That must be none:
+
+    godot --headless --fixed-fps 60 --path . res://tests/perf.tscn -- steady round
+    godot --path . --resolution 160x90 res://tests/perf.tscn -- firsts
+
 What a frame costs, for each graphics level (run it before and after any visual change):
 
     godot --path . res://tests/bench.tscn -- 0 1 2
@@ -116,6 +127,6 @@ Install the 4.7.2 export templates in Godot, then:
 
 Then, on a Mac with the Developer ID certificate, sign it and have Apple scan it, so that it opens without a warning:
 
-    tools/sign-mac.sh Contact-mac.zip Contact-0.12.0.zip
+    tools/sign-mac.sh Contact-mac.zip Contact-0.13.0.zip
 
-The signed zip goes on this repository's Releases page, under a tag such as `v0.12.0`.
+The signed zip goes on this repository's Releases page, under a tag such as `v0.13.0`.

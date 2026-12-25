@@ -385,6 +385,7 @@ func _settings() -> void:
 	_slider("Graphics", "quality", 0, 2, 1, func(v: float) -> String: return Settings.QUALITY_NAMES[int(v)])
 	_slider("Frame rate limit", "max_fps", 0, Settings.FRAME_RATES.size() - 1, 1,
 			func(v: float) -> String: return str(Settings.FRAME_RATES[int(v)]), Settings.FRAME_RATES)
+	_slider("Steady 60 fps", "steady", 0, 1, 1, func(v: float) -> String: return ["Off", "On"][int(v)], [false, true])
 
 
 ## Slider for one setting. With `choices`, it picks from that list by position.

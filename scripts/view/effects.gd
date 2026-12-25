@@ -15,6 +15,9 @@ var _puffs := {}
 var _shells: Array = []  ## [node, velocity, spin, age, height of the ground, bounces]
 var _shell_mesh := CylinderMesh.new()
 var _shell_mat: Material
+var _near_flash: StandardMaterial3D  ## for the player's own gun
+var _spark_mat := Materials.glow(Color(1, .7, .3), 6)
+var _quad := QuadMesh.new()
 
 
 func _ready() -> void:
@@ -29,6 +32,7 @@ func _ready() -> void:
 	_flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_flash_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	_flash_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_near_flash = RifleModel.near(_flash_mat)
 	_blast_mat = _flash_mat.duplicate()
 	_blast_mat.albedo_texture = _spot([0, .12, .3, .6, 1], [Color(1, 1, 1, 1), Color(1, .85, .6, .75), Color(1, .6, .25, .28), Color(1, .4, .1, .06), Color(1, .3, .1, 0)])
 	_blast_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
@@ -39,6 +43,29 @@ func _ready() -> void:
 	_shell_mesh.height = .036
 	_shell_mesh.radial_segments = 8
 	_shell_mat = Materials.get_material("metal", Color(1.2, .85, .35), .2, .9, false)
+
+
+## Draws one of everything at a place in view, so that nothing is prepared in a fight.
+func rehearse(at: Vector3, right: Vector3) -> void:
+	var here := Node3D.new()
+	add_child(here)
+	here.global_position = at
+	muzzle_flash(here, true)
+	muzzle_flash(here, false)
+	tracer(at - right * 3, at + right * 3)
+	for kind: String in ["metal", "wood", "dirt", "hard", "body"]:
+		impact(at, Vector3.UP, kind, true, false)
+	explode(at)
+	eject_shell(Transform3D(Basis.IDENTITY, at))
+	here.add_child(GrenadeModel.new())
+
+
+## Takes away everything there is.
+func clear() -> void:
+	for c in get_children():
+		c.queue_free()
+	_marks.clear()
+	_shells.clear()
 
 
 func _spot(offsets: Array, colors: Array) -> Texture2D:
@@ -60,11 +87,10 @@ func muzzle_flash(at: Node3D, first_person: bool, scale_by := 1.0) -> void:
 	at.add_child(flash)
 	flash.rotation.z = randf() * TAU
 	var size := randf_range(.10, .16) * (1.0 if first_person else 2.2) * scale_by
-	var mat := RifleModel.near(_flash_mat) if first_person else _flash_mat
+	var mat := _near_flash if first_person else _flash_mat
 	for i in 3:
-		var q := QuadMesh.new()
-		q.size = Vector2(size * 1.7, size * .5) if i < 2 else Vector2(size, size)
-		var m := Parts.add(flash, q, mat, Vector3(0, 0, -size * .6 if i < 2 else -.02), Vector3.ZERO, false)
+		var m := Parts.add(flash, _quad, mat, Vector3(0, 0, -size * .6 if i < 2 else -.02), Vector3.ZERO, false)
+		m.scale = Vector3(size * 1.7, size * .5, 1) if i < 2 else Vector3(size, size, 1)
 		if i < 2:
 			m.rotation = Vector3(PI / 2 * i, PI / 2, 0)
 	var light := OmniLight3D.new()
@@ -243,7 +269,7 @@ func _sparks(point: Vector3, normal: Vector3, amount := 9, speed := 8.0) -> void
 	p.initial_velocity_max = speed
 	var m := BoxMesh.new()
 	m.size = Vector3(.006, .006, .006)
-	m.material = Materials.glow(Color(1, .7, .3), 6)
+	m.material = _spark_mat
 	p.mesh = m
 	add_child(p)
 	p.global_position = point + normal * .02

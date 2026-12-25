@@ -20,6 +20,8 @@ var _earned := 0  ## money made this round
 var _menu_camera := Camera3D.new()
 var _menu_time := 0.0
 var _since_tune := 0.0
+var _steady := SteadyFrames.new()
+var _cover: Control  ## hides the first pictures of a round
 var _away := false  ## another app is in front
 var _ui := CanvasLayer.new()
 
@@ -93,7 +95,9 @@ func _scale_view() -> void:
 	# Apple's own upscaler costs less than FSR, but exists only with Metal.
 	var metal := RenderingServer.get_current_rendering_driver_name() == "metal"
 	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_METALFX_SPATIAL if metal else Viewport.SCALING_3D_MODE_FSR
-	vp.scaling_3d_scale = clampf(target / maxf(1.0, vp.size.y), .33, 1.0)
+	if not Settings.steady:
+		_steady.share = 1.0
+	vp.scaling_3d_scale = clampf(target / maxf(1.0, vp.size.y), .33, 1.0) * _steady.share
 
 
 ## Draws no more frames than the moment needs. Without a limit, a 120 Hz screen
@@ -206,6 +210,44 @@ func _begin(info: Dictionary) -> void:
 	menu.hide()
 	input.enabled = true
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	_rehearse()
+
+
+## Draws everything a fight can show once, behind a cover. Whatever the graphics card
+## has to prepare for it then happens here, not at the first shot.
+func _rehearse() -> void:
+	if is_instance_valid(_cover):
+		_cover.queue_free()
+	var cover := ColorRect.new()
+	_cover = cover
+	cover.color = Color(.05, .06, .06)
+	cover.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cover.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var words := Label.new()
+	words.text = "Get ready"
+	words.add_theme_font_size_override("font_size", 40)
+	words.set_anchors_preset(Control.PRESET_FULL_RECT)
+	words.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	words.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	cover.add_child(words)
+	_ui.add_child(cover)
+	var shown := effects
+	await get_tree().process_frame
+	for i in 5:
+		if effects != shown or not is_instance_valid(shown):
+			break
+		if i < 2:
+			var eye := view.camera.global_transform
+			shown.rehearse(eye.origin - eye.basis.z * 2.5, eye.basis.x)
+		view.rehearse(true)
+		await get_tree().process_frame
+	if is_instance_valid(shown) and effects == shown and current:
+		view.rehearse(false)
+		shown.clear()
+	if is_instance_valid(cover):
+		var tw := cover.create_tween()
+		tw.tween_property(cover, "modulate:a", 0.0, .25)
+		tw.tween_callback(cover.queue_free)
 
 
 func _give_to_bot(s: Soldier) -> void:
@@ -365,6 +407,8 @@ func _drop_round() -> void:
 
 func _process(delta: float) -> void:
 	_tune(delta)
+	if current and not menu.visible and not armory.visible and not _away and Settings.steady and _steady.count(delta, Engine.max_fps if Engine.max_fps > 0 else 60):
+		_scale_view()
 	if _menu_camera.current:
 		_menu_time += delta
 		var a := sin(_menu_time * .05) * .5 + .9

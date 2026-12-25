@@ -120,6 +120,15 @@ func _show_weapon() -> void:
 	_right_hand.take(rifle.right_hold)
 
 
+## Shows both guns and a grenade at once, to have them ready, or only what is in hand again.
+func rehearse(on: bool) -> void:
+	for g: WeaponStats in _models:
+		_models[g].visible = on or g == _shown
+	if on:
+		_throw_arm.show()
+		_grenade.show()
+
+
 ## A blast this many metres away shakes the view.
 func blast(distance: float) -> void:
 	_shake = minf(1.0, _shake + clampf(1.3 - distance / 16.0, 0, 1))

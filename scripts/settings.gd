@@ -12,6 +12,7 @@ var fov := 90.0  ## horizontal degrees on a 16:9 screen
 var volume := 0.8
 var quality := 1
 var max_fps := 60  ## frames a second while playing; higher runs hotter
+var steady := true  ## draw less sharp when needed to keep 60 frames a second
 var side := "us"  ## the player's side; the enemy is the other one
 var enemies := 5
 var teammates := 2
@@ -45,5 +46,5 @@ func apply() -> void:
 
 
 func _keys() -> Array:
-	return ["sensitivity", "fov", "volume", "quality", "max_fps", "side", "enemies", "teammates", "bot_skill",
+	return ["sensitivity", "fov", "volume", "quality", "max_fps", "steady", "side", "enemies", "teammates", "bot_skill",
 		"player_name", "together", "bots_each"]

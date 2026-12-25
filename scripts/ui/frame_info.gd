@@ -9,6 +9,7 @@ var _player: Soldier
 var _input: LocalInput
 var _view: FirstPersonView
 var _frames := PackedFloat32Array()  ## the last second or so, ms
+var _times := PackedFloat32Array()  ## the last ten seconds or so, ms
 var _top := 0.0  ## fastest in the last few seconds
 var _top_age := 0.0
 var _hurting := {}  ## enemy -> [time of the first hit, hits], for the time a kill took
@@ -73,6 +74,9 @@ func _process(delta: float) -> void:
 	_frames.append(delta * 1000)
 	if _frames.size() > 90:
 		_frames.remove_at(0)
+	_times.append(delta * 1000)
+	if _times.size() > 600:
+		_times = _times.slice(60)
 	if not visible:
 		return
 	var vp := get_viewport()
@@ -81,8 +85,13 @@ func _process(delta: float) -> void:
 	var worst := 0.0
 	for ms in _frames:
 		worst = maxf(worst, ms)
-	text = "%d fps, limit %d   %.1f ms, worst %.1f\n%d x %d drawn, %d x %d shown\n%s graphics, %s" % [Engine.get_frames_per_second(), Engine.max_fps,
-			delta * 1000, worst, drawn.x, drawn.y, full.x, full.y, Settings.QUALITY_NAMES[Settings.quality], RenderingServer.get_current_rendering_driver_name()]
+	var late := 0
+	var longest := 0.0
+	for ms in _times:
+		late += int(ms > 1000.0 / 60 * 1.25)
+		longest = maxf(longest, ms)
+	text = "%d fps, limit %d   %.1f ms, worst %.1f\n%d x %d drawn, %d x %d shown\n%s graphics, %s\nlast %d frames: %d late, longest %.0f ms" % [Engine.get_frames_per_second(), Engine.max_fps,
+			delta * 1000, worst, drawn.x, drawn.y, full.x, full.y, Settings.QUALITY_NAMES[Settings.quality], RenderingServer.get_current_rendering_driver_name(), _times.size(), late, longest]
 	if _player == null or not is_instance_valid(_player):
 		return
 	var st := _player.state
