@@ -48,7 +48,7 @@ static func plate(profile: PackedVector2Array, width: float, bevel := 0.002, smo
 		var facing := ((points[1] - points[0]) as Vector3).cross(points[2] - points[0])
 		var order := [0, 2, 1] if facing.dot(norms[0]) > 0 else [0, 1, 2]  # front faces wind clockwise
 		for k: int in order:
-			st.set_color(color)
+			st.set_color(Materials.vertex(color))
 			st.set_normal(norms[k])
 			st.add_vertex(points[k])
 	for s: float in [-1.0, 1.0]:
@@ -120,7 +120,7 @@ static func lathe(outline: Array, sides := 40) -> ArrayMesh:
 				if f.length() < 1e-14:
 					continue
 				for m: int in ([0, 2, 1] if f.dot(n0 + n1) > 0 else [0, 1, 2]):
-					st.set_color(color)
+					st.set_color(Materials.vertex(color))
 					st.set_normal(t[3 + m])
 					st.add_vertex(t[m])
 	return st.commit()
@@ -201,7 +201,7 @@ static func _append(st: SurfaceTool, mesh: Mesh, xf: Transform3D) -> void:
 	if order == null or order.is_empty():
 		order = range(verts.size())
 	for i: int in order:
-		st.set_color(colors[i] if colors else FACE)
+		st.set_color(colors[i] if colors else Materials.vertex(FACE))
 		st.set_normal((xf.basis * normals[i]).normalized())
 		st.add_vertex(xf * verts[i])
 

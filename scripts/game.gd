@@ -75,7 +75,8 @@ func apply_quality() -> void:
 	env.volumetric_fog_density = .008
 	env.volumetric_fog_albedo = Color(.9, .88, .84)
 	env.volumetric_fog_sky_affect = .2
-	env.glow_enabled = q >= 1
+	# Without glow, OpenGL sets colours before adding up the lights, and soldiers turn nearly black.
+	env.glow_enabled = q >= 1 or Materials.simple()
 	level.sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if q >= 1 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	# Soft shadows and contact shading are the two dearest effects per pixel.
 	RenderingServer.directional_soft_shadow_filter_set_quality([RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW,
@@ -84,7 +85,8 @@ func apply_quality() -> void:
 	level.sun.light_angular_distance = .5 if q >= 2 else 0.0  # above 0, shadows widen with distance at extra cost
 	RenderingServer.environment_set_ssao_quality(RenderingServer.ENV_SSAO_QUALITY_MEDIUM if q >= 2 else RenderingServer.ENV_SSAO_QUALITY_VERY_LOW,
 			true, .5, 2, 30, 80)
-	get_viewport().msaa_3d = Viewport.MSAA_2X if q >= 2 else Viewport.MSAA_DISABLED
+	# OpenGL has no screen-space smoothing, so edges need MSAA from Medium up.
+	get_viewport().msaa_3d = Viewport.MSAA_2X if q >= (1 if Materials.simple() else 2) else Viewport.MSAA_DISABLED
 	_scale_view()
 
 
@@ -94,7 +96,10 @@ func _scale_view() -> void:
 	var target: float = [800.0, 1080.0, 1440.0][Settings.quality]
 	# Apple's own upscaler costs less than FSR, but exists only with Metal.
 	var metal := RenderingServer.get_current_rendering_driver_name() == "metal"
-	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_METALFX_SPATIAL if metal else Viewport.SCALING_3D_MODE_FSR
+	if Materials.simple():
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR  # all that OpenGL has
+	else:
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_METALFX_SPATIAL if metal else Viewport.SCALING_3D_MODE_FSR
 	if not Settings.steady:
 		_steady.share = 1.0
 	vp.scaling_3d_scale = clampf(target / maxf(1.0, vp.size.y), .33, 1.0) * _steady.share
