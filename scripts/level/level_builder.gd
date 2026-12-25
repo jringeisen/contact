@@ -3,7 +3,7 @@ extends RefCounted
 ## Collects simple solids, then emits one mesh per material and one collision
 ## body per surface kind. Keeps draw calls low without hand-made assets.
 
-const SURFACE_KIND := {"paint": "metal", "metal": "metal", "wood": "wood", "gravel": "dirt", "rock": "dirt"}
+const SURFACE_KIND := {"paint": "metal", "metal": "metal", "wood": "wood", "gravel": "dirt", "rock": "dirt", "sand": "dirt", "fabric": "dirt"}
 
 var root: Node3D
 var casts := true  ## whether the next pieces cast a shadow; turn off for flat trim on something that does
@@ -121,11 +121,13 @@ func mesh(mat: Material, m: Mesh, xf: Transform3D) -> void:
 	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
 	var st := _tool(mat)
-	var order: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var order = arrays[Mesh.ARRAY_INDEX]
+	if order == null or order.is_empty():
+		order = PackedInt32Array(range(verts.size()))
 	for t in range(0, order.size(), 3):
 		_lay_texture(st, xf.basis * (normals[order[t]] + normals[order[t + 1]] + normals[order[t + 2]]))
 		for k in 3:
-			var i := order[t + k]
+			var i: int = order[t + k]
 			st.set_normal((xf.basis * normals[i]).normalized())
 			_corner(st, xf * verts[i])
 
