@@ -12,6 +12,7 @@ const ROLL_DRAG := 5.0
 
 var thrower: Soldier
 var fuse := 4.0
+var rolling := false  ## on the ground, not in the air
 
 
 func _ready() -> void:
@@ -32,6 +33,7 @@ func step(delta: float) -> bool:
 		return true
 	velocity.y -= GRAVITY * delta
 	var hit := move_and_collide(velocity * delta)
+	rolling = false
 	if hit:
 		var n := hit.get_normal()
 		var into := -velocity.dot(n)
@@ -39,5 +41,6 @@ func step(delta: float) -> bool:
 			bounced.emit(into)
 			velocity = velocity.bounce(n) * BOUNCE
 		else:  # rolling: keep to the surface and slow down
+			rolling = true
 			velocity = velocity.slide(n).move_toward(Vector3.ZERO, ROLL_DRAG * delta)
 	return false

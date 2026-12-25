@@ -1,0 +1,144 @@
+extends Node3D
+## Strips of pictures of a throw or a death, one every few ticks, on a plain floor.
+## Run: godot --path . --fixed-fps 60 --resolution 480x480 res://tests/motion.tscn -- <folder> [russia] [throw run_throw eyes_throw tap shot head run_shot back side air blast butt crouch stairs wall eyes_shot ...]
+## A number after a name, as in shot#2, gives another fall of the same kind.
+
+const THROWS := ["throw", "run_throw", "eyes_throw", "tap"]
+const ALL := ["throw", "run_throw", "eyes_throw", "tap", "shot", "head", "run_shot", "back", "side", "air", "blast", "butt", "crouch", "stairs", "wall", "eyes_shot"]
+const CELL := Vector2i(300, 300)
+
+## Plays whatever command it is given.
+class Puppet:
+	var cmd := PlayerCommand.new()
+	func command(_delta: float) -> PlayerCommand:
+		return cmd
+
+
+func _ready() -> void:
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	var args := Array(OS.get_cmdline_user_args())
+	var out: String = args.pop_front()
+	var side := "russia" if "russia" in args else "us"
+	args.erase(side)
+	Engine.max_fps = 0
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(.50, .52, .54)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(.75, .8, .9)
+	env.ambient_light_energy = .6
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-50, 215, 0)
+	sun.light_energy = 2.2
+	sun.shadow_enabled = true
+	add_child(sun)
+	for what: String in (args if args else ALL):
+		await film(what, out, side)
+	get_tree().quit()
+
+
+func _box(into: Node, at: Vector3, size: Vector3) -> void:
+	var b := StaticBody3D.new()
+	b.collision_layer = Soldier.LAYER_WORLD
+	var c := CollisionShape3D.new()
+	c.shape = BoxShape3D.new()
+	(c.shape as BoxShape3D).size = size
+	b.add_child(c)
+	var m := MeshInstance3D.new()
+	m.mesh = BoxMesh.new()
+	(m.mesh as BoxMesh).size = size
+	b.add_child(m)
+	b.position = at
+	into.add_child(b)
+
+
+func film(what: String, out: String, side: String) -> void:
+	var called := what
+	seed(hash(called))
+	what = what.get_slice("#", 0)
+	var stage := Node3D.new()
+	add_child(stage)
+	_box(stage, Vector3(0, -.5, 0), Vector3(40, 1, 40))
+	if what == "wall":
+		_box(stage, Vector3(0, 1.5, .75), Vector3(4, 3, .5))
+	if what == "stairs":
+		for i in 5:
+			_box(stage, Vector3(0, .1 * (i + 1), 1.0 + i * .3), Vector3(3, .2 * (i + 1), .3))
+	var m := Match.new()
+	stage.add_child(m)
+	var effects := Effects.new()
+	stage.add_child(effects)
+	var a := m.add_soldier("Voss", 0, false, WeaponStats.from_table(Sides.ALL[side].rifle))
+	var b := m.add_soldier("Foe", 1, false)
+	b.spawn({"back": Vector3(0, 0, 15), "side": Vector3(15, 0, 0)}.get(what, Vector3(0, 0, -15)), PI)
+	a.spawn(Vector3(0, 2.2 if what == "air" else 0.0, 0), 0.0)
+	var p := Puppet.new()
+	m.brains[a] = p
+	m.grenade_thrown.connect(effects.show_grenade)
+	var own := what.begins_with("eyes")
+	var v: Node3D
+	if own:
+		v = FirstPersonView.new()
+		var input := LocalInput.new()
+		stage.add_child(input)
+		input.attach(a)
+		v.setup(a, input, effects, side)
+	else:
+		v = SoldierView.new()
+		v.setup(a, effects, side)
+	stage.add_child(v)
+	m.killed.connect(v.on_killed)
+	var running := what.begins_with("run")
+	p.cmd.move = Vector2(0, 1) if running else Vector2.ZERO
+	p.cmd.sprint = what == "run_shot"
+	p.cmd.crouch = what == "crouch"
+	var throwing := what in THROWS
+	var cam := Camera3D.new()
+	cam.fov = 45
+	stage.add_child(cam)
+	if own:
+		v.camera.make_current()
+	else:
+		cam.make_current()
+	RenderingServer.render_loop_enabled = false  # only the pictures kept are drawn
+	for i in 40:
+		await get_tree().physics_frame
+	var shots: Array[Image] = []
+	var count := 20
+	var every := 3 if throwing else 6
+	for tick in count * every:
+		if throwing:
+			p.cmd.grenade = tick < (2 if what == "tap" else 36)
+		elif tick == 3:
+			var from := a.global_position + Vector3(0, .1, -1.6)
+			if what == "blast":
+				m.last_blast = from
+			m.apply_damage(a, b, 500, what == "head", {"blast": "grenade", "butt": "melee"}.get(what, "shot"), from if what == "blast" else Vector3.INF)
+			a.state.respawn_in = 99
+		var focus := a.global_position
+		if not own and v._fallen:
+			focus = Vector3(v._fallen.at("pelvis").origin.x, focus.y, v._fallen.at("pelvis").origin.z)
+		cam.look_at_from_position(focus + (Vector3(-2.6, 1.5, -2.2) if throwing else Vector3(2.9, 1.5, -1.9)), focus + Vector3(0, .8, 0))
+		if tick % every == 0:
+			await get_tree().process_frame
+			RenderingServer.force_draw(false)
+			var shot := get_viewport().get_texture().get_image()
+			shot.convert(Image.FORMAT_RGB8)
+			var side_px := mini(shot.get_width(), shot.get_height())
+			if not own:
+				shot = shot.get_region(Rect2i((shot.get_width() - side_px) / 2, (shot.get_height() - side_px) / 2, side_px, side_px))
+			shot.resize(CELL.x if not own else CELL.y * 16 / 9, CELL.y, Image.INTERPOLATE_BILINEAR)
+			shots.append(shot)
+		await get_tree().physics_frame
+	var w := shots[0].get_width()
+	var per_row := 5
+	var sheet := Image.create(w * per_row, CELL.y * ceili(shots.size() / float(per_row)), false, Image.FORMAT_RGB8)
+	for i in shots.size():
+		sheet.blit_rect(shots[i], Rect2i(0, 0, w, CELL.y), Vector2i(i % per_row * w, i / per_row * CELL.y))
+	sheet.save_jpg("%s/%s_%s.jpg" % [out, side, called.replace("#", "")], .85)
+	RenderingServer.render_loop_enabled = true
+	stage.free()

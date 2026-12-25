@@ -94,7 +94,7 @@ func _ready() -> void:
 			var e: Soldier = game.current.soldiers[-1]
 			e.fired.emit(e.eye(), [{"point": e.eye(), "normal": Vector3.UP, "kind": "none"}]),
 		"cook": func() -> void: _act(PlayerState.Act.COOK, 4.35, .8),
-		"throw": func() -> void: _act(PlayerState.Act.THROW, .45, .10),
+		"throw": func() -> void: _act(PlayerState.Act.THROW, .5, .13),
 		"butt": func() -> void: _act(PlayerState.Act.MELEE, .75, .2),
 		"warn": func() -> void: game.current.throw_grenade(game.current.soldiers[-1], p.global_position + Vector3(4, .3, -2), Vector3.ZERO, 1.4),
 	}
@@ -106,6 +106,19 @@ func _ready() -> void:
 			await frames(4)
 			await save(key)
 			get_tree().paused = false
+	if "deaths" in only:  # one shot, one blown up, one hit while running
+		place.call(Vector3(-34, .05, 9.0), -PI / 2 - .1, -.02)
+		var foes := game.current.soldiers.filter(func(s: Soldier) -> bool: return s.state.team == 1)
+		for i in mini(3, foes.size()):
+			foes[i].spawn(Vector3(-28.5 + i * 1.2, .05, 8.4 + i * 1.3), PI / 2)
+		await frames(20)
+		for i in mini(3, foes.size()):
+			foes[i].velocity = Vector3(-6, 0, 0) if i == 2 else Vector3.ZERO
+			game.current.last_blast = foes[i].global_position + Vector3(-1.2, .1, .4)
+			game.current.apply_damage(foes[i], p, 500, false, "grenade" if i == 1 else "shot")
+		for i in 3:
+			await frames(18)
+			await save("deaths_%d" % i)
 	for shot: String in ["slide", "wallrun", "boost", "figures"]:
 		if shot in only:
 			game.frame_info.visible = shot == "figures"

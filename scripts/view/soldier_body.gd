@@ -80,6 +80,18 @@ static func along(from: Vector3, to: Vector3, front: Vector3) -> Transform3D:
 	return Transform3D(Basis(x, y, x.cross(y)), from)
 
 
+## The two halves of a limb that goes from `from` to `to`, or as far as it can, bent towards `bend`.
+static func reach(from: Vector3, to: Vector3, bend: Vector3, l1: float, l2: float) -> Array[Transform3D]:
+	var d := to - from
+	var dist := clampf(d.length(), .05, l1 + l2 - .002)
+	var dir := d.normalized()
+	var a := (l1 * l1 - l2 * l2 + dist * dist) / (2 * dist)
+	var h := sqrt(maxf(0, l1 * l1 - a * a))
+	var out := (bend - dir * bend.dot(dir)).normalized()
+	var joint := from + dir * a + out * h
+	return [along(from, joint, out), along(joint, from + dir * dist, out)]
+
+
 ## Moves a hand so that its wrist is at a point, keeping its turn.
 func put_hand(i: int, wrist: Vector3) -> void:
 	hands[i].position = wrist - hands[i].basis * HandModel.WRIST

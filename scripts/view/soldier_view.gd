@@ -3,8 +3,22 @@ extends Node3D
 ## A soldier as others see them. Legs and arms are posed each frame by simple
 ## two-bone reach, so walking, crouching and aiming all come from the same state.
 
-const FACE_DOWN := .17  ## height of the middle of a body lying on the ground
-const FACE_UP := .18
+## The left hand's way through a throw, in the chest's own space: seconds, where the grenade is,
+## how it is turned, where the elbow points, and how the back bends and turns.
+const DRAW := [
+	[.10, Vector3(-.08, .20, -.26), Vector3(-.2, .3, -.1), Vector3(-.6, -1, .1), Vector3(-.04, .02, 0)],
+	[.20, Vector3(-.05, .27, -.29), Vector3(-.1, .3, -.1), Vector3(-.7, -1, .1), Vector3(-.06, .04, 0)],
+	[.28, Vector3(-.15, .27, -.26), Vector3(.0, .2, .1), Vector3(-.9, -.9, .2), Vector3(-.03, .14, 0)],
+	[.50, Vector3(-.41, .56, .08), Vector3(.6, .1, .3), Vector3(-1, -.5, .4), Vector3(.05, .42, .03)],
+	[.80, Vector3(-.40, .55, .07), Vector3(.55, .1, .3), Vector3(-1, -.5, .4), Vector3(.04, .40, .03)],
+]
+const SWING := [
+	[.07, Vector3(-.37, .64, .17), Vector3(.9, .0, .3), Vector3(-1, -.1, .4), Vector3(.10, .52, .05)],
+	[.15, Vector3(-.24, .76, -.33), Vector3(-.3, .0, .0), Vector3(-1, -.1, .1), Vector3(-.16, -.12, -.03)],
+	[.25, Vector3(-.08, .46, -.49), Vector3(-1.1, .0, -.2), Vector3(-.9, -.6, .1), Vector3(-.36, -.50, -.05)],
+	[.36, Vector3(.00, .20, -.38), Vector3(-1.4, .1, -.3), Vector3(-.8, -.8, .1), Vector3(-.28, -.42, -.03)],
+	[.50, Vector3(-.04, .20, -.34), Vector3(-1.0, .1, -.2), Vector3(-.7, -1, .1), Vector3(-.05, -.08, 0)],
+]
 
 var soldier: Soldier
 var effects: Effects
@@ -24,8 +38,13 @@ var _gait := 0.0
 var _lean := Vector2.ZERO
 var _recoil := 0.0
 var _slid := 0.0  ## 1 while sliding
-var _fall := 0.0
-var _fall_dir := 1.0
+var _fallen: Ragdoll  ## what moves the body once dead
+var _fallen_gun: RigidBody3D
+var _blow := []  ## what killed them, see Ragdoll.blow
+var _toss := 0.0  ## 1 while the left hand is off the gun for a throw
+var _toss_pose := [Vector3.ZERO, Vector3.ZERO, Vector3.DOWN, Vector3.ZERO]  ## as in DRAW
+var _toss_from := []  ## the pose the swing set off from
+var _toss_act := PlayerState.Act.NONE
 var _body_yaw := 0.0
 var _enemy := false
 var _was_alive := false
@@ -52,6 +71,16 @@ func setup(s: Soldier, p_effects: Effects, side: String, enemy := false) -> void
 			effects.muzzle_flash(rifle.muzzle, false)
 		for h: Dictionary in hits:
 			effects.tracer(rifle.muzzle.global_position, h.point))
+
+
+## Told of every kill. The word can come just before the body is seen to die, or just after.
+func on_killed(victim: Soldier, killer: Soldier, headshot: bool, how: String) -> void:
+	if victim != soldier:
+		return
+	_blow = Ragdoll.blow(victim, killer, headshot, how)
+	if _fallen and _fallen.time < .4:
+		_fallen.hit.callv(_blow)
+		_blow = []
 
 
 ## Enemies are louder than friends, so that steps nearby mean something.
@@ -117,63 +146,106 @@ func _take_gun() -> void:
 
 
 func _reach(limb: Array, from: Vector3, to: Vector3, bend: Vector3, l1: float, l2: float) -> void:
-	var d := to - from
-	var dist := clampf(d.length(), .05, l1 + l2 - .002)
-	var dir := d.normalized()
-	var a := (l1 * l1 - l2 * l2 + dist * dist) / (2 * dist)
-	var h := sqrt(maxf(0, l1 * l1 - a * a))
-	var out := (bend - dir * bend.dot(dir)).normalized()
-	var joint := from + dir * a + out * h
-	limb[0].transform = SoldierBody.along(from, joint, out)
-	limb[1].transform = SoldierBody.along(joint, from + dir * dist, out)
+	var both := SoldierBody.reach(from, to, bend, l1, l2)
+	limb[0].transform = both[0]
+	limb[1].transform = both[1]
+
+
+## The body goes limp where it is, and the gun drops.
+func _fall() -> void:
+	var from := {"pelvis": _pelvis.global_transform, "torso": _torso.global_transform, "head": _head.global_transform}
+	for i in 2:
+		var side: String = "_l" if i == 0 else "_r"
+		from["thigh" + side] = _limbs[i][0].global_transform
+		from["shin" + side] = _limbs[i][1].global_transform
+		from["foot" + side] = _feet[i].global_transform
+		from["upper_arm" + side] = _limbs[2 + i][0].global_transform
+		from["forearm" + side] = _limbs[2 + i][1].global_transform
+	_fallen = Ragdoll.new()
+	add_child(_fallen)
+	_fallen.start(from, soldier.velocity)
+	if _blow:
+		_fallen.hit.callv(_blow)
+	_blow = []
+	_grenade.hide()
+	rifle.magazine.position = rifle.mag_rest
+	var front := rifle.muzzle.position.z
+	var back: float = .07 if rifle.pistol else RifleModel.PLACES[rifle.id].heel[1]
+	_fallen_gun = _fallen.drop(rifle, Vector3(.045, .13, back - front), Vector3(0, -.03, (front + back) / 2))
+
+
+## Shows the body where the fall has taken it.
+func _lie(delta: float) -> void:
+	var middle := _fallen.at("pelvis").origin
+	_root.global_position = middle + Vector3.DOWN  # the body is only drawn near its own middle
+	var into := _root.global_transform.affine_inverse()
+	for part: String in _fallen.bodies:
+		_body.place(part, into * _fallen.at(part))
+	rifle.transform = into * _fallen_gun.get_global_transform_interpolated()
+	# Hands let go and hang in line with the arm.
+	var loose := 1 - exp(-delta * 9)
+	for i in 2:
+		var hand := _body.hands[i]
+		var arm := into * _fallen.at("forearm_l" if i == 0 else "forearm_r")
+		var hang := Basis.looking_at(-arm.basis.y, -arm.basis.z).get_rotation_quaternion()
+		hand.basis = Basis(hand.basis.get_rotation_quaternion().slerp(hang, loose)).scaled(Vector3.ONE * HandModel.SIZE)
+		hand.bend(HandModel.between(hand.hold, HandModel.RELAXED, loose))
+		_body.put_hand(i, arm * Vector3(0, -SoldierBody.FOREARM, 0))
+
+
+func _rise() -> void:
+	_fallen.free()
+	_fallen = null
+	_fallen_gun = null
+	_blow = []
+	_toss = 0.0
+	_body_yaw = soldier.state.yaw
 
 
 func _process(delta: float) -> void:
 	if soldier == null:
 		return
+	var st := soldier.state
+	if not st.alive:
+		if _fallen == null:
+			_fall()
+			_listen(st)
+		_lie(delta)
+		return
+	if _fallen:
+		_rise()
 	if _shown != soldier.guns:
 		_take_guns()
-	var st := soldier.state
 	global_position = soldier.get_global_transform_interpolated().origin
 	var vel := soldier.velocity
 	var flat := Vector3(vel.x, 0, vel.z)
 	var speed := flat.length()
-	if st.alive and _fall > 0.0:
-		_fall = 0.0
-		_body_yaw = st.yaw
 	_body_yaw = lerp_angle(_body_yaw, st.yaw, 1 - exp(-delta * 16))
-	if not st.alive:
-		if _fall == 0.0:
-			_fall_dir = 1.0 if randf() < .6 else -1.0
-		_fall = minf(1.0, _fall + delta * 1.9)
 	_root.basis = Basis(Vector3.UP, _body_yaw)
-	var drop := _fall * _fall
-	if drop > 0.0:  # topple about the feet and settle on the ground
-		_root.basis = _root.basis * Basis(Vector3.RIGHT, _fall_dir * drop * (PI / 2 - .06)) * Basis(Vector3.UP, drop * .4)
-		_root.position = Vector3(0, (FACE_DOWN if _fall_dir < 0 else FACE_UP) * drop, 0)
-	else:
-		_root.position = Vector3.ZERO
+	_root.position = Vector3.ZERO
+	_swing_arm(delta)
+	var back: Vector3 = _toss_pose[3] * _smooth(_toss)  # how the throw bends and turns it
 
-	var local := Basis(Vector3.UP, -_body_yaw) * flat if st.alive else Vector3.ZERO
+	var local := Basis(Vector3.UP, -_body_yaw) * flat
 	_lean = _lean.lerp(Vector2(local.x, local.z), 1 - exp(-delta * 9))
 	_recoil = lerpf(_recoil, 0, 1 - exp(-delta * 22))
-	_slid = lerpf(_slid, 1.0 if st.alive and st.move == PlayerState.Move.SLIDE else 0.0, 1 - exp(-delta * 14))
-	var pace := (clampf(speed / 5.0, 0, 1.4) if st.alive else 0.0) * (1 - _slid)
+	_slid = lerpf(_slid, 1.0 if st.move == PlayerState.Move.SLIDE else 0.0, 1 - exp(-delta * 14))
+	var pace := clampf(speed / 5.0, 0, 1.4) * (1 - _slid)
 	var stride := .144 + .115 * pace
 	var before := sin(_gait)
 	_gait += delta * (speed / stride * .52 if speed > .3 else 0.0)
-	if st.alive and (st.on_floor and st.move != PlayerState.Move.SLIDE or st.move == PlayerState.Move.WALL) and speed > 2.6 and signf(before) != signf(sin(_gait)):
+	if (st.on_floor and st.move != PlayerState.Move.SLIDE or st.move == PlayerState.Move.WALL) and speed > 2.6 and signf(before) != signf(sin(_gait)):
 		var on := "metal" if st.move == PlayerState.Move.WALL else Sfx.underfoot(global_position, get_world_3d())
 		Sfx.play_at(Sfx.step_on(on), global_position, (-4 if st.sprinting else -9) + _loudness(), 26)
 	_listen(st)
 
 	var hip := lerpf(SoldierBody.HIP_Y, .50, st.crouch_amount) - .085 * pace + absf(sin(_gait)) * .035 * pace
-	hip = lerpf(lerpf(hip, .34, _slid), .90, drop)
-	_pelvis.position = Vector3(0, hip, 0)
-	_pelvis.rotation = Vector3(_lean.y * .018, sin(_gait) * .10 * pace, -_lean.x * .015)
-	var pitch := st.pitch if st.alive else 0.0
-	_torso.rotation = Vector3(-.10 - st.crouch_amount * .28 + _lean.y * .022 - (.22 if st.sprinting else 0.0) + pitch * .35 + _recoil * .03 + _slid * .50, -.25 - sin(_gait) * .10 * pace, 0)
-	_head.rotation = Vector3(pitch * .6 + .10 + st.crouch_amount * .28 + drop * .3, .25, 0)
+	hip = lerpf(hip, .34, _slid) - absf(back.y) * .06
+	_pelvis.position = Vector3(0, hip, back.x * .25 * (1 - _slid))
+	_pelvis.rotation = Vector3(_lean.y * .018, sin(_gait) * .10 * pace + back.y * .4, -_lean.x * .015)
+	var pitch := st.pitch
+	_torso.rotation = Vector3(-.10 - st.crouch_amount * .28 + _lean.y * .022 - (.22 if st.sprinting else 0.0) + pitch * .35 + _recoil * .03 + _slid * .50 + back.x, -.25 - sin(_gait) * .10 * pace + back.y * .6, back.z)
+	_head.rotation = Vector3(pitch * .6 + .10 + st.crouch_amount * .28 - back.x * .6, .25 - back.y * .85, -back.z)
 
 	var heading := Vector3(_lean.x, 0, _lean.y)
 	heading = heading.normalized() if heading.length() > .3 else Vector3.ZERO
@@ -181,9 +253,11 @@ func _process(delta: float) -> void:
 		var side := -1.0 if i == 0 else 1.0
 		var phase := _gait + (0.0 if i == 0 else PI)
 		var rest := Vector3(side * (.12 + .03 * st.crouch_amount), 0, (side * .10) - .02 + (side * .14 * st.crouch_amount))
+		# Standing still, a throw steps into it with the far foot.
+		rest.z += -side * back.y * .22 * (1 - minf(1, pace * 2))
 		var foot := rest + heading * sin(phase) * stride * 1.25 * pace
 		foot.y = maxf(0, cos(phase)) * (.13 + .10 * pace) * minf(1, pace * 2)
-		if not st.on_floor and st.alive and st.move != PlayerState.Move.WALL:
+		if not st.on_floor and st.move != PlayerState.Move.WALL:
 			foot += Vector3(0, .16 + .06 * side, .08)
 		foot = foot.lerp(Vector3(side * .13, .10 if i else .02, -.62 if i else -.30), _slid)  # one leg out in front
 		_feet[i].position = foot
@@ -203,12 +277,13 @@ func _process(delta: float) -> void:
 		gun_rot = Basis.from_euler(Vector3(-.45, .9, .2))
 	elif st.reloading():
 		gun_rot = Basis.from_euler(Vector3(pitch * .4 + .35, .25, -.35))
-	elif not st.alive:
-		gun_rot = Basis.from_euler(Vector3(-.5, .7, .6))
+	elif _toss > 0.0:  # held low in one hand
+		gun_rot = gun_rot.slerp(Basis.from_euler(Vector3(-.55, .35, .25)), _smooth(_toss))
 	rifle.basis = rifle.basis.orthonormalized().slerp(gun_rot.orthonormalized(), 1 - exp(-delta * 14))
 	if st.slot == 1:  # a pistol is held out in front in both hands
-		shoulder = chest * (Vector3(.03, .40, -.12) if st.sprinting or not st.alive else Vector3(.03, .47, -.12))
+		shoulder = chest * (Vector3(.03, .40, -.12) if st.sprinting else Vector3(.03, .47, -.12))
 	rifle.position = shoulder + rifle.basis * Vector3(0, 0, -.34 + _recoil * .025)
+	rifle.position += chest.basis * Vector3(.03, -.13, .02) * _smooth(_toss)
 	if st.action == PlayerState.Act.MELEE:
 		var t := st.action_time()
 		var blow := smoothstep(.05, .18, t) * (1 - smoothstep(.26, .68, t))
@@ -217,6 +292,25 @@ func _process(delta: float) -> void:
 	var left: Vector3 = chest * (SoldierBody.SHOULDER * Vector3(-1, 1, 1))
 	var right: Vector3 = chest * SoldierBody.SHOULDER
 	_hold(left, right, chest)
+
+
+## Works out where the throwing arm is: up with the grenade, pin out, drawn back, and over.
+func _swing_arm(delta: float) -> void:
+	var st := soldier.state
+	var t := st.action_time()
+	var away := st.action == PlayerState.Act.COOK or (st.action == PlayerState.Act.THROW and t < st.action_total - .14)
+	_toss = move_toward(_toss, 1.0 if away else 0.0, delta / .14)
+	if st.action != _toss_act:
+		_toss_act = st.action
+		_toss_from = _toss_pose.duplicate()
+	if st.action == PlayerState.Act.COOK:
+		_toss_pose = KeyPoses.at(DRAW, t)
+	elif st.action == PlayerState.Act.THROW:
+		_toss_pose = KeyPoses.at([[0.0] + _toss_from] + SWING, t)
+
+
+func _smooth(x: float) -> float:
+	return x * x * (3 - 2 * x)
 
 
 ## Arms and hands of the body. The hands take the gun as the player's own do.
@@ -233,16 +327,20 @@ func _hold(left: Vector3, right: Vector3, chest: Transform3D) -> void:
 	var hands := _body.hands
 	hands[1].take(rifle.right_hold)
 	hands[1].transform = rifle.transform * hands[1].transform
-	_grenade.visible = st.action == PlayerState.Act.COOK and st.alive
-	if st.action in [PlayerState.Act.COOK, PlayerState.Act.THROW]:
-		hands[0].take(HandModel.on("any", "grenade"))
-		var out := 0.0 if st.action == PlayerState.Act.COOK else smoothstep(0, .16, st.action_time())
-		var at := Transform3D(Basis.IDENTITY, Vector3(-.30, .62, .02).lerp(Vector3(-.10, .50, -.50), out))
-		hands[0].transform = chest * at * hands[0].transform
-		_grenade.transform = chest * at
+	hands[0].take(hold)
+	hands[0].transform = rifle.transform * hands[0].transform
+	var elbow := Vector3(-.6, -1, .1)
+	if _toss > 0.0:
+		var on_gun := hands[0].transform
+		var grip := HandModel.on("any", "grenade")
+		var at := chest * Transform3D(Basis.from_euler(_toss_pose[1]), _toss_pose[0])
+		var released := 0.0 if soldier.holds_grenade() else smoothstep(0, .06, st.action_time() - GrenadeModel.release_at()) if st.action == PlayerState.Act.THROW else 1.0
+		hands[0].take(HandModel.opened(grip, released))
+		var share := _smooth(_toss)
+		hands[0].transform = on_gun.interpolate_with(at * hands[0].transform, share)
+		elbow = elbow.lerp(_toss_pose[2], share)
+		_grenade.transform = hands[0].transform.orthonormalized() * HandModel.place(grip, true).affine_inverse()
 	else:
-		hands[0].take(hold)
-		hands[0].transform = rifle.transform * hands[0].transform
 		# The player's hand is further out along the gun than this shorter arm can reach.
 		var reach := SoldierBody.UPPER_ARM + SoldierBody.FOREARM - .035
 		for i in 8:
@@ -250,7 +348,9 @@ func _hold(left: Vector3, right: Vector3, chest: Transform3D) -> void:
 			if short <= 0.0 or st.slot == 1:
 				break
 			hands[0].position += rifle.basis.z * (short + .004)
-	_reach(_limbs[2], left, hands[0].transform * HandModel.WRIST, Vector3(-.6, -1, .1), SoldierBody.UPPER_ARM, SoldierBody.FOREARM)
+	_grenade.visible = soldier.holds_grenade() and _toss > .3
+	_grenade.show_pin(st.action == PlayerState.Act.COOK and st.action_time() < GrenadeModel.PIN_OUT)
+	_reach(_limbs[2], left, hands[0].transform * HandModel.WRIST, elbow, SoldierBody.UPPER_ARM, SoldierBody.FOREARM)
 	_reach(_limbs[3], right, hands[1].transform * HandModel.WRIST, Vector3(.8, -1, .3), SoldierBody.UPPER_ARM, SoldierBody.FOREARM)
 
 	_body.place("pelvis", _pelvis.transform)

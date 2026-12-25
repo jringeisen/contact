@@ -490,6 +490,7 @@ func _happened(tick: int, e: Array) -> void:
 		"grenade":
 			r.at_tick(tick, r.show_grenade.bind(all[e[1]], e[2], e[3], e[4]))
 		"exploded":
+			r.last_blast = e[1]
 			r.at_tick(tick, r.show_blast.bind(e[1]))
 		"finished":
 			r.score = e[2]

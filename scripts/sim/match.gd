@@ -23,6 +23,7 @@ var score := [0, 0]
 var sides := ["us", "russia"]  ## which side each team is; keys of Sides.ALL
 var score_limit := 30
 var over := false
+var last_blast := Vector3.INF  ## where the newest explosion was
 var tick := 0
 var salt := randi()  ## makes the scatter of shots differ between rounds
 var past := {}  ## Soldier -> their last [feet, height], newest last
@@ -111,6 +112,7 @@ func throw_grenade(by: Soldier, from: Vector3, speed: Vector3, fuse: float) -> v
 
 ## Hurts enemies and the thrower, less with distance, and not through walls.
 func explode(at: Vector3, by: Soldier) -> void:
+	last_blast = at
 	exploded.emit(at)
 	var frag := Armory.equipment("frag")
 	var space := get_world_3d().direct_space_state
