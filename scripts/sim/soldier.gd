@@ -10,14 +10,9 @@ signal landed(speed: float)
 signal reload_started(empty: bool)
 signal dry_fired
 signal struck(at: Vector3, normal: Vector3, kind: String)  ## a melee swing; kind "none" hit nothing
+signal moved(how: String)  ## jump, slide, thrust, wall or mantle begins
 signal action_started(act: PlayerState.Act)
 
-const SPRINT_SCALE := 1.42
-const CROUCH_SCALE := 0.48
-const JUMP := 4.9
-const GRAVITY := 15.0
-const GROUND_ACCEL := 48.0
-const AIR_ACCEL := 9.0
 const STAND_HEIGHT := 1.8
 const CROUCH_HEIGHT := 1.2
 const RADIUS := 0.35
@@ -124,6 +119,7 @@ func spawn(at: Vector3, yaw: float) -> void:
 	state.crouch_amount = 0.0
 	state.bloom = 0.0
 	state.sprinting = false
+	state.reset_movement(at.y)
 	state.yaw = yaw
 	state.pitch = 0.0
 	velocity = Vector3.ZERO
@@ -140,7 +136,7 @@ func step(cmd: PlayerCommand, delta: float) -> void:
 	seen_at = cmd.seen
 	state.yaw = cmd.yaw
 	state.pitch = clampf(cmd.pitch, -1.5, 1.5)
-	_step_movement(cmd, delta)
+	Mover.step(self, cmd, delta)
 	_step_action(cmd, delta)
 	if not state.alive:  # held a live grenade too long
 		return
@@ -152,42 +148,6 @@ func step(cmd: PlayerCommand, delta: float) -> void:
 			state.damaged_by.clear()
 	state.position = global_position
 	state.velocity = velocity
-
-
-func _step_movement(cmd: PlayerCommand, delta: float) -> void:
-	var move := cmd.move.limit_length(1.0)
-	var grounded := state.on_floor  # not is_on_floor(), which is out of date when a tick is played again
-
-	var want_crouch := cmd.crouch
-	if not want_crouch and state.crouch_amount > 0.0 and not _can_stand():
-		want_crouch = true
-	state.crouch_amount = move_toward(state.crouch_amount, 1.0 if want_crouch else 0.0, delta * 6.0)
-	_set_height(height())
-
-	state.sprinting = (cmd.sprint and move.y > 0.5 and state.crouch_amount < 0.3
-			and not cmd.aim and not cmd.fire
-			and state.action in [PlayerState.Act.NONE, PlayerState.Act.SWITCH] and (grounded or state.sprinting))
-	var speed := weapon.walk_speed * (SPRINT_SCALE if state.sprinting else lerpf(1.0, CROUCH_SCALE, state.crouch_amount))
-	speed *= lerpf(1.0, weapon.aim_walk_speed / weapon.walk_speed, state.aim_amount)
-	if move.y < 0.0:
-		speed *= 0.85
-
-	var wish := Basis(Vector3.UP, state.yaw) * Vector3(move.x, 0, -move.y) * speed
-	var flat := Vector3(velocity.x, 0, velocity.z)
-	flat = flat.move_toward(wish, (GROUND_ACCEL if grounded else AIR_ACCEL) * delta)
-	velocity.x = flat.x
-	velocity.z = flat.z
-
-	if grounded and cmd.jump and state.crouch_amount < 0.5:
-		velocity.y = JUMP
-	elif not grounded:
-		velocity.y -= GRAVITY * delta
-
-	var fall := -velocity.y
-	move_and_slide()
-	if is_on_floor() and not state.on_floor and fall > 2.5:
-		landed.emit(fall)
-	state.on_floor = is_on_floor()
 
 
 ## Switching guns, grenades and melee. Starting one drops any reload under way.
@@ -299,7 +259,7 @@ func _strike() -> void:
 func _step_weapon(cmd: PlayerCommand, delta: float) -> void:
 	state.fire_cooldown = maxf(0.0, state.fire_cooldown - delta)
 	state.bloom = move_toward(state.bloom, 0.0, delta * 6.0)
-	state.sprint_lock = weapon.sprint_to_fire if state.sprinting else maxf(0.0, state.sprint_lock - delta)
+	state.sprint_lock = weapon.sprint_to_fire if state.sprinting else Mover.down(state.sprint_lock, delta)
 
 	var clicked := cmd.fire and not _was_firing
 	if state.reloading():
@@ -471,15 +431,24 @@ func take_damage(amount: float, from: Vector3) -> bool:
 	return true
 
 
-func _can_stand() -> bool:
+func can_stand() -> bool:
+	return fits(global_position, STAND_HEIGHT, LAYER_WORLD)
+
+
+## Whether a body this tall has room with its feet there.
+func fits(feet: Vector3, tall: float, mask := LAYER_WORLD | LAYER_BOUNDS) -> bool:
 	var probe := CapsuleShape3D.new()
 	probe.radius = RADIUS - 0.03
-	probe.height = STAND_HEIGHT - 0.1
+	probe.height = tall - 0.1
 	var q := PhysicsShapeQueryParameters3D.new()
 	q.shape = probe
-	q.transform = Transform3D(Basis.IDENTITY, global_position + Vector3.UP * (STAND_HEIGHT / 2 + 0.04))
-	q.collision_mask = LAYER_WORLD
+	q.transform = Transform3D(Basis.IDENTITY, feet + Vector3.UP * (tall / 2 + 0.04))
+	q.collision_mask = mask
 	return get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
+
+
+func fit_height() -> void:
+	_set_height(height())
 
 
 func _set_height(h: float) -> void:
@@ -494,7 +463,7 @@ func save() -> Array:
 	return [global_position, velocity, st.on_floor, st.crouch_amount, st.sprinting, st.slot, st.ammo, st.reserve,
 		st.stowed_ammo, st.stowed_reserve, st.grenades, st.action, st.action_left, st.action_total, st.fuse,
 		st.aim_amount, st.reload_left, st.reload_total, st.fire_cooldown, st.sprint_lock, st.bloom, st.shots_fired,
-		_was_firing, _click, _burst_left, _melee_ask, _had_grenade_down]
+		_was_firing, _click, _burst_left, _melee_ask, _had_grenade_down] + st.movement()
 
 
 func load_save(d: Array) -> void:
@@ -528,6 +497,7 @@ func load_save(d: Array) -> void:
 	_burst_left = d[24]
 	_melee_ask = d[25]
 	_had_grenade_down = d[26]
+	st.load_movement(d.slice(27))
 	weapon = guns[st.slot]
 	_set_height(height())
 

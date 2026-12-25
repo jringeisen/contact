@@ -13,6 +13,7 @@ var _settle := 0.0  ## recoil climb still to settle back, radians
 var _aim_toggle := false
 var _crouch_toggle := false
 var _jump_queued := false
+var _slide_queued := false
 var _reload_queued := false
 var _melee_queued := false
 var _slot := 0
@@ -50,7 +51,12 @@ func _unhandled_input(event: InputEvent) -> void:
 				_jump_queued = not _crouch_toggle
 				_crouch_toggle = false
 			KEY_R: _reload_queued = true
-			KEY_C: _crouch_toggle = not _crouch_toggle
+			KEY_C:
+				if soldier.state.move != PlayerState.Move.NORMAL or (Input.is_physical_key_pressed(KEY_SHIFT) and _axis(KEY_S, KEY_W) > 0.0):
+					_slide_queued = true
+				else:
+					_crouch_toggle = not _crouch_toggle
+			KEY_SHIFT: _aim_toggle = false
 			KEY_Q: _aim_toggle = not _aim_toggle
 			KEY_V: _melee_queued = true
 			KEY_1: _slot = 0
@@ -70,15 +76,17 @@ func command(delta: float) -> PlayerCommand:
 		c.sprint = Input.is_physical_key_pressed(KEY_SHIFT)
 		if c.sprint and c.move.y > 0.0:
 			_crouch_toggle = false
-			_aim_toggle = false
 		c.aim = Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) or _aim_toggle
 		c.crouch = _crouch_toggle
 		c.jump = _jump_queued
+		c.jump_held = Input.is_physical_key_pressed(KEY_SPACE)
+		c.slide = _slide_queued
 		c.reload = _reload_queued
 		c.grenade = Input.is_physical_key_pressed(KEY_G)
 		c.melee = _melee_queued
 	c.slot = _slot
 	_jump_queued = false
+	_slide_queued = false
 	_reload_queued = false
 	_melee_queued = false
 	if not c.fire and _settle > 0.0:

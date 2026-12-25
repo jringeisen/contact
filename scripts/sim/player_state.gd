@@ -8,6 +8,9 @@ const MAX_HEALTH := 100.0
 ## What the hands are busy with. One thing at a time, and none of them allows firing.
 enum Act { NONE, SWITCH, COOK, THROW, MELEE }
 
+## Ways of getting about that take over from running and jumping.
+enum Move { NORMAL, SLIDE, WALL, MANTLE }
+
 var id := 0
 var name := ""
 var team := 0
@@ -20,6 +23,29 @@ var pitch := 0.0
 var on_floor := true
 var crouch_amount := 0.0  ## 0 standing, 1 crouched
 var sprinting := false
+
+# Movement, all of it Mover's. List anything added here in MOVEMENT.
+var move := Move.NORMAL
+var move_time := 0.0  ## since that began
+var air_time := 0.0
+var coyote := 0.0  ## time left to jump after leaving the ground or a wall
+var jump_ask := 0.0  ## time a press of jump still counts
+var slide_ask := 0.0
+var slide_wait := 0.0  ## time until the next slide
+var energy := 1.0  ## for thrusting, 0 to 1
+var energy_wait := 0.0  ## time until it fills again
+var thrusting := false
+var thrust_used := false  ## already pushed since jump was pressed
+var origin_y := 0.0  ## the ground the thrust height is measured from
+var wall_normal := Vector3.ZERO  ## of the wall being run along, or the last one
+var wall_place := 0.0  ## and how far along that normal it was
+var wall_runs := 0  ## since last on the ground
+var mantle_y := 0.0  ## height of the ledge
+var mantle_go := Vector3.ZERO  ## speed on reaching it
+var low_left := 0.0  ## time to stay crouched to get through a gap
+
+const MOVEMENT := ["move", "move_time", "air_time", "coyote", "jump_ask", "slide_ask", "slide_wait", "energy", "energy_wait",
+	"thrusting", "thrust_used", "origin_y", "wall_normal", "wall_place", "wall_runs", "mantle_y", "mantle_go", "low_left"]
 
 var health := MAX_HEALTH
 var alive := true
@@ -47,6 +73,20 @@ var fuse := 0.0  ## time left on a grenade held with its pin out
 var action := Act.NONE
 var action_left := 0.0
 var action_total := 0.0
+
+
+## Movement's part of Soldier.save().
+func movement() -> Array:
+	return MOVEMENT.map(func(key: String) -> Variant: return get(key))
+
+
+func load_movement(d: Array) -> void:
+	for i in MOVEMENT.size():
+		set(MOVEMENT[i], d[i])
+
+
+func reset_movement(floor_y: float) -> void:
+	load_movement([Move.NORMAL, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, false, false, floor_y, Vector3.ZERO, 0.0, 0, 0.0, Vector3.ZERO, 0.0])
 
 
 func reloading() -> bool:

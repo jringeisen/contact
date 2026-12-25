@@ -414,5 +414,5 @@ func _slider(text: String, key: String, lo: float, hi: float, step: float, show_
 
 func _controls() -> void:
 	_gap(4)
-	_box.add_child(_label("WASD move   Shift sprint   Space jump   C crouch   R reload\nLeft click fire   Right click aim (or Q to toggle)\n1 rifle   2 pistol (or mouse wheel)   V melee   Esc pause\nG grenade: tap to throw, or hold to shorten the fuse", 16, Color(.8, .82, .8)))
+	_box.add_child(_label("WASD move   Shift sprint   Space jump (hold to boost)   C crouch, or slide while sprinting   R reload\nLeft click fire   Right click aim (or Q to toggle)\n1 rifle   2 pistol (or mouse wheel)   V melee   Esc pause\nG grenade: tap to throw, or hold to shorten the fuse", 16, Color(.8, .82, .8)))
 	_gap(4)

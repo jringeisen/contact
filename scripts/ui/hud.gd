@@ -22,6 +22,9 @@ var _feed := []  ## [killer, victim, killer team, victim team, how, age]
 var _awards := []  ## [text, money, age]
 var _levels := []  ## [title, detail, age], shown one at a time
 var _killer := ""
+var _notice := ""
+var _notice_age := 9.0
+var _meter := 0.0  ## how plainly the energy shows
 var _in_sight := {}  ## teammate -> true if nothing blocks the view of them
 var _pointed: Soldier  ## whoever is under the crosshair
 var _look := 0.0
@@ -35,7 +38,7 @@ func setup(p_match: Match, s: Soldier, cam: Camera3D, p_input: LocalInput) -> vo
 	soldier = s
 	camera = cam
 	input = p_input
-	game.hit_landed.connect(func(shooter: Soldier, _v: Soldier, head: bool, lethal: bool) -> void:
+	game.hit_landed.connect(func(shooter: Soldier, _v: Soldier, head: bool, lethal: bool, _amount: float) -> void:
 		if shooter == soldier:
 			_hit = 1.0
 			_hit_lethal = lethal
@@ -50,6 +53,12 @@ func setup(p_match: Match, s: Soldier, cam: Camera3D, p_input: LocalInput) -> vo
 	map.position = Vector2(48, 44)
 	add_child(map)
 	soldier.damaged.connect(func(_a: float, from: Vector3) -> void: _hurts.append([from, 0.0]))
+
+
+## A line about the game itself, near the top.
+func notice(what: String) -> void:
+	_notice = what
+	_notice_age = 0.0
 
 
 func award(what: String, cash: int) -> void:
@@ -76,6 +85,8 @@ func _process(delta: float) -> void:
 		_look = .1
 		_look_around()
 	_hit = move_toward(_hit, 0, delta * 4)
+	_notice_age += delta
+	_meter = move_toward(_meter, 1.0 if soldier.state.energy < 1.0 else 0.0, delta * 5)
 	for h: Array in _hurts:
 		h[1] += delta
 	_hurts = _hurts.filter(func(h: Array) -> bool: return h[1] < 1.4)
@@ -138,6 +149,7 @@ func _draw() -> void:
 		_draw_fuse(c, st)
 		_draw_grenades(c)
 		_draw_ammo(st)
+		_draw_energy(c, st)
 	else:
 		_text(c + Vector2(0, -30), "Killed by %s" % _killer, 34, INK, HORIZONTAL_ALIGNMENT_CENTER, true)
 		_text(c + Vector2(0, 8), "Back in %d" % ceili(st.respawn_in), 22, INK, HORIZONTAL_ALIGNMENT_CENTER)
@@ -154,6 +166,8 @@ func _draw() -> void:
 		draw_arc(c, 118, -PI / 2 - a - .24, -PI / 2 - a + .24, 16, Color(.90, .18, .12, fade), 7, true)
 	_draw_score()
 	_draw_feed()
+	if _notice_age < 2.5:
+		_text(Vector2(c.x, 230), _notice, 20, Color(INK, clampf((2.5 - _notice_age) * 2, 0, 1)), HORIZONTAL_ALIGNMENT_CENTER)
 
 
 ## A pointer and name over each teammate. Fainter when something is in the way.
@@ -277,6 +291,16 @@ func _draw_ammo(st: PlayerState) -> void:
 		draw_rect(Rect2(at, Vector2(w * (1 - st.reload_left / st.reload_total), 4)), INK)
 	elif low:
 		_text(size / 2 + Vector2(0, 80), "Reload  R" if st.reserve > 0 else "No ammo.  %d for %s" % [2 - st.slot, other.display_name], 20, INK, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+## Energy left for thrusting; hidden while it is full.
+func _draw_energy(c: Vector2, st: PlayerState) -> void:
+	if _meter <= 0.0:
+		return
+	var at := c + Vector2(-60, 150)
+	var low: bool = st.energy < Tuning.movement().energy_min
+	draw_rect(Rect2(at, Vector2(120, 4)), Color(SHADE, SHADE.a * _meter))
+	draw_rect(Rect2(at, Vector2(120 * st.energy, 4)), Color(ENEMY if low else ALLY, _meter))
 
 
 func _draw_health(st: PlayerState) -> void:

@@ -19,6 +19,7 @@ var _round: Node3D
 var _earned := 0  ## money made this round
 var _menu_camera := Camera3D.new()
 var _menu_time := 0.0
+var _since_tune := 0.0
 var _away := false  ## another app is in front
 var _ui := CanvasLayer.new()
 
@@ -127,6 +128,10 @@ func _begin(info: Dictionary) -> void:
 	get_tree().paused = false
 	paused = false
 	armory.hide()
+	if session.active() and not session.hosting:
+		Tuning.adopt(info.get("tuning"))
+	elif not session.active():
+		Tuning.reload()
 	_round = Node3D.new()
 	_round.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(_round)
@@ -188,6 +193,7 @@ func _begin(info: Dictionary) -> void:
 			_earn("Assist", "assist"))
 	hud = Hud.new()
 	hud.setup(current, player, view.camera, input)
+	frame_info.watch(current, player, input, view)
 	_ui.add_child(hud)
 	_ui.move_child(hud, 0)
 	if following:
@@ -356,18 +362,47 @@ func _drop_round() -> void:
 		_round.queue_free()
 		hud.queue_free()
 	_round = null
+	frame_info.watch(null, null, null, null)
 	hud = null
 	current = null
 
 
 func _process(delta: float) -> void:
+	_tune(delta)
 	if _menu_camera.current:
 		_menu_time += delta
 		var a := sin(_menu_time * .05) * .5 + .9
 		_menu_camera.look_at_from_position(Vector3(sin(a) * 40, 9 + sin(_menu_time * .07) * 2, cos(a) * 26), Vector3(0, 2.5, 0))
 
 
+## Picks up saved changes to the tuning file, but never in the middle of playing together.
+func _tune(delta: float) -> void:
+	_since_tune += delta
+	if _since_tune > .5 and not session.active():
+		_since_tune = 0.0
+		if Tuning.poll() and hud:
+			hud.notice("Movement settings reloaded")
+
+
+## Switches thrust jump and wall run, to compare with staying on the ground.
+func _switch_advanced() -> void:
+	if hud == null:
+		return
+	if session.active():
+		hud.notice("Movement can only be switched when playing alone")
+		return
+	var t := Tuning.movement()
+	t.advanced_movement = not t.advanced_movement
+	hud.notice("Thrust jump and wall run %s" % ("on" if t.advanced_movement else "off"))
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode == KEY_F4:
+			_switch_advanced()
+		elif event.physical_keycode == KEY_F6:
+			set_paused(true)
+			OS.shell_show_in_file_manager(Tuning.write_copy())
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F3:
 		frame_info.visible = not frame_info.visible
 	elif event.is_action_pressed("ui_cancel") and armory.visible:

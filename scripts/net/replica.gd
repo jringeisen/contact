@@ -177,7 +177,7 @@ func _show_others() -> void:
 			p = q if k >= .5 else p
 			q = p
 		var st := s.state
-		for key: String in ["on_floor", "sprinting", "slot", "action", "reload_total", "action_total"]:
+		for key: String in ["on_floor", "sprinting", "move", "slot", "action", "reload_total", "action_total"]:
 			st.set(key, p[key])
 		var since: float = maxf(0, _view - a.tick) * TICK
 		st.reload_left = maxf(0.0, p.reload_left - since)

@@ -6,7 +6,7 @@ extends Node3D
 
 signal killed(victim: Soldier, killer: Soldier, headshot: bool, how: String)  ## how: shot, grenade or melee
 signal assisted(helper: Soldier, victim: Soldier)
-signal hit_landed(shooter: Soldier, victim: Soldier, headshot: bool, lethal: bool)
+signal hit_landed(shooter: Soldier, victim: Soldier, headshot: bool, lethal: bool, amount: float)
 signal spawned(soldier: Soldier)
 signal finished(winner: int)
 signal grenade_thrown(grenade: Grenade)
@@ -138,7 +138,7 @@ func apply_damage(victim: Soldier, attacker: Soldier, amount: float, headshot: b
 		hurt_by[attacker.state.id] = hurt_by.get(attacker.state.id, 0.0) + amount
 	var lethal := victim.take_damage(amount, attacker.eye() if from == Vector3.INF else from)
 	if not own:
-		hit_landed.emit(attacker, victim, headshot, lethal)
+		hit_landed.emit(attacker, victim, headshot, lethal, amount)
 	if lethal:
 		victim.state.respawn_in = RESPAWN_TIME
 		if not own:  # your own grenade costs you a life but gives nobody a point

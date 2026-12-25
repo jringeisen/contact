@@ -4,7 +4,7 @@ extends RefCounted
 ## the host, and the state of the match back.
 
 const SEND_AGAIN := 8  ## commands in each packet, so one lost packet loses nothing
-const FLAGS := ["fire", "aim", "sprint", "crouch", "jump", "reload", "grenade", "melee"]
+const FLAGS := ["fire", "aim", "sprint", "crouch", "jump", "reload", "grenade", "melee", "jump_held", "slide"]
 
 
 ## `commands` is [[number, PlayerCommand], ...] with numbers one apart.
@@ -18,7 +18,7 @@ static func pack_commands(round_id: int, commands: Array) -> PackedByteArray:
 		var bits := 0
 		for i in FLAGS.size():
 			bits |= int(cmd.get(FLAGS[i])) << i
-		b.put_u8(bits)
+		b.put_u16(bits)
 		b.put_u8(cmd.slot)
 		b.put_u8(cmd.life & 255)
 		b.put_half(cmd.move.x)
@@ -31,7 +31,7 @@ static func pack_commands(round_id: int, commands: Array) -> PackedByteArray:
 
 ## The commands in a packet, or none if anything about it is wrong.
 static func unpack_commands(data: PackedByteArray, round_id: int) -> Array:
-	if data.size() < 6 or data[0] != round_id or data[1] > SEND_AGAIN or data.size() != 6 + data[1] * 19:
+	if data.size() < 6 or data[0] != round_id or data[1] > SEND_AGAIN or data.size() != 6 + data[1] * 20:
 		return []
 	var b := StreamPeerBuffer.new()
 	b.data_array = data
@@ -40,7 +40,7 @@ static func unpack_commands(data: PackedByteArray, round_id: int) -> Array:
 	var out := []
 	for n in data[1]:
 		var cmd := PlayerCommand.new()
-		var bits := b.get_u8()
+		var bits := b.get_u16()
 		for i in FLAGS.size():
 			cmd.set(FLAGS[i], bits >> i & 1 == 1)
 		cmd.slot = b.get_u8() & 1
@@ -80,6 +80,7 @@ static func pack_match(round_id: int, m: Match, me: Soldier, done: int) -> Packe
 		b.put_u8(int(st.aim_amount * 255))
 		b.put_u8(mini(st.kills, 255))
 		b.put_u8(mini(st.deaths, 255))
+		b.put_u8(st.move)
 	b.put_u32(done)
 	b.put_var([me.life, me.state.health, me.state.since_damage, me.state.respawn_in, me.save()])
 	return b.data_array
@@ -87,7 +88,7 @@ static func pack_match(round_id: int, m: Match, me: Soldier, done: int) -> Packe
 
 ## {tick, score, soldiers: [{...}], done, me}, or empty if it is from another round.
 static func unpack_match(data: PackedByteArray, round_id: int, count: int) -> Dictionary:
-	if data.size() < 8 + count * 35 + 8 or data[0] != round_id or data[7] != count:
+	if data.size() < 8 + count * 36 + 8 or data[0] != round_id or data[7] != count:
 		return {}
 	var b := StreamPeerBuffer.new()
 	b.data_array = data
@@ -105,6 +106,7 @@ static func unpack_match(data: PackedByteArray, round_id: int, count: int) -> Di
 		row.aim_amount = b.get_u8() / 255.0
 		row.kills = b.get_u8()
 		row.deaths = b.get_u8()
+		row.move = mini(b.get_u8(), PlayerState.Move.MANTLE)
 		out.soldiers.append(row)
 	out.done = b.get_u32()
 	out.me = b.get_var()
