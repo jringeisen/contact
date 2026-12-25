@@ -258,11 +258,13 @@ func _rack(x: float, z: float) -> void:
 # --- North: rail sidings ----------------------------------------------------
 
 func _rail_lane() -> void:
+	b.casts = false
 	for z: float in [-19.0, -25.5]:
 		for dz: float in [-.75, .75]:
 			b.block(steel, 0, .02, z + dz, Vector3(96, .1, .07), 0, false)
 		for i in 137:
 			b.block(wood, -47.6 + i * .7, 0, z, Vector3(.24, .035, 2.4), 0, false)
+	b.casts = true
 	var ox := Materials.get_material("paint", Color(.45, .20, .15), 2.4)
 	var green := Materials.get_material("paint", Color(.24, .32, .27), 2.4)
 	for side: float in [-1.0, 1.0]:
@@ -368,6 +370,7 @@ func _container(x: float, y: float, z: float, yaw: float, color: Color, open := 
 	var base := Transform3D(Basis(Vector3.UP, yaw), Vector3(x, y, z))
 	var put := func(at: Vector3, size: Vector3, m := mat, solid := false) -> void:
 		b.box(m, base * Transform3D(Basis.IDENTITY, at), size, solid)
+	b.casts = true
 	if open:
 		put.call(Vector3(0, .025, 0), Vector3(L, .05, W), wood, true)
 		put.call(Vector3(0, H - .05, 0), Vector3(L, .1, W), mat, true)
@@ -378,7 +381,8 @@ func _container(x: float, y: float, z: float, yaw: float, color: Color, open := 
 	else:
 		put.call(Vector3(0, H / 2, 0), Vector3(L - .1, H - .1, W - .1))
 		b.solid("metal", base * Transform3D(Basis.IDENTITY, Vector3(0, H / 2, 0)), Vector3(L, H, W))
-	# Corrugation, frame and door bars.
+	# Corrugation, frame and door bars, too flat for a shadow of their own.
+	b.casts = false
 	for s: float in [-1.0, 1.0]:
 		for i in 20:
 			put.call(Vector3(-L / 2 + .3 + i * .287, H / 2, s * (W / 2 - .035)), Vector3(.15, H - .3, .05))
@@ -393,6 +397,7 @@ func _container(x: float, y: float, z: float, yaw: float, color: Color, open := 
 			for k: float in [-.85, -.35, .35, .85]:
 				put.call(Vector3(e * (L / 2 + .02), H / 2, k), Vector3(.04, H - .2, .04), steel)
 			put.call(Vector3(e * (L / 2 + .035), 1.1, 0), Vector3(.03, .05, 1.5), steel)
+	b.casts = true
 
 
 # --- Between the warehouse and the spawns ------------------------------------
