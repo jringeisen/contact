@@ -377,7 +377,7 @@ func switch() -> void:
 	await onto_wall()
 	check(s.state.move != PlayerState.Move.WALL, "and there is no wall run")
 	Tuning.movement().advanced_movement = true
-	Tuning.adopt({"run_speed": "fast", "sprint_speed": INF, "gravity": 20, "nonsense": 4})
+	Tuning.adopt({"movement": {"run_speed": "fast", "sprint_speed": INF, "gravity": 20, "nonsense": 4}})
 	check(Tuning.movement().run_speed == 4.8 and Tuning.movement().sprint_speed == 7.0 and Tuning.movement().gravity == 20 and not Tuning.movement().has("nonsense"), "numbers from elsewhere are checked")
 	Tuning.reload()
 

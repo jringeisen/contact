@@ -153,12 +153,15 @@ func _ready() -> void:
 	DirAccess.remove_absolute(Tuning.OWN)
 	Tuning.write_copy()
 	var own := FileAccess.get_file_as_string(Tuning.OWN)
-	FileAccess.open(Tuning.OWN, FileAccess.WRITE).store_string(own.replace("\"sprint_speed\": 7.0", "\"sprint_speed\": 9.5"))
+	FileAccess.open(Tuning.OWN, FileAccess.WRITE).store_string(own.replace("\"sprint_speed\": 7.0", "\"sprint_speed\": 9.5").replace("\"rpm\": 750", "\"rpm\": 333"))
 	Tuning._stamp = 0  # the clock on files only counts whole seconds
 	await get_tree().create_timer(.7).timeout
 	check(Tuning.movement().sprint_speed == 9.5, "saving the tuning file changes the game")
+	check(p.weapon.id == "m4" and p.weapon.rounds_per_minute == 333, "and the gun in hand")
 	DirAccess.remove_absolute(Tuning.OWN)
-	Tuning.reload()
+	Tuning._stamp = 0
+	await get_tree().create_timer(.7).timeout
+	check(p.weapon.rounds_per_minute == 750, "taking the file away puts it back")
 	mouse(MOUSE_BUTTON_RIGHT, true)
 	await ticks(25)
 	check(p.state.aim_amount == 1.0, "right click aims")

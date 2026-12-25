@@ -204,9 +204,7 @@ func rifles() -> void:
 			down += 1 if gain else 0
 		if down == 0:
 			check(false, "%s has no cost" % a.name)
-	# Accuracy: at 60 m the AK-47 scatters much wider than the others.
-	var order := ["m82", "m16", "m4", "ak47"].map(func(id: String) -> float: return WeaponStats.from_table(id).aim_spread)
-	check(order[0] < order[1] and order[1] < order[2] and order[2] < order[3], "accuracy order: Barrett, M16, M4, AK-47")
+	check(Armory.for_sale().all(func(id: String) -> bool: return WeaponStats.from_table(id).aim_spread == 0.0), "aimed shots do not scatter")
 	# Assists go to whoever else did damage.
 	await new_match()
 	var one := game.add_soldier("A", 0, false)

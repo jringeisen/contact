@@ -281,7 +281,7 @@ func join(args: PackedStringArray) -> void:
 			junk[0] = r.round_id
 			if junk.size() > 1:
 				junk[1] = randi() % 9
-			junk.resize(6 + junk[1 % junk.size()] % 9 * 20)
+			junk.resize(6 + junk[1 % junk.size()] % 9 * 21)
 		s._host.send(randi() % 3, junk, 1)
 	await wait(.5)
 	check(s.active() and me.state.alive, "still connected after sending nonsense")
