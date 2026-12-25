@@ -53,6 +53,8 @@ var since_damage := 99.0
 var respawn_in := 0.0
 var kills := 0
 var deaths := 0
+var streak := 0  ## kills since last dying
+var rewards := [0, 0, 0, 0]  ## earned for them and not yet used, by Support.Kind; kept through a death
 var damaged_by := {}  ## player id -> damage since last at full health
 
 var ammo := 0

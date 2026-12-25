@@ -12,6 +12,7 @@ const PX_PER_M := 6.0
 var game: Match
 var soldier: Soldier
 var input: LocalInput
+var _sweeps := {}  ## recon Support -> sweeps shown
 var pings := {}  ## enemy -> [where they fired, age]
 
 var _picture := SubViewport.new()
@@ -87,11 +88,35 @@ class Plan extends Control:
 
 
 func _process(delta: float) -> void:
+	_sweep()
 	for s: Soldier in pings.keys():
 		pings[s][1] += delta
 		if pings[s][1] > PING_TIME:
 			pings.erase(s)
 	queue_redraw()
+
+
+## A recon sweep by our side shows every enemy, wherever they are, each time it comes round.
+func _sweep() -> void:
+	for sup: Support in game.supports:
+		if sup.kind != Support.Kind.RECON or sup.owner.state.team != soldier.state.team:
+			continue
+		var n := floori(sup.age(game.now()) / maxf(.5, Tuning.streaks().recon_sweep))
+		if n >= 0 and n != _sweeps.get(sup, -1):
+			_sweeps[sup] = n
+			Sfx.play_ui("radar", -16)
+			for s in game.soldiers:
+				if s.state.team != soldier.state.team and s.state.alive:
+					pings[s] = [s.global_position, 0.0]
+
+
+## Seconds of recon left for our side.
+func recon_left() -> float:
+	var left := 0.0
+	for sup: Support in game.supports:
+		if sup.kind == Support.Kind.RECON and sup.owner.state.team == soldier.state.team:
+			left = maxf(left, sup.lasts() - sup.age(game.now()))
+	return left
 
 
 ## Where a point in the level falls on the map, from its middle.
@@ -118,6 +143,11 @@ func _draw() -> void:
 	draw_polygon(rim, PackedColorArray([Color(1, 1, 1, .84)]), uvs, _picture.get_texture())
 	draw_arc(c, RADIUS, 0, TAU, 96, Color(0, 0, 0, .7), 5, true)
 	draw_arc(c, RADIUS, 0, TAU, 96, Color(Hud.INK, .55), 1.5, true)
+	if recon_left() > 0.0:  # a line sweeping round
+		var a := fmod(recon_left() / maxf(.5, Tuning.streaks().recon_sweep), 1.0) * -TAU
+		for i in 14:
+			var p := Vector2.from_angle(a - i * .035) * RADIUS
+			draw_line(c, c + p, Color(Hud.ALLY, .5 * (1 - i / 14.0)), 3.0)
 	for g in game.grenades:
 		if g.global_position.distance_to(here) < REACH:
 			draw_circle(c + place(g.global_position), 3.5, Hud.GOLD, true, -1, true)

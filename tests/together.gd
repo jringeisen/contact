@@ -137,9 +137,11 @@ func host() -> void:
 	put(her, Vector3(-44, .05, -28), PI)
 	put(me, Vector3(-44, .05, -8), 0)
 	var hits := [0]
+	var heals := [true]
 	me.damaged.connect(func(_a: float, _f: Vector3) -> void:
 		hits[0] += 1
-		me.state.health = 100.0)
+		if heals[0]:
+			me.state.health = 100.0)
 	say("shoot")
 	while not FileAccess.file_exists(shared.path_join("shot")):
 		for k: Key in [KEY_A, KEY_D]:
@@ -154,11 +156,35 @@ func host() -> void:
 	# A grenade.
 	var thrown := [0, 0]
 	m.grenade_thrown.connect(func(_g: Grenade) -> void: thrown[0] += 1)
-	m.exploded.connect(func(_a: Vector3) -> void: thrown[1] += 1)
+	m.exploded.connect(func(_a: Vector3, _size: float) -> void: thrown[1] += 1)
 	put(me, Vector3(44, .05, 25), 0)
 	say("throw")
 	await hear("threw")
 	check(thrown == [1, 1], "sees their grenade fly and go off")
+
+	# Rewards for kills in a row, called in from the other computer.
+	her.spawn(Vector3(-44, .05, -28), PI)
+	m.spawned.emit(her)
+	var calls := []
+	m.support_called.connect(func(sup: Support) -> void: calls.append([sup.kind, sup.began, sup.at, sup.place(sup.began + 400)]))
+	her.state.streak = 9
+	her.state.rewards = [1, 1, 1, 1]
+	say("earned")
+	await hear("called")
+	check(calls.size() == 3 and her.state.rewards == [0, 0, 0, 1], "they call in three rewards: %s" % [calls.map(func(c: Array) -> int: return c[0])])
+	say("calls", calls)
+	await hear("saw_calls")
+	for sup: Support in m.supports.duplicate():
+		if sup.kind == Support.Kind.HELICOPTER:
+			m.hurt_support(sup, 5000, me)
+	if not me.state.alive:
+		put(me, Vector3(44, .05, 25), 0)
+	heals[0] = false
+	her.state.streak = 9
+	m.apply_damage(me, her, 500, false)
+	check(her.state.streak == 10 and her.state.rewards[3] == 2, "the tenth kill in a row earns the last reward (%s, %s, %s)" % [her.state.streak, her.state.rewards, her.state.alive])
+	await hear("saw_fall", 40)
+	check(her.state.rewards == [0, 0, 0, 0], "and the last one after the tenth kill")
 
 	# Being shot, dying, coming back with a different gun.
 	say("die")
@@ -311,7 +337,7 @@ func join(args: PackedStringArray) -> void:
 	await hear("throw")
 	var seen := [0, 0]
 	r.grenade_thrown.connect(func(_g: Grenade) -> void: seen[0] += 1)
-	r.exploded.connect(func(_a: Vector3) -> void: seen[1] += 1)
+	r.exploded.connect(func(_a: Vector3, _size: float) -> void: seen[1] += 1)
 	game.input.yaw = PI
 	game.input.pitch = .2
 	key(KEY_G, true)
@@ -321,6 +347,43 @@ func join(args: PackedStringArray) -> void:
 	check(seen == [1, 1] and r.grenades.is_empty(), "own grenade flies and goes off once")
 	check(me.state.grenades == 1, "one grenade left")
 	say("threw")
+
+	await hear("earned")
+	check(await until(func() -> bool: return me.state.rewards == [1, 1, 1, 1] and me.state.streak == 9), "is told what was earned")
+	await wait(.5)
+	seen[1] = 0
+	var calls := []
+	var ended := []
+	var got := []
+	r.support_called.connect(func(sup: Support) -> void: calls.append([sup.kind, sup.began, sup.at, sup.place(sup.began + 400)]))
+	r.support_ended.connect(func(sup: Support, by: Soldier) -> void: ended.append([sup.kind, by]))
+	r.reward_earned.connect(func(_s: Soldier, kind: int) -> void: got.append(kind))
+	game.input.yaw = PI
+	game.input.pitch = -.08
+	tap(KEY_3)
+	tap(KEY_5)
+	await wait(.3)
+	key(KEY_4, true)
+	await wait(.4)
+	check(game.input.choosing_strike and game.input.strike_ok, "sees where the airstrike would land")
+	key(KEY_4, false)
+	await wait(1.0)
+	check(me.state.rewards == [0, 0, 0, 1], "they are used up")
+	say("called")
+	var theirs: Array = await hear("calls")
+	check(calls == theirs, "both have them at the same time and place")
+	await wait(4.0)
+	check(seen[1] == 6 and r.falling.is_empty(), "sees all six bombs go off (%d)" % seen[1])
+	check(game.hud.get_children().any(func(n: Node) -> bool: return n is Minimap and n.pings.size() == 1), "has the enemy on the map")
+	say("saw_calls")
+	check(await until(func() -> bool: return [Support.Kind.HELICOPTER, ann] in ended, 4), "sees the helicopter shot down, and by whom")
+	check(await until(func() -> bool: return got == [3] and me.state.rewards[3] == 2, 4), "hears of the reward for the tenth kill")
+	seen[1] = 0
+	tap(KEY_6)
+	await wait(.3)
+	tap(KEY_6)
+	check(await until(func() -> bool: return seen[1] == 2 * int(Tuning.streaks().barrage_shells), 20), "sees every shell of two barrages (%d)" % seen[1])
+	say("saw_fall")
 
 	await hear("die")
 	Profile.money = 99999

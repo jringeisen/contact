@@ -46,6 +46,7 @@ var _flank := Vector3.INF  ## where to go round to first
 var _flank_considered := true
 var _trick := 0.0  ## until the next chance to slide, wall run or thrust
 var _hold_jump := 0.0
+var _reward_wait := 0.0
 var _rng := RandomNumberGenerator.new()
 
 
@@ -124,7 +125,30 @@ func command(delta: float) -> PlayerCommand:
 	c.jump_held = _hold_jump > 0.0
 	c.yaw = _yaw
 	c.pitch = _pitch
+	_use_rewards(c, delta)
 	return c
+
+
+## Calls in what it has earned: an airstrike on an enemy in the open, the rest at once.
+func _use_rewards(c: PlayerCommand, delta: float) -> void:
+	_reward_wait -= delta
+	if _reward_wait > 0.0:
+		return
+	_reward_wait = .5
+	var held := me.state.rewards
+	for kind: int in [Support.Kind.BARRAGE, Support.Kind.HELICOPTER, Support.Kind.RECON]:
+		if held[kind] > 0 and not game.supports.any(func(s: Support) -> bool: return s.kind == kind and s.owner.state.team == me.state.team):
+			c.reward = kind + 1
+			return
+	if held[Support.Kind.AIRSTRIKE] == 0 or not _visible or me.global_position.distance_to(_target.global_position) < 18.0:
+		return
+	var to := _target.global_position - me.eye()
+	var spot := game.strike_spot(me.eye(), to.normalized())
+	if spot.distance_to(_target.global_position) < 5.0 and game.open_sky(_target.eye()):
+		c.yaw = atan2(-to.x, -to.z)  # a glance at the ground there
+		c.pitch = atan2(to.y, Vector2(to.x, to.z).length())
+		c.fire = false
+		c.reward = Support.Kind.AIRSTRIKE + 1
 
 
 ## Draws the pistol when the rifle runs low in a close fight.
@@ -188,6 +212,16 @@ func _flee_grenades(c: PlayerCommand) -> void:
 		var away := me.global_position - g.global_position
 		away.y = 0
 		if away.length() < 6.5 and g.fuse < lerpf(1.8, 3.0, skill):
+			var local := Basis(Vector3.UP, _yaw).inverse() * away.normalized()
+			c.move = Vector2(local.x, -local.z)
+			c.crouch = false
+			return
+
+
+	for f: Support.Falling in game.falling:
+		var away := me.global_position - f.at
+		away.y = 0
+		if (f.by.state.team != me.state.team or f.by == me) and away.length() < 9.0 and f.lands - game.tick < lerpf(50, 90, skill):
 			var local := Basis(Vector3.UP, _yaw).inverse() * away.normalized()
 			c.move = Vector2(local.x, -local.z)
 			c.crouch = false

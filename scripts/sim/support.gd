@@ -1,0 +1,211 @@
+class_name Support
+extends RefCounted
+## A reward for kills in a row, once it has been called in: a recon sweep, an airstrike,
+## a helicopter or a barrage. The Match steps it. Where it flies follows from the time
+## alone, so every computer in the round shows it in the same place.
+
+enum Kind { RECON, AIRSTRIKE, HELICOPTER, BARRAGE }
+
+const KEYS := ["recon", "airstrike", "helicopter", "barrage"]  ## in the tuning file, and as a cause of death
+const NAMES := ["Recon sweep", "Airstrike", "Attack helicopter", "Artillery barrage"]
+const HOW := ["airstrike", "helicopter", "barrage"]  ## deaths these cause
+const SKY := 45.0  ## metres up, above everything in a level
+const TICKS := 60.0
+
+# The helicopter's round, and the shape bullets can hit.
+const CIRCLE := Vector3(33, 21, 21)
+const PACE := 9.0  ## metres a second
+const ARRIVE := 4.0  ## seconds to fly in, and to leave
+const NOSE := 3.2
+const TAIL := 5.6
+const GIRTH := 1.25
+const GUN_BELOW := 1.5
+
+
+## A bomb or shell on its way down.
+class Falling:
+	var at: Vector3  ## where it lands
+	var lands: int  ## on this tick
+	var by: Soldier
+	var kind: Kind
+
+
+var id := 0
+var kind := Kind.RECON
+var owner: Soldier
+var began := 0  ## tick
+var at := Vector3.ZERO  ## the airstrike's target
+var along := Vector3.RIGHT  ## and the way its bombs run
+var health := 0.0
+
+var _next := 0.0  ## seconds after it began at which it does its next thing
+var _done := 0  ## sweeps or shells so far
+var _target: Soldier
+var _look := 0.0
+var _wait := 0.0
+var _burst := 0
+
+
+static func kills_for(k: int) -> int:
+	return int(Tuning.streaks()[KEYS[k] + "_kills"])
+
+
+func start(m: Match) -> void:
+	var t := Tuning.streaks()
+	health = t.helicopter_health
+	_next = t.barrage_delay
+	if kind == Kind.AIRSTRIKE:
+		var n := int(t.airstrike_bombs)
+		for i in n:
+			var spot := at + along * (i - (n - 1) / 2.0) * float(t.airstrike_spacing)
+			m.drop(self, spot, t.airstrike_delay + i * t.airstrike_gap)
+
+
+## Seconds from the call to the end.
+func lasts() -> float:
+	var t := Tuning.streaks()
+	match kind:
+		Kind.RECON:
+			return t.recon_time
+		Kind.AIRSTRIKE:
+			return t.airstrike_delay + t.airstrike_bombs * t.airstrike_gap + 3.0
+		Kind.HELICOPTER:
+			return t.helicopter_time + ARRIVE * 2
+	return t.barrage_delay + t.barrage_shells * t.barrage_gap + t.barrage_fall
+
+
+func age(tick: float) -> float:
+	return (tick - began) / TICKS
+
+
+## The helicopter's place at a tick.
+func place(tick: float) -> Vector3:
+	var a := age(tick)
+	var angle := (PI if owner.state.team == 0 else 0.0) + PACE * a / ((CIRCLE.x + CIRCLE.z) / 2)
+	var away := 1 - smoothstep(0, ARRIVE, a) + smoothstep(lasts() - ARRIVE, lasts(), a)
+	return Vector3(cos(angle) * CIRCLE.x, CIRCLE.y + away * 12, sin(angle) * CIRCLE.z) * Vector3(1 + away * 2.5, 1, 1 + away * 2.5)
+
+
+## And the way it points, nose along -z.
+func pose(tick: float) -> Transform3D:
+	var here := place(tick)
+	var go := place(tick + 3) - place(tick - 3)
+	var flat := Vector3(go.x, 0, go.z)
+	return Transform3D(Basis.looking_at(flat.normalized()) * Basis(Vector3.RIGHT, -.09) if flat.length() > .001 else Basis.IDENTITY, here)
+
+
+## How far along a ray it is hit, or INF.
+func meet(from: Vector3, dir: Vector3, tick: float) -> float:
+	if kind != Kind.HELICOPTER:
+		return INF
+	var p := pose(tick)
+	var near := Geometry3D.get_closest_points_between_segments(from, from + dir * 200.0, p * Vector3(0, 0, -NOSE), p * Vector3(0, 0, TAIL))
+	return from.distance_to(near[0]) if near[0].distance_to(near[1]) < GIRTH else INF
+
+
+## Host only. Returns true when it is over.
+func step(m: Match, delta: float) -> bool:
+	var a := age(m.tick)
+	var t := Tuning.streaks()
+	match kind:
+		Kind.RECON:
+			if a >= _done * maxf(.5, t.recon_sweep):
+				_done += 1
+				_tell_bots(m)
+		Kind.HELICOPTER:
+			if a > ARRIVE and a < lasts() - ARRIVE:
+				_hunt(m, delta)
+		Kind.BARRAGE:
+			if a >= _next - t.barrage_fall and _done < int(t.barrage_shells):
+				_done += 1
+				_next += t.barrage_gap
+				m.drop(self, _pick_ground(m), t.barrage_fall)
+	return a >= lasts()
+
+
+## Bots have no map to look at, so each hears where the nearest enemy is.
+func _tell_bots(m: Match) -> void:
+	for s in m.soldiers:
+		if s.state.team != owner.state.team or not s.state.alive or not m.brains.get(s) is BotBrain:
+			continue
+		var near: Soldier = null
+		for o in m.soldiers:
+			if o.state.team != s.state.team and o.state.alive and (near == null or o.global_position.distance_to(s.global_position) < near.global_position.distance_to(s.global_position)):
+				near = o
+		if near:
+			m.brains[s].hear(near.global_position, near.state.team, 60.0)
+
+
+## Enemies who have been back for long enough to be fair game.
+func _enemies(m: Match) -> Array:
+	return m.soldiers.filter(func(s: Soldier) -> bool:
+		return s.state.team != owner.state.team and s.state.alive and m.tick - s.born > Tuning.streaks().spare_after_spawn * TICKS)
+
+
+## Near an enemy in the open, or anywhere outdoors if there is none.
+func _pick_ground(m: Match) -> Vector3:
+	var t := Tuning.streaks()
+	var open := _enemies(m).filter(func(s: Soldier) -> bool: return _outdoors(m, s.global_position))
+	var spot := Vector3.ZERO
+	for i in 12:
+		if open and i < 6:
+			var s: Soldier = open[randi() % open.size()]
+			var lead := Vector3(s.velocity.x, 0, s.velocity.z) * float(t.barrage_fall) * .5
+			spot = s.global_position + lead + Vector3(randfn(0, 1), 0, randfn(0, 1)) * float(t.barrage_scatter)
+		else:
+			spot = m.level.patrol_points[randi() % m.level.patrol_points.size()]
+		if _outdoors(m, spot):
+			break
+	return spot
+
+
+## Open sky for some way round, so that nothing comes in by a skylight.
+func _outdoors(m: Match, at: Vector3) -> bool:
+	for off: Vector3 in [Vector3.ZERO, Vector3(3, 0, 0), Vector3(-3, 0, 0), Vector3(0, 0, 3), Vector3(0, 0, -3)]:
+		if not m.open_sky(at + off + Vector3.UP * 4.5):
+			return false
+	return true
+
+
+## Looks for someone to shoot at, and fires in bursts.
+func _hunt(m: Match, delta: float) -> void:
+	var t := Tuning.streaks()
+	var gun := pose(m.tick) * Vector3(0, -GUN_BELOW, -NOSE + .6)
+	_look -= delta
+	if _look <= 0.0:
+		_look = .2
+		var best: Soldier = null
+		for s: Soldier in _enemies(m):
+			if m.clear(gun, s.global_position + Vector3.UP * s.height() * .7):
+				if s == _target:
+					best = s
+					break
+				if best == null or gun.distance_to(s.global_position) < gun.distance_to(best.global_position):
+					best = s
+		if best != _target and best:
+			_wait = maxf(_wait, t.helicopter_reaction)
+			_burst = 0
+		_target = best
+	_wait -= delta
+	if _target == null or not _target.state.alive or _wait > 0.0:
+		return
+	_burst += 1
+	_wait += 1.0 / maxf(1.0, t.helicopter_rounds_s)
+	if _burst >= int(t.helicopter_burst):
+		_burst = 0
+		_wait = t.helicopter_pause
+	var to := _target.global_position + Vector3.UP * _target.height() * .55 - gun
+	var loose := deg_to_rad(t.helicopter_spread_deg)
+	var dir := (Basis.looking_at(to.normalized()) * Basis.from_euler(Vector3(randfn(0, loose), randfn(0, loose), 0))) * Vector3.FORWARD
+	var hit := m.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(gun, gun + dir * 200.0, Soldier.LAYER_WORLD))
+	var reach := gun.distance_to(hit.position) if hit else 200.0
+	var victim: Soldier = null
+	for s in m.soldiers:
+		if s.state.team != owner.state.team and s.state.alive:
+			var d := Soldier._meet_body(gun, dir, s.global_position, s.height())
+			if d < reach:
+				reach = d
+				victim = s
+	m.support_fired.emit(self, gun, gun + dir * reach, hit.normal if hit and not victim else -dir, "body" if victim else (hit.collider.get_meta("surface", "hard") if hit else "none"))
+	if victim:
+		m.apply_damage(victim, owner, t.helicopter_damage, false, "helicopter", gun)

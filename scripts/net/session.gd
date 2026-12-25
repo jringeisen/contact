@@ -188,11 +188,26 @@ func carry(m: Match) -> void:
 		_event(["assisted", helper.state.id, victim.state.id]))
 	m.grenade_thrown.connect(func(g: Grenade) -> void:
 		_event(["grenade", g.thrower.state.id, g.global_position, g.velocity, g.fuse]))
-	m.exploded.connect(func(at: Vector3) -> void: _event(["exploded", at]))
+	m.exploded.connect(func(at: Vector3, size: float) -> void: _event(["exploded", at, size]))
+	m.reward_earned.connect(func(s: Soldier, kind: int) -> void:
+		_event(["earned", kind], func(p: Dictionary) -> bool: return p.seat == s.state.id))
+	m.support_called.connect(func(sup: Support) -> void: _event(_support(sup)))
+	m.support_ended.connect(func(sup: Support, by: Soldier) -> void:
+		_event(["support_ended", sup.id, by.state.id if by else -1]))
+	m.support_hit.connect(func(by: Soldier, down: bool) -> void:
+		_event(["support_hit", down], func(p: Dictionary) -> bool: return p.seat == by.state.id))
+	m.support_fired.connect(func(sup: Support, from: Vector3, to: Vector3, normal: Vector3, kind: String) -> void:
+		_event(["support_fired", sup.id, from, to, normal, kind], Callable(), SHOTS))
+	m.incoming.connect(func(f: Support.Falling) -> void:
+		_event(["incoming", f.at, f.lands, f.by.state.id, f.kind]))
 	m.finished.connect(func(winner: int) -> void:
 		_event(["finished", winner, m.score])
 		share_lobby.call_deferred())
 	m.ticked.connect(_send_state)
+
+
+func _support(sup: Support) -> Array:
+	return ["support", sup.id, sup.kind, sup.owner.state.id, sup.began, sup.at, sup.along]
 
 
 func _send_state() -> void:
@@ -437,6 +452,8 @@ func _seat_late(peer: ENetPacketPeer) -> void:
 	p.brain = RemoteBrain.new()
 	_send_round(peer)
 	seat_taken.emit(best, p)
+	for sup in _match.supports:  # already in the air
+		_tell(peer, ["event", _round, _match.tick, _support(sup)])
 
 
 ## Someone who joined: something from the host.
@@ -491,7 +508,22 @@ func _happened(tick: int, e: Array) -> void:
 			r.at_tick(tick, r.show_grenade.bind(all[e[1]], e[2], e[3], e[4]))
 		"exploded":
 			r.last_blast = e[1]
-			r.at_tick(tick, r.show_blast.bind(e[1]))
+			r.at_tick(tick, r.show_blast.bind(e[1], e[2]))
+		"earned":
+			r.reward_earned.emit(r.me, e[1])
+		"support":
+			r.show_support(e[1], e[2], all[e[3]], e[4], e[5], e[6])
+		"support_ended":
+			r.at_tick(tick, r.end_support.bind(e[1], all[e[2]] if e[2] >= 0 else null))
+		"support_hit":
+			r.support_hit.emit(r.me, e[1])
+		"support_fired":
+			r.at_tick(tick, func() -> void:
+				for sup in r.supports:
+					if sup.id == e[1]:
+						r.support_fired.emit(sup, e[2], e[3], e[4], e[5]))
+		"incoming":
+			r.show_falling(e[1], e[2], all[e[3]], e[4])
 		"finished":
 			r.score = e[2]
 			r.over = true

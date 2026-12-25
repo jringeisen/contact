@@ -132,6 +132,11 @@ func tracer(from: Vector3, to: Vector3) -> void:
 func impact(point: Vector3, normal: Vector3, kind: String, bullet := true, heard := true) -> void:
 	if kind == "none":
 		return
+	if kind == "air":  # an aircraft: sparks, and no mark left hanging there
+		_sparks(point, normal, 14, 9.0)
+		if heard:
+			Sfx.play_at("impact_metal", point, -6, 45)
+		return
 	var tint: Color = {"body": Color(.35, .04, .03, .8), "wood": Color(.45, .34, .22, .7), "metal": Color(.35, .35, .35, .4),
 			"dirt": Color(.42, .37, .30, .8)}.get(kind, Color(.62, .60, .56, .75))
 	_puff(point, normal, tint, 5 if kind == "body" else 12, .5 if kind == "body" else .9)
@@ -162,10 +167,16 @@ func show_grenade(g: Grenade) -> void:
 	g.bounced.connect(func(speed: float) -> void: Sfx.play_at("grenade_bounce", g.global_position, minf(0, speed * 1.5 - 12), 22))
 
 
-func explode(at: Vector3) -> void:
+## A trail of smoke behind something burning.
+func smoke(at: Vector3) -> void:
+	_puff(at, Vector3.UP, Color(.12, .12, .12, .8), 3, 7.0, 1.5, 1.6)
+
+
+## Size 1 is a frag grenade. In the air it throws up no dirt.
+func explode(at: Vector3, size := 1.0, ground := true) -> void:
 	var flash := MeshInstance3D.new()
 	var q := QuadMesh.new()
-	q.size = Vector2.ONE * 3.4
+	q.size = Vector2.ONE * 3.4 * size * size
 	flash.mesh = q
 	flash.material_override = _blast_mat
 	flash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -174,19 +185,20 @@ func explode(at: Vector3) -> void:
 	var light := OmniLight3D.new()
 	light.light_color = Color(1, .66, .34)
 	light.light_energy = 9
-	light.omni_range = 14
+	light.omni_range = 14 * size
 	flash.add_child(light)
 	var tw := create_tween()
 	tw.tween_property(light, "light_energy", 0.0, .16)
 	tw.parallel().tween_property(flash, "scale", Vector3.ONE * 1.5, .09)
 	tw.parallel().tween_property(flash, "transparency", 1.0, .12)
 	tw.tween_callback(flash.queue_free)
-	_puff(at, Vector3.UP, Color(.50, .47, .43, .9), 16, 13.0, 5.0, 2.4)  # smoke that hangs
-	_puff(at, Vector3.UP, Color(.55, .48, .38, .95), 18, 5.0, 11.0, .8)  # dirt thrown up
+	_puff(at, Vector3.UP, Color(.50, .47, .43, .9), 16, 13.0 * size, 5.0 * size, 2.4)  # smoke that hangs
+	if ground:
+		_puff(at, Vector3.UP, Color(.55, .48, .38, .95), 18, 5.0 * size, 11.0 * size, .8)  # dirt thrown up
 	_sparks(at + Vector3.UP * .1, Vector3.UP, 26, 16.0)
 	var down := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(at + Vector3.UP * .1, at + Vector3.DOWN * .6, Soldier.LAYER_WORLD))
 	if down:
-		_mark(down.position, down.normal, 2.4)
+		_mark(down.position, down.normal, 2.4 * size)
 
 
 func _puff(point: Vector3, normal: Vector3, tint: Color, amount: int, size: float, speed := 2.6, life := .7) -> void:

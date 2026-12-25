@@ -10,7 +10,13 @@ signal hit_landed(shooter: Soldier, victim: Soldier, headshot: bool, lethal: boo
 signal spawned(soldier: Soldier)
 signal finished(winner: int)
 signal grenade_thrown(grenade: Grenade)
-signal exploded(at: Vector3)
+signal exploded(at: Vector3, size: float)  ## size 1 is a frag grenade
+signal reward_earned(soldier: Soldier, kind: int)
+signal support_called(sup: Support)
+signal support_ended(sup: Support, by: Soldier)  ## `by` shot it down, or null
+signal support_hit(shooter: Soldier, down: bool)
+signal support_fired(sup: Support, from: Vector3, to: Vector3, normal: Vector3, kind: String)
+signal incoming(f: Support.Falling)
 signal ticked  ## after everyone has moved
 
 const REMEMBER := 24  ## ticks of past positions kept, so .4 s of delay is made up for
@@ -19,6 +25,8 @@ var level: Level
 var soldiers: Array[Soldier] = []
 var brains := {}  ## Soldier -> object with command(delta) -> PlayerCommand
 var grenades: Array[Grenade] = []  ## live ones
+var supports: Array[Support] = []  ## called in and not over yet
+var falling: Array = []  ## Support.Falling
 var score := [0, 0]
 var sides := ["us", "russia"]  ## which side each team is; keys of Sides.ALL
 var score_limit := 30
@@ -26,6 +34,7 @@ var over := false
 var last_blast := Vector3.INF  ## where the newest explosion was
 var tick := 0
 var salt := randi()  ## makes the scatter of shots differ between rounds
+var _support_count := 0
 var past := {}  ## Soldier -> their last [feet, height], newest last
 var rescues := 0  ## times the out-of-bounds safety net was needed (should stay 0)
 
@@ -43,6 +52,8 @@ func add_soldier(p_name: String, team: int, bot: bool, weapon: WeaponStats = nul
 
 func respawn(s: Soldier) -> void:
 	var spot := _pick_spawn(s)
+	s.state.streak = 0
+	s.born = tick
 	s.spawn(spot.origin, spot.basis.get_euler().y)
 	spawned.emit(s)
 
@@ -90,7 +101,17 @@ func _step(delta: float) -> void:
 			if s.state.respawn_in <= 0.0:
 				respawn(s)
 
-
+	for sup: Support in supports.duplicate():
+		if sup.step(self, delta):
+			supports.erase(sup)
+			support_ended.emit(sup, null)
+	for f: Support.Falling in falling.duplicate():
+		if tick >= f.lands:
+			falling.erase(f)
+			var t := Tuning.streaks()
+			var key: String = Support.KEYS[f.kind]
+			var rule := {"damage": t[key + "_damage"], "damage_at_edge": t[key + "_edge_damage"], "full_damage_m": t[key + "_full_m"], "radius_m": maxf(1.0, t[key + "_radius_m"])}
+			explode(f.at, f.by, rule, key, f.kind == Support.Kind.BARRAGE)
 	for g: Grenade in grenades.duplicate():
 		if g.step(delta):
 			grenades.erase(g)
@@ -110,14 +131,92 @@ func throw_grenade(by: Soldier, from: Vector3, speed: Vector3, fuse: float) -> v
 	grenade_thrown.emit(g)
 
 
-## Hurts enemies and the thrower, less with distance, and not through walls.
-func explode(at: Vector3, by: Soldier) -> void:
+## The tick that things in the air are seen at.
+func now() -> float:
+	return tick
+
+
+## Calls in something earned earlier. Nothing happens if there is none, or no place for it.
+func use_reward(s: Soldier, kind: int) -> void:
+	if over or not s.state.alive or s.state.rewards[kind] <= 0:
+		return
+	var at := Vector3.ZERO
+	var look := s.view_basis() * Vector3.FORWARD
+	if kind == Support.Kind.AIRSTRIKE:
+		at = strike_spot(s.eye(), look)
+		if at == Vector3.INF:
+			return
+	s.state.rewards[kind] -= 1
+	var sup := Support.new()
+	_support_count += 1
+	sup.id = _support_count
+	sup.kind = kind as Support.Kind
+	sup.owner = s
+	sup.began = tick
+	sup.at = at
+	sup.along = strike_line(look)
+	supports.append(sup)
+	support_called.emit(sup)
+	sup.start(self)
+
+
+## Where on the ground an airstrike goes when called looking this way, or INF.
+func strike_spot(eye: Vector3, look: Vector3) -> Vector3:
+	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(eye, eye + look * 150.0, Soldier.LAYER_WORLD))
+	if hit.is_empty():
+		return Vector3.INF
+	var at: Vector3 = hit.position + hit.normal * .4
+	at.x = clampf(at.x, -Level.HALF_X, Level.HALF_X)
+	at.z = clampf(at.z, -Level.HALF_Z, Level.HALF_Z)
+	var down := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(at, at + Vector3.DOWN * 60.0, Soldier.LAYER_WORLD))
+	return down.position if down else Vector3.INF
+
+
+## The bombs fall across the caller's view, so that they do not walk back towards them.
+func strike_line(look: Vector3) -> Vector3:
+	var side := look.cross(Vector3.UP)
+	return side.normalized() if side.length() > .01 else Vector3.RIGHT
+
+
+## Sends something down on a place. It goes off on whatever is on top there.
+func drop(sup: Support, spot: Vector3, seconds: float) -> void:
+	var f := Support.Falling.new()
+	var top := Vector3(clampf(spot.x, -Level.HALF_X, Level.HALF_X), Support.SKY, clampf(spot.z, -Level.HALF_Z, Level.HALF_Z))
+	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(top, top + Vector3.DOWN * 60.0, Soldier.LAYER_WORLD))
+	f.at = hit.position + Vector3.UP * .1 if hit else Vector3(top.x, .1, top.z)
+	f.lands = tick + roundi(seconds * Support.TICKS)
+	f.by = sup.owner
+	f.kind = sup.kind
+	falling.append(f)
+	incoming.emit(f)
+
+
+func hurt_support(sup: Support, amount: float, by: Soldier) -> void:
+	if over or sup.health <= 0.0 or sup not in supports:
+		return
+	sup.health -= amount
+	support_hit.emit(by, sup.health <= 0.0)
+	if sup.health <= 0.0:
+		supports.erase(sup)
+		support_ended.emit(sup, by)
+
+
+func clear(from: Vector3, to: Vector3) -> bool:
+	return get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, to, Soldier.LAYER_WORLD)).is_empty()
+
+
+func open_sky(from: Vector3) -> bool:
+	return clear(from, Vector3(from.x, Support.SKY, from.z))
+
+
+## Hurts enemies and whoever caused it, unless spared; less with distance, and not through walls.
+func explode(at: Vector3, by: Soldier, rule := {}, how := "grenade", spare := false) -> void:
 	last_blast = at
-	exploded.emit(at)
-	var frag := Armory.equipment("frag")
+	var frag := rule if rule else Armory.equipment("frag")
+	exploded.emit(at, frag.radius_m / Armory.equipment("frag").radius_m)
 	var space := get_world_3d().direct_space_state
 	for s in soldiers:
-		if not s.state.alive or (s.state.team == by.state.team and s != by):
+		if not s.state.alive or (s.state.team == by.state.team and (s != by or spare)):
 			continue
 		var feet := s.global_position
 		var d := at.distance_to(Geometry3D.get_closest_point_to_segment(at, feet, feet + Vector3.UP * s.height()))
@@ -126,7 +225,7 @@ func explode(at: Vector3, by: Soldier) -> void:
 		for h: float in [.5, .9, .15]:
 			var ray := PhysicsRayQueryParameters3D.create(at + Vector3.UP * .1, feet + Vector3.UP * s.height() * h, Soldier.LAYER_WORLD)
 			if space.intersect_ray(ray).is_empty():
-				apply_damage(s, by, remap(maxf(d, frag.full_damage_m), frag.full_damage_m, frag.radius_m, frag.damage, frag.damage_at_edge), false, "grenade", at)
+				apply_damage(s, by, remap(maxf(d, frag.full_damage_m), frag.full_damage_m, frag.radius_m, frag.damage, frag.damage_at_edge), false, how, at)
 				break
 
 
@@ -139,20 +238,34 @@ func apply_damage(victim: Soldier, attacker: Soldier, amount: float, headshot: b
 	if not own:
 		hurt_by[attacker.state.id] = hurt_by.get(attacker.state.id, 0.0) + amount
 	var lethal := victim.take_damage(amount, attacker.eye() if from == Vector3.INF else from)
-	if not own:
+	if not own and (lethal or how != "helicopter"):  # it would never stop marking hits
 		hit_landed.emit(attacker, victim, headshot, lethal, amount)
 	if lethal:
 		victim.state.respawn_in = Tuning.rounds().respawn_time
 		if not own:  # your own grenade costs you a life but gives nobody a point
 			attacker.state.kills += 1
 			score[attacker.state.team] += 1
+		victim.state.streak = 0
 		killed.emit(victim, attacker, headshot, how)
+		if not own:
+			_count_streak(attacker, how)
 		for id: int in hurt_by:
 			if id != attacker.state.id:
 				assisted.emit(soldiers[id], victim)
 		if score[attacker.state.team] >= score_limit:
 			over = true
 			finished.emit(attacker.state.team)
+
+
+func _count_streak(s: Soldier, how: String) -> void:
+	var t := Tuning.streaks()
+	if not s.state.alive or (how in Support.HOW and not t.support_kills_count) or (s.state.is_bot and not t.bots_earn):
+		return
+	s.state.streak += 1
+	for kind in Support.KEYS.size():
+		if s.state.streak == Support.kills_for(kind):
+			s.state.rewards[kind] += 1
+			reward_earned.emit(s, kind)
 
 
 ## At the start, a free spawn at the team's own end. Later, a place no enemy can see, some
@@ -197,6 +310,9 @@ func _spawn_value(at: Vector3, s: Soldier) -> float:
 	value -= 7.0 if absf(at.z) < 12.0 else 0.0  # and in an outer lane; the middle fills by itself
 	for g in grenades:
 		if g.global_position.distance_to(at) < 9.0:
+			value -= 300.0
+	for f: Support.Falling in falling:
+		if f.at.distance_to(at) < 12.0:
 			value -= 300.0
 	return value
 

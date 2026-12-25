@@ -3,7 +3,7 @@
 **To play:** download the newest zip from the Releases page of this repository, open it, and move Contact to your Applications folder. It needs a Mac, Apple or Intel.
 
 A first-person shooter for the Mac, built with [Godot 4.7.2](https://godotengine.org) and GDScript.
-This version has one level (Kestrel Yard), six long guns and two pistols to buy and upgrade, grenades, melee, bots, and play together over a network.
+This version has one level (Kestrel Yard), six long guns and two pistols to buy and upgrade, grenades, melee, rewards for kills in a row, bots, and play together over a network.
 
 ## Work on it
 
@@ -23,7 +23,7 @@ and `PLACES` in `scripts/view/rifle_model.gd` says where hands, sights and attac
 | `scripts/level` | The level, built from code. |
 | `scripts/view`, `scripts/ui` | Cameras, models, effects, sound, HUD and menus. These read the rules' state and never change it. |
 | `data/weapons.json` | Copy of the project's weapon table: stats, attachments, levels, prices and pay, plus the grenade and melee numbers under `equipment`. |
-| `data/tuning.json` | Every movement number, how aiming, spread and recoil behave for all guns, how loud and strong the feedback is, and how respawns and bots behave (`match`). |
+| `data/tuning.json` | Every movement number, how aiming, spread and recoil behave for all guns, how loud and strong the feedback is, and how respawns and bots behave (`match`), and the rewards for kills in a row (`streaks`). |
 | `data/credits.json` | The artists shown on the Credits screen. |
 | `scripts/profile.gd` | The player's money, rifles, levels and fittings, saved to `user://profile.json`. |
 
@@ -50,6 +50,15 @@ Everything runs 60 times a second whatever the frame rate.
 
 - `Match._pick_spawn` takes the best place that no living enemy can see. The first spawn of a round is always at the team's own end.
 - `BotBrain` uses the same commands as a player. It goes behind cover when hurt or reloading, sometimes goes round the side, and slides, thrusts, climbs and wall runs. The Settings slider moves it between the `easy` and `hard` numbers.
+
+## Rewards for kills in a row
+
+Kills without dying earn support: a recon sweep at 3, an airstrike at 5, an attack helicopter at 7 and an artillery barrage at 10. Kills made by the rewards do not count towards the next one. What has been earned is kept through a death until it is used.
+
+- `Match._count_streak` counts, and `Match.use_reward` calls one in. `Support` is one that is under way. Its place depends only on the tick it began, so `pose()` gives the same answer on every computer and for a shot at an earlier tick.
+- Bombs and shells are `Support.Falling`: where and when they land is settled, and sent to everyone, when they are let go. They go off on whatever is on top there, so a roof protects.
+- The helicopter can be shot down; `Support.meet` is the shape that bullets hit. Bots use what they earn, but do not shoot at helicopters.
+- `AirView` draws all of it from the shapes in `AirModels`. The keys are `REWARD_KEYS` in `LocalInput`.
 
 ## Frame rate
 
@@ -93,6 +102,10 @@ One player hosts and the others join; there is no server elsewhere. `Session` is
     godot --headless --fixed-fps 60 --path . res://tests/enemies.tscn
     godot --headless --fixed-fps 60 --path . res://tests/flow.tscn -- 200 1
     godot --headless --path . res://tests/map.tscn
+
+`streaks` checks the rewards for kills in a row. With `-- worth 14` it measures how many kills each one gets among ten bots, to run after changing their numbers:
+
+    godot --headless --fixed-fps 60 --path . res://tests/streaks.tscn
 
 `enemies` times duels, tries every climb and vault, and checks the use of cover. `flow` plays a round of bots (seconds, seed) and reports respawns, kills and moves used. `map` measures views, cover and walls.
 
@@ -147,6 +160,6 @@ Install the 4.7.2 export templates in Godot, then:
 
 Then, on a Mac with the Developer ID certificate, sign it and have Apple scan it, so that it opens without a warning:
 
-    tools/sign-mac.sh Contact-mac.zip Contact-0.15.0.zip
+    tools/sign-mac.sh Contact-mac.zip Contact-0.16.0.zip
 
-The signed zip goes on this repository's Releases page, under a tag such as `v0.15.0`.
+The signed zip goes on this repository's Releases page, under a tag such as `v0.16.0`.
