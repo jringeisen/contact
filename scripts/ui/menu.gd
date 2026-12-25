@@ -69,9 +69,17 @@ func show_credits() -> void:
 	_clear()
 	var credits: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/credits.json"))
 	_title("Credits", "Gun models, changed for this game. License: %s, %s" % [credits.license, credits.license_url])
+	var list := VBoxContainer.new()
+	list.add_theme_constant_override("separation", 12)
+	list.size_flags_horizontal = SIZE_EXPAND_FILL
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(1200, 600)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.add_child(list)
+	_box.add_child(scroll)
 	for m: Dictionary in credits.models:
-		_box.add_child(_label("%s:  \"%s\" by %s" % [m.gun, m.title, m.author], 19))
-		_box.add_child(_label("%s.  %s" % [m.changes, m.url], 13, Color(.70, .73, .71)))
+		list.add_child(_label("%s:  \"%s\" by %s" % [m.gun, m.title, m.author], 19))
+		list.add_child(_label("%s.  %s" % [m.changes, m.url], 13, Color(.70, .73, .71)))
 	_gap(4)
 	_button("Back", show_start)
 	show()

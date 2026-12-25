@@ -38,6 +38,7 @@ var _slot := "optic"
 var _hover := {}  ## a build being considered, shown in the stat bars
 var _money: Label
 var _guns := VBoxContainer.new()
+var _gun_list := ScrollContainer.new()
 var _name: Label
 var _about: Label
 var _stats := GridContainer.new()
@@ -88,7 +89,12 @@ func _ready() -> void:
 	page.add_child(body)
 	_guns.custom_minimum_size.x = 270
 	_guns.add_theme_constant_override("separation", 10)
-	body.add_child(_guns)
+	_guns.size_flags_horizontal = SIZE_EXPAND_FILL
+	_gun_list.custom_minimum_size.x = 284
+	_gun_list.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_gun_list.follow_focus = true
+	_gun_list.add_child(_guns)
+	body.add_child(_gun_list)
 
 	var middle := VBoxContainer.new()
 	middle.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -291,6 +297,15 @@ func _list_guns() -> void:
 			if _slot not in _slots():
 				_slot = "optic"
 			_refresh()))
+	_show_picked()
+
+
+## The list is longer than the screen. Its size is only known a frame later.
+func _show_picked() -> void:
+	await get_tree().process_frame
+	var at := (Armory.for_sale("primary") + Armory.for_sale("secondary")).find(_gun)
+	if at in range(_guns.get_child_count()):
+		_gun_list.ensure_control_visible(_guns.get_child(at))
 
 
 func _kind() -> String:
@@ -355,16 +370,20 @@ func _show_model(build: Dictionary) -> void:
 		_model.position = Vector3(0, .13, -(_model.muzzle_z + .11) / 2 * 2.7)
 
 
+func _hits(damage: float) -> String:
+	var hits := ceili(PlayerState.MAX_HEALTH / damage)
+	return "%d %s" % [hits, "hit" if hits == 1 else "hits"]
+
+
 ## Each stat: [name, value text, bar length 0 to 1, number where higher is better].
 func _measure(w: WeaponStats) -> Array:
 	var far := w.damage_at(50) * w.pellets
 	var kick := w.recoil_up + w.recoil_side * .5
 	var blow := w.damage_at(0) * w.pellets
-	var hits := ceili(PlayerState.MAX_HEALTH / blow)
 	return [
-		["Damage", "%d (%d %s)" % [blow, hits, "hit" if hits == 1 else "hits"], blow / 145.0],
+		["Damage", "%d (%s)" % [blow, _hits(blow)], blow / 145.0],
 		["Fire rate", "%d / min" % w.rounds_per_minute, w.rounds_per_minute / 1100.0],
-		["Damage at 50 m", "%d (%d hits)" % [far, ceili(PlayerState.MAX_HEALTH / far)], far / 145.0],
+		["Damage at 50 m", "%d (%s)" % [far, _hits(far)], far / 145.0],
 		["Recoil control", "%d" % roundi(100 / (1 + kick)), 1 / (1 + kick)],
 		["Full damage to", "%d m" % roundi(w.damage_steps[0].to_m), w.damage_steps[0].to_m / 100.0],
 		["Aim time", "%.2f s" % w.aim_time, 1 - w.aim_time / .6],

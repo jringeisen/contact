@@ -28,7 +28,7 @@ func _ready() -> void:
 		game.menu.show_credits()
 		await frames(4)
 		await save("credits")
-	for shot: Array in [["armory", "m4", "optic"], ["armory_ak47", "ak47", "muzzle"], ["armory_glock", "glock", "optic"], ["armory_buy", "m82", "upgrades"]]:
+	for shot: Array in [["armory", "m4", "optic"], ["armory_ak47", "ak47", "muzzle"], ["armory_glock", "glock", "optic"], ["armory_buy", "m82", "upgrades"], ["armory_famas", "famas", "optic"], ["armory_m24", "m24", "optic"], ["armory_glock18", "glock18", "muzzle"]]:
 		if shot[0] in only:
 			game.menu.hide()
 			game.armory.open()
@@ -179,7 +179,7 @@ func _ready() -> void:
 				if pose == "reload":
 					p.state.ammo = 1
 					game.input._reload_queued = true
-					await frames(roundi(p.weapon.reload_time * (99 if id == "shotgun" else 26)))
+					await frames(roundi(p.weapon.reload_time * (99 if id in ["shotgun", "m1014"] else 26)))
 				await save(shot)
 				if pose == "reload" and id == "shotgun":  # each stage of loading a shell
 					for i in 4:
