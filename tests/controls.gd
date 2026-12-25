@@ -105,6 +105,9 @@ func _ready() -> void:
 	look(Vector2(-200, 50))
 	await ticks(3)
 	check(wrapf(p.state.yaw - yaw, -PI, PI) > .3 and p.state.pitch < -.05, "mouse turns the view the right way")
+	for s in game.current.soldiers:
+		if s != p and s.state.team == p.state.team:
+			s.spawn(Vector3(40, .05, 20 + s.state.id), 0)  # out of the way
 	p.spawn(Vector3(-44, .05, 5), -PI / 2)
 	game.input.reset_view(-PI / 2)
 	from = p.global_position

@@ -119,6 +119,17 @@ func _ready() -> void:
 			for k: Key in [KEY_SHIFT, KEY_W, KEY_SPACE]:
 				_key(k, false)
 			await frames(40)
+	for i in 4:  # the mark for each kind of hit, and being hurt
+		if "marks" in only:
+			place.call(Vector3(-34, .05, 9.0), -PI / 2 - .1, -.02)
+			await frames(40)
+			var foe: Soldier = game.current.soldiers[-1]
+			foe.spawn(Vector3(-24, .05, 9.6), PI / 2)
+			game.current.apply_damage(foe, p, 30 if i < 2 else 500, i % 2 == 1)
+			if i == 3:
+				game.current.apply_damage(p, game.current.soldiers[-2], 72, false)
+			await frames(3)
+			await save("mark%d" % i)
 	if "blast" in only:
 		place.call(Vector3(-34, .05, 9.0), -PI / 2 - .1, -.02)
 		await frames(10)
