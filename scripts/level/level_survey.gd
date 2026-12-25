@@ -36,15 +36,22 @@ var _space: PhysicsDirectSpaceState3D
 var _body := PhysicsShapeQueryParameters3D.new()
 
 
-## The survey of a level, or null while its navigation map is still being prepared.
+## The survey of a level, or null in the first second, while it is still being measured.
 static func of(level: Level) -> LevelSurvey:
-	if level.survey == null:
-		var map := level.get_world_3d().navigation_map
-		if NavigationServer3D.map_get_path(map, Vector3(-44, 0, 5), Vector3(44, 0, 5), true).is_empty():
-			return null
-		level.survey = LevelSurvey.new()
-		level.survey._measure(level, map)
 	return level.survey
+
+
+## Measures a level a little each tick, so that nothing stutters.
+static func make(level: Level) -> void:
+	var tree := level.get_tree()
+	var world := level.get_world_3d()
+	var map := world.navigation_map
+	while NavigationServer3D.map_get_path(map, Vector3(-44, 0, 5), Vector3(44, 0, 5), true).is_empty():
+		await tree.physics_frame
+	var made := LevelSurvey.new()
+	await made._measure(tree, world.direct_space_state, map)
+	if is_instance_valid(level):
+		level.survey = made
 
 
 static func direction(i: int) -> Vector3:
@@ -55,8 +62,7 @@ static func side_of(to: Vector3) -> int:
 	return posmod(roundi(atan2(-to.x, -to.z) / TAU * 8.0), 8)
 
 
-func _measure(level: Level, map: RID) -> void:
-	var space := level.get_world_3d().direct_space_state
+func _measure(tree: SceneTree, space: PhysicsDirectSpaceState3D, map: RID) -> void:
 	_space = space
 	var capsule := CapsuleShape3D.new()
 	capsule.radius = Soldier.RADIUS
@@ -95,7 +101,8 @@ func _measure(level: Level, map: RID) -> void:
 					_cells[cell] = []
 				_cells[cell].append(s)
 		x += STEP
-	_pick_spawns(cast)
+		await tree.physics_frame
+	await _pick_spawns(tree, cast)
 	for w in ways:
 		var key := Vector2i(floori(w.from.x), floori(w.from.z))
 		if not _starts.has(key):
@@ -149,7 +156,7 @@ func _add_way(from: Vector3, to: Vector3, kind: Link) -> bool:
 
 
 ## Places with something tall at one side, spread over the whole level.
-func _pick_spawns(cast: Callable) -> void:
+func _pick_spawns(tree: SceneTree, cast: Callable) -> void:
 	for s in spots:
 		if s.tall == 0 or spawn_spots.any(func(o: Spot) -> bool: return o.at.distance_to(s.at) < 4.5):
 			continue
@@ -163,6 +170,8 @@ func _pick_spawns(cast: Callable) -> void:
 				s.yaw = TAU * i / 8.0
 		if best > 5.0:
 			spawn_spots.append(s)
+			if spawn_spots.size() % 8 == 0:
+				await tree.physics_frame
 
 
 func _cell(at: Vector3) -> Vector2i:

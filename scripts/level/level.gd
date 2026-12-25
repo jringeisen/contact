@@ -13,7 +13,7 @@ var spawns := [[], []]
 var patrol_points: PackedVector3Array = []
 var sun: DirectionalLight3D
 var environment: Environment
-var survey: LevelSurvey  ## measured on first use; see LevelSurvey.of
+var survey: LevelSurvey  ## null for the first second
 
 var b: LevelBuilder
 var concrete: Material
@@ -67,6 +67,7 @@ func _ready() -> void:
 	_backdrop()
 	_light()
 	_navigation()
+	LevelSurvey.make(self)
 
 
 # --- Ground and edges -------------------------------------------------------

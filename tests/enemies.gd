@@ -34,7 +34,8 @@ func _ready() -> void:
 	add_child(level)
 	while NavigationServer3D.map_get_path(get_world_3d().navigation_map, Vector3(-44, 0, 5), Vector3(44, 0, 5), true).is_empty():
 		await ticks(1)
-	await ticks(5)
+	while LevelSurvey.of(level) == null:
+		await ticks(1)
 	var parts := OS.get_cmdline_user_args()
 	for part: String in (parts if parts else PackedStringArray(["duels", "ways", "cover"])):
 		game = Match.new()

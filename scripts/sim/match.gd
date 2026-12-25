@@ -190,7 +190,8 @@ func _spawn_value(at: Vector3, s: Soldier) -> float:
 		value -= 200.0 + (t.spawn_far_from_enemy - nearest) * 10.0
 	value -= absf(nearest - t.spawn_best_from_enemy) * .5
 	value += 5.0 if friend < 20.0 else 0.0
-	value += at.x * (-.2 if s.state.team == 0 else .2)  # rather towards their own end
+	value += at.x * (-.35 if s.state.team == 0 else .35)  # rather towards their own end
+	value -= 7.0 if absf(at.z) < 12.0 else 0.0  # and in an outer lane; the middle fills by itself
 	for g in grenades:
 		if g.global_position.distance_to(at) < 9.0:
 			value -= 300.0

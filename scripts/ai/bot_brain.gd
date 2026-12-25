@@ -33,6 +33,7 @@ var _slot := 0
 var _beat := 0.0
 var _throwing := 0.0  ## time left lining up a grenade
 var _considered := true  ## already decided about a grenade for this lost target
+var _lane := 0  ## -1 north, 0 middle, 1 south: where it looks for enemies in this life
 var _reaction := 0.5  ## for the enemy now in sight
 var _survey: LevelSurvey
 var _cover: LevelSurvey.Spot  ## going to it, or behind it
@@ -70,6 +71,7 @@ func reset() -> void:
 	_slot = 0
 	_throwing = 0.0
 	_considered = true
+	_lane = _rng.randi_range(-1, 1)
 	_cover = null
 	_way = null
 	_flank = Vector3.INF
@@ -488,7 +490,10 @@ func _choose_destination() -> void:
 	else:
 		_flank = Vector3.INF
 		var points := game.level.patrol_points
-		goal = points[_rng.randi() % points.size()]
+		for i in 8:
+			goal = points[_rng.randi() % points.size()]
+			if (goal.z > 12.0) == (_lane > 0) and (goal.z < -12.0) == (_lane < 0):
+				break
 	_go_to(goal)
 
 

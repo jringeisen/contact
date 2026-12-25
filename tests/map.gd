@@ -1,0 +1,127 @@
+extends Node3D
+## Measures the level: how far one sees, distance to cover, ways between the lanes, and
+## walls long enough to run along. Writes a plan as JSON for drawing if given a file name.
+## Run: godot --headless --path . res://tests/map.tscn -- [plan.json]
+
+const EYE := 1.6
+
+var space: PhysicsDirectSpaceState3D
+
+
+func ray(from: Vector3, to: Vector3) -> float:
+	var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(from, to, Soldier.LAYER_WORLD))
+	return from.distance_to(hit.position) if hit else from.distance_to(to)
+
+
+func solid(at: Vector3) -> bool:
+	var q := PhysicsPointQueryParameters3D.new()
+	q.position = at
+	q.collision_mask = Soldier.LAYER_WORLD
+	return not space.intersect_point(q, 1).is_empty()
+
+
+func lane(z: float) -> int:
+	return 0 if z < -12 else (2 if z > 12 else 1)
+
+
+func _ready() -> void:
+	var level := Level.new()
+	add_child(level)
+	var map := get_world_3d().navigation_map
+	while NavigationServer3D.map_get_path(map, Vector3(-44, 0, 5), Vector3(44, 0, 5), true).is_empty():
+		await get_tree().physics_frame
+	while LevelSurvey.of(level) == null:
+		await get_tree().physics_frame
+	space = get_world_3d().direct_space_state
+	var survey := LevelSurvey.of(level)
+	var names := ["north rail", "middle", "south yard"]
+	var views := [[], [], []]
+	var gaps := [[], [], []]
+	var open := []
+	var longest := [[0.0], [0.0], [0.0]]
+	for i in range(-46, 47, 2):
+		for j in range(-30, 31, 2):
+			var at := NavigationServer3D.map_get_closest_point(map, Vector3(i, .1, j))
+			if Vector2(at.x - i, at.z - j).length() > .4 or at.y > .5:
+				continue
+			var l := lane(j)
+			var eye := Vector3(i, EYE, j)
+			for k in 32:
+				var by := Vector3.FORWARD.rotated(Vector3.UP, TAU * k / 32) * 110
+				var d := ray(eye, eye + by)
+				views[l].append(d)
+				if d > longest[l][0]:
+					longest[l] = [d, [i, j], [i + by.normalized().x * d, j + by.normalized().z * d]]
+			var near := 99.0
+			for s in survey.spots:
+				near = minf(near, s.at.distance_to(Vector3(i, .05, j)))
+			gaps[l].append(near)
+			open.append([i, j, near])
+	for l in 3:
+		var n: float = views[l].size()
+		var share := func(a: float, b: float) -> int: return roundi(100.0 * views[l].filter(func(d: float) -> bool: return d >= a and d < b).size() / n)
+		gaps[l].sort()
+		print("%s: sees under 10 m %d%%, 10-25 m %d%%, 25-45 m %d%%, over 45 m %d%%; longest %.0f m %s to %s; to cover usually %.1f m, worst %.1f m, %d%% over 4 m" % [names[l], share.call(0, 10), share.call(10, 25), share.call(25, 45), share.call(45, 200), longest[l][0], longest[l][1], longest[l][2], gaps[l][gaps[l].size() / 2], gaps[l][-1], roundi(100.0 * gaps[l].filter(func(g: float) -> bool: return g > 4).size() / gaps[l].size())])
+	var cross := []
+	for z: float in [-12.0, 12.0]:
+		var gap := []
+		var x := -47.0
+		while x < 47:
+			var p := NavigationServer3D.map_get_path(map, Vector3(x, .1, z - 2), Vector3(x, .1, z + 2), true)
+			var length := 0.0
+			for i in range(1, p.size()):
+				length += p[i].distance_to(p[i - 1])
+			if p.size() and p[0].distance_to(Vector3(x, 0, z - 2)) < 1 and p[-1].distance_to(Vector3(x, 0, z + 2)) < 1 and length < 6:
+				if gap and x - gap[-1][1] < 1.1:
+					gap[-1][1] = x
+				else:
+					gap.append([x, x])
+			x += .5
+		cross.append(gap)
+		print("ways across at z %d: %s" % [z, gap])
+	var walls := []
+	for along: Vector3 in [Vector3.RIGHT, Vector3.BACK]:
+		var side := along.cross(Vector3.UP)
+		for sign_: float in [-1.0, 1.0]:
+			var a := -47.0
+			while a < 47:
+				var run := 0.0
+				var b := -47.0
+				while b <= 47:
+					var at := along * b + side * a
+					var good := absf(at.x) < 47.5 and absf(at.z) < 31.5
+					if good:
+						for h: float in [1.0, 1.6, 2.2]:
+							var foot := at + Vector3.UP * h
+							good = good and not solid(foot) and ray(foot, foot + side * sign_ * .55) < .5
+						for h: float in [.4, 1.2]:
+							good = good and not solid(at - side * sign_ * .4 + Vector3.UP * h) and ray(at - side * sign_ * .2 + Vector3.UP * h, at - side * sign_ * .2 + along * .5 + Vector3.UP * h) >= .49
+					if good:
+						run += .5
+					if not good or b + .5 > 47:
+						if run >= 5:
+							var end := at - along * .5
+							var start := end - along * run
+							walls.append([snappedf(run, .5), [start.x, start.z], [end.x, end.z]])
+						run = 0.0
+					b += .5
+				a += .5
+	walls.sort_custom(func(p: Array, q: Array) -> bool: return p[0] > q[0])
+	var kept := []
+	for w: Array in walls:
+		if not kept.any(func(o: Array) -> bool: return Vector2(o[1][0] - w[1][0], o[1][1] - w[1][1]).length() < 1.2 and absf(o[0] - w[0]) < 2.5):
+			kept.append(w)
+	print("%d clear walls of 5 m or more, %d of 8 m or more, %d of 12 m or more" % [kept.size(), kept.filter(func(w: Array) -> bool: return w[0] >= 8).size(), kept.filter(func(w: Array) -> bool: return w[0] >= 12).size()])
+	for w: Array in kept.slice(0, 24):
+		print("      ", w)
+	var args := OS.get_cmdline_user_args()
+	if args:
+		var rows := []
+		for j in range(-128, 128):
+			var row := ""
+			for i in range(-192, 192):
+				var at := Vector3(i * .25 + .125, 0, j * .25 + .125)
+				row += "3" if solid(at + Vector3.UP * 2.3) else ("2" if solid(at + Vector3.UP * 1.3) else ("1" if solid(at + Vector3.UP * .6) else "0"))
+			rows.append(row)
+		FileAccess.open(args[0], FileAccess.WRITE).store_string(JSON.stringify({"plan": rows, "open": open, "walls": kept, "cross": cross, "longest": longest}))
+	get_tree().quit()
