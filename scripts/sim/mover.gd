@@ -229,7 +229,7 @@ static func _ray(s: Soldier, from: Vector3, by: Vector3) -> Dictionary:
 ## there at knee and chest height, and a little way behind and ahead.
 static func _wall_at(s: Soldier, out: Vector3, along: Vector3, ahead: float) -> Vector3:
 	var normal := Vector3.ZERO
-	for h: float in [.45, 1.25]:
+	for h: float in [.45, 1.1]:
 		for k: float in [0.0, ahead]:
 			var hit := _ray(s, s.global_position + Vector3.UP * h + along * k, out * (Soldier.RADIUS + .35))
 			if hit.is_empty() or absf(hit.normal.y) > .2:
