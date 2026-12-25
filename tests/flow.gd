@@ -39,7 +39,7 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var seconds := int(args[0]) if args.size() > 0 else 120
 	seed(int(args[1]) if args.size() > 1 else 1)
-	level = Level.new()
+	level = Levels.make(OS.get_environment("LEVEL"))
 	add_child(level)
 	for i in 4:
 		await get_tree().physics_frame

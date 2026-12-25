@@ -38,7 +38,7 @@ func new_match() -> void:
 
 
 func _ready() -> void:
-	level = Level.new()
+	level = Levels.make(OS.get_environment("LEVEL"))
 	add_child(level)
 	await ticks(5)
 	var args := OS.get_cmdline_user_args()

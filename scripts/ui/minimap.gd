@@ -40,12 +40,13 @@ func _ready() -> void:
 	_picture.render_target_update_mode = SubViewport.UPDATE_ONCE
 	add_child(_picture)
 	var plan := Plan.new()
+	plan.half = game.level.half
 	plan.shapes = _footprints()
 	_picture.add_child(plan)
 
 
 func _span() -> Vector2:
-	return Vector2(Level.HALF_X + BORDER, Level.HALF_Z + BORDER) * 2
+	return (game.level.half + Vector2.ONE * BORDER) * 2
 
 
 ## Ground outline of everything that blocks a person: [polygon, height], lowest first.
@@ -76,11 +77,12 @@ func _footprints() -> Array:
 
 
 class Plan extends Control:
+	var half: Vector2  ## of the level, in metres
 	var shapes := []
 
 	func _draw() -> void:
-		var middle := (Vector2(Level.HALF_X, Level.HALF_Z) + Vector2.ONE * BORDER) * PX_PER_M
-		var ground := Vector2(Level.HALF_X, Level.HALF_Z) * PX_PER_M
+		var middle := (half + Vector2.ONE * BORDER) * PX_PER_M
+		var ground := half * PX_PER_M
 		draw_rect(Rect2(Vector2.ZERO, middle * 2), Color(.06, .07, .08))
 		draw_rect(Rect2(middle - ground, ground * 2), Color(.20, .22, .235))
 		for s: Array in shapes:

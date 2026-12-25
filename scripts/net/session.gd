@@ -20,7 +20,7 @@ const PATIENCE := 8.0  ## seconds to wait for an answer when joining
 const BIGGEST := 8192  ## bytes taken from someone who joins
 
 var hosting := false
-var lobby := {}  ## {people: [{name, team}], together, side, playing}: what every player sees
+var lobby := {}  ## {people: [{name, team}], together, side, level, playing}: what every player sees
 var code := ""  ## invites from the same network
 var far_code := ""  ## invites from anywhere, once the router agrees
 var far_state := ""  ## what to tell the host about that
@@ -104,7 +104,7 @@ func share_lobby() -> void:
 	var people := [{"name": clean_name(Settings.player_name), "team": _team(_my_team)}]
 	for p: Dictionary in _known():
 		people.append({"name": p.name, "team": _team(p.team)})
-	lobby = {"people": people, "together": Settings.together, "side": Settings.side, "playing": _match != null and not _match.over}
+	lobby = {"people": people, "together": Settings.together, "side": Settings.side, "level": Settings.level, "playing": _match != null and not _match.over}
 	_tell_all(["lobby", lobby])
 	lobby_changed.emit()
 
@@ -127,7 +127,7 @@ func _known() -> Array:
 
 
 ## Works out who plays in the next round, and sends it to everyone.
-## {round, salt, sides, limit, roster: [{name, team, bot, guns}], you, tuning}
+## {round, salt, level, sides, limit, roster: [{name, team, bot, guns}], you, tuning}
 func start_round() -> void:
 	_round = (_round + 1) & 255
 	var sides := [Settings.side, Sides.other(Settings.side)]
@@ -145,7 +145,7 @@ func start_round() -> void:
 		for i in mini(bots, TEAM_SIZE - here):
 			var side: Dictionary = Sides.ALL[sides[team]]
 			roster.append({"name": side.names[i], "team": team, "bot": true, "guns": [[side.rifle, {}], ["glock", {}]]})
-	_info = {"round": _round, "salt": randi(), "sides": sides, "limit": 30, "roster": roster, "you": 0, "tuning": Tuning.shared()}
+	_info = {"round": _round, "salt": randi(), "level": Settings.level, "sides": sides, "limit": 30, "roster": roster, "you": 0, "tuning": Tuning.shared()}
 	for peer: ENetPacketPeer in _people:
 		if _people[peer].known:
 			_send_round(peer)

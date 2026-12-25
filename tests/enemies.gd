@@ -30,9 +30,9 @@ func ticks(n: int) -> void:
 
 func _ready() -> void:
 	seed(3)
-	level = Level.new()
+	level = Levels.make(OS.get_environment("LEVEL"))
 	add_child(level)
-	while NavigationServer3D.map_get_path(get_world_3d().navigation_map, Vector3(-44, 0, 5), Vector3(44, 0, 5), true).is_empty():
+	while not level.walkable():
 		await ticks(1)
 	while LevelSurvey.of(level) == null:
 		await ticks(1)
@@ -105,7 +105,7 @@ func ways() -> void:
 		brain._way = w
 		brain._repath = 99
 		bots.append([s, brain, w, 0])
-	for i in 140:
+	for i in 420 if level.ladders else 140:
 		await ticks(1)
 		for b: Array in bots:
 			if b[1]._way == null and b[3] == 0:

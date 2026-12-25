@@ -20,7 +20,7 @@ and `PLACES` in `scripts/view/rifle_model.gd` says where hands, sights and attac
 | `scripts/sim` | The rules: movement, health, gun, scoring. No input, cameras or sound. |
 | `scripts/input`, `scripts/ai` | A person or a bot. Both only produce a `PlayerCommand` each tick. |
 | `scripts/net` | Playing together: finding games, the lobby, and carrying a round between computers. |
-| `scripts/level` | The level, built from code. |
+| `scripts/level` | The levels, built from code. |
 | `scripts/view`, `scripts/ui` | Cameras, models, effects, sound, HUD and menus. These read the rules' state and never change it. |
 | `data/weapons.json` | Copy of the project's weapon table: stats, attachments, levels, prices and pay, plus the grenade and melee numbers under `equipment`. |
 | `data/tuning.json` | Every movement number, how aiming, spread and recoil behave for all guns, how loud and strong the feedback is, and how respawns and bots behave (`match`), and the rewards for kills in a row (`streaks`). |
@@ -43,6 +43,17 @@ Everything runs 60 times a second whatever the frame rate.
 
 - A throw is a few poses in time (`DRAW` and `SWING` in `FirstPersonView`, and in `SoldierView` for everyone else), joined by `KeyPoses`. The rules let the grenade go `release_s` into the swing, so if that number changes, the pose at that time must change too.
 - `Ragdoll` takes over a body at death. The muscles hold for a moment, then the knees give and the body falls the way it was moving and was pushed; `Ragdoll.blow` says how hard each kind of kill pushes. It is only for show: nothing in the rules reads it, and every computer works out its own. After dying, the player's view rides in the head of one that is not drawn.
+
+## Levels
+
+`Levels.ALL` lists them, in the order of the menu. Each extends `Level`, which holds the materials, props, daylight, bounds and ways for bots. To add one:
+
+- Set its numbers in `_init`: `half`, `lid`, `walk_top`, `sky`, `circle`, `lane`. They are explained at the top of `level.gd`. The minimap, respawns, bots and rewards read them.
+- Fill in `_build` (which also fills `spawns`), `_backdrop`, `_light` and `_patrol`.
+- Take its picture for the level screen, and crop it to 840 x 480 as `pictures/<id>.jpg`: `LEVEL=<id> godot --path . res://tests/shots.tscn -- <folder> card`.
+- `LEVEL=<id>` before a test runs it there. `flow`, `map`, `bench` and `enemies.tscn -- ways` suit any level; the others stand soldiers at places in Kestrel Yard.
+
+Only one level exists at a time. `Game._use_level` swaps it, behind the menu when one is picked. When playing together the host picks, and everyone else's game builds the same one.
 
 ## Respawns and bots
 

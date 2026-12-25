@@ -62,7 +62,7 @@ func shoot(shots: int, most := 900) -> Array:
 
 
 func _ready() -> void:
-	var level := Level.new()
+	var level := Levels.make(OS.get_environment("LEVEL"))
 	add_child(level)
 	game = Yard.new()
 	game.level = level

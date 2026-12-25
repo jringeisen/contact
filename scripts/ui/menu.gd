@@ -6,6 +6,7 @@ signal play_pressed
 signal resume_pressed
 signal quit_round_pressed
 signal armory_pressed
+signal level_picked
 
 var session: Session
 var _box: VBoxContainer
@@ -46,8 +47,9 @@ func refresh() -> void:
 func show_start() -> void:
 	_screen = show_start
 	_clear()
-	_title("Contact", "Kestrel Yard. First team to 30 kills wins.")
+	_title("Contact", "%s. First team to 30 kills wins." % Levels.ALL[Settings.level].name)
 	_button("Play", show_sides.bind(show_start), true)
+	_level_button(show_start)
 	_button("Play together", show_together)
 	_armory_button()
 	_slider("Enemies", "enemies", 1, 6, 1, func(v: float) -> String: return str(int(v)))
@@ -100,11 +102,53 @@ func show_sides(back := show_start) -> void:
 	show()
 
 
+## Which level to play. Picking one goes back.
+func show_levels(back := show_start) -> void:
+	_screen = show_levels.bind(back)
+	_clear()
+	_title("Choose a level", "")
+	var row := GridContainer.new()
+	row.columns = 3
+	row.add_theme_constant_override("h_separation", 20)
+	row.add_theme_constant_override("v_separation", 20)
+	_box.add_child(row)
+	for id: String in Levels.ALL:
+		var info: Dictionary = Levels.ALL[id]
+		var b := _card(id, Vector2(420, 330), "res://pictures/%s.jpg" % id, info.name, info.about)
+		row.add_child(b)
+		b.pressed.connect(func() -> void:
+			Settings.level = id
+			Settings.save()
+			back.call()
+			level_picked.emit())
+		if id == Settings.level:
+			b.grab_focus.call_deferred()
+	_gap(8)
+	_button("Back", back)
+	show()
+
+
+func _level_button(back: Callable, into: Container = _box) -> void:
+	_button("Level: %s" % Levels.ALL[Settings.level].name, show_levels.bind(back), false, into)
+
+
 func _side_card(side: String) -> Button:
 	var info: Dictionary = Sides.ALL[side]
+	var b := _card(side, Vector2(300, 470), "res://models/%s_card.png" % info.model, info.name, info.unit)
+	b.pressed.connect(func() -> void:
+		Settings.side = side
+		Settings.save()
+		play_pressed.emit())
+	if side == Settings.side:
+		b.grab_focus.call_deferred()
+	return b
+
+
+## A large button with a picture above two lines.
+func _card(id: String, size_: Vector2, image: String, title: String, line_: String) -> Button:
 	var b := Button.new()
-	b.name = side
-	b.custom_minimum_size = Vector2(300, 470)
+	b.name = id
+	b.custom_minimum_size = size_
 	for state: String in ["normal", "hover", "pressed", "focus"]:
 		var s := StyleBoxFlat.new()
 		s.set_corner_radius_all(3)
@@ -115,14 +159,14 @@ func _side_card(side: String) -> Button:
 			s.border_color = Color(.86, .56, .17)
 		b.add_theme_stylebox_override(state, s)
 	var picture := TextureRect.new()
-	picture.texture = load("res://models/%s_card.png" % info.model)
+	picture.texture = load(image)
 	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	picture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	picture.offset_top = 12
 	picture.offset_bottom = -92
 	b.add_child(picture)
-	for line: Array in [[info.name, 26, Color(.94, .95, .93), -84], [info.unit, 18, Color(.8, .82, .8), -46]]:
+	for line: Array in [[title, 26, Color(.94, .95, .93), -84], [line_, 18, Color(.8, .82, .8), -46]]:
 		var l := _label(line[0], line[1], line[2])
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		l.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
@@ -131,12 +175,6 @@ func _side_card(side: String) -> Button:
 		b.add_child(l)
 	for c: Control in b.get_children():
 		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	b.pressed.connect(func() -> void:
-		Settings.side = side
-		Settings.save()
-		play_pressed.emit())
-	if side == Settings.side:
-		b.grab_focus.call_deferred()
 	return b
 
 
@@ -166,6 +204,7 @@ func show_end(won: bool, mine: int, theirs: int, kills: int, deaths: int, earned
 		_button("Play again", play_pressed.emit, true)
 		if not session.hosting:
 			_button("Change side", show_sides.bind(_screen))
+		_level_button(_screen)
 		_armory_button()
 		_button("Back to lobby" if session.hosting else "Main menu", quit_round_pressed.emit)
 	show()
@@ -276,6 +315,7 @@ func show_lobby() -> void:
 			Settings.side = Sides.other(Settings.side)
 			Settings.save()
 			session.share_lobby(), false, choices)
+		_level_button(show_lobby, choices)
 		if l.together:
 			_slider("Enemies", "enemies", 1, 6, 1, func(v: float) -> String: return str(int(v)))
 			_slider("Bot teammates", "teammates", 0, 5, 1, func(v: float) -> String: return str(int(v)))
@@ -286,6 +326,7 @@ func show_lobby() -> void:
 		_button("Start", play_pressed.emit, true)
 	else:
 		_note("You play together against bots." if l.together else "You play against each other.")
+		_note("Level: %s." % Levels.ALL[Levels.known(l.level)].name)
 		_note("A round is on. You join the next one." if l.playing else "Waiting for the host to start.")
 	var last := _row()
 	_armory_button(last)

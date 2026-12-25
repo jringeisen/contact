@@ -17,6 +17,7 @@ func _ready() -> void:
 		Profile.xp[id] = 7500
 	Profile.money = 5250
 	Settings.quality = int(OS.get_environment("SHOT_QUALITY")) if OS.has_environment("SHOT_QUALITY") else Settings.quality
+	Settings.level = Levels.known(OS.get_environment("LEVEL"))
 	game = load("res://main.tscn").instantiate()
 	add_child(game)
 	while game.level == null or not game.menu.visible or game.menu._box.get_child_count() < 5:
@@ -24,6 +25,13 @@ func _ready() -> void:
 	await frames(4)
 	if only.is_empty() or "menu" in only:
 		await save("menu")
+	if "card" in only:  # for the level screen; run with --resolution 840x480
+		game.menu.hide()
+		game._menu_time = 0.0
+		await frames(4)
+		await save("card")
+		get_tree().quit()
+		return
 	if "credits" in only:
 		game.menu.show_credits()
 		await frames(4)

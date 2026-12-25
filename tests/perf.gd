@@ -49,6 +49,7 @@ func _ready() -> void:
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	edge(true)
 	edge(false)
+	Settings.level = Levels.known(OS.get_environment("LEVEL"))
 	game = load("res://main.tscn").instantiate()
 	add_child(game)
 	while game.level == null or not game.menu.visible or game.menu._box.get_child_count() < 5:

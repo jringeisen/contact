@@ -45,6 +45,7 @@ func _ready() -> void:
 	process_priority = 1000
 	Profile.path = "user://test_feedback.json"
 	Profile.reset()
+	Settings.level = Levels.known(OS.get_environment("LEVEL"))
 	g = load("res://main.tscn").instantiate()
 	add_child(g)
 	while g.level == null:

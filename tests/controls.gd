@@ -52,6 +52,7 @@ func _ready() -> void:
 	Profile.path = "user://test_controls.json"
 	DirAccess.remove_absolute(Profile.path)
 	Profile.load_from_disk()
+	Settings.level = Levels.known(OS.get_environment("LEVEL"))
 	var game: Game = load("res://main.tscn").instantiate()
 	add_child(game)
 	while game.level == null:

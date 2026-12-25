@@ -71,7 +71,7 @@ class Yard extends Match:
 
 
 func _ready() -> void:
-	level = Level.new()
+	level = Levels.make(OS.get_environment("LEVEL"))
 	add_child(level)
 	game = Yard.new()
 	game.level = level

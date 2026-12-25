@@ -30,6 +30,7 @@ var ways: Array[Way] = []
 var roofs: Array[Vector3] = []
 var spawn_spots: Array[Spot] = []
 
+var _level: Level  ## may be taken away while it is being measured
 var _cells := {}
 var _starts := {}
 var _thrust := true
@@ -46,12 +47,22 @@ static func of(level: Level) -> LevelSurvey:
 static func make(level: Level) -> void:
 	var tree := level.get_tree()
 	var world := level.get_world_3d()
-	var map := world.navigation_map
-	while NavigationServer3D.map_get_path(map, Vector3(-44, 0, 5), Vector3(44, 0, 5), true).is_empty():
+	# The ways of a level that was just taken away last until the next tick.
+	await tree.physics_frame
+	await tree.physics_frame
+	var waited := 0
+	var began := 0
+	while is_instance_valid(level) and not level.walkable():
+		waited += 1
+		if waited == 1:
+			began = Time.get_ticks_msec()
+		elif began > 0 and Time.get_ticks_msec() - began > 8000:
+			began = 0
+			push_error("%s: bots cannot walk from one end to the other" % level.id)
 		await tree.physics_frame
 	var made := LevelSurvey.new()
-	await made._measure(level, tree, world.direct_space_state, map)
-	if is_instance_valid(level):
+	made._level = level
+	if is_instance_valid(level) and await made._measure(tree, world.direct_space_state, world.navigation_map):
 		level.survey = made
 
 
@@ -63,7 +74,8 @@ static func side_of(to: Vector3) -> int:
 	return posmod(roundi(atan2(-to.x, -to.z) / TAU * 8.0), 8)
 
 
-func _measure(level: Level, tree: SceneTree, space: PhysicsDirectSpaceState3D, map: RID) -> void:
+## Returns false if the level went away meanwhile.
+func _measure(tree: SceneTree, space: PhysicsDirectSpaceState3D, map: RID) -> bool:
 	_space = space
 	var capsule := CapsuleShape3D.new()
 	capsule.radius = Soldier.RADIUS
@@ -76,10 +88,11 @@ func _measure(level: Level, tree: SceneTree, space: PhysicsDirectSpaceState3D, m
 		ray.from = from
 		ray.to = from + by
 		return space.intersect_ray(ray)
-	var x := -46.5
-	while x <= 46.5:
-		var z := -30.5
-		while z <= 30.5:
+	var edge := _level.half - Vector2.ONE * 1.5
+	var x := -edge.x
+	while x <= edge.x:
+		var z := -edge.y
+		while z <= edge.y:
 			var at := NavigationServer3D.map_get_closest_point(map, Vector3(x, .1, z))
 			z += STEP
 			if Vector2(at.x - x, at.z - z + STEP).length() > .5 or at.y > .5:
@@ -103,8 +116,11 @@ func _measure(level: Level, tree: SceneTree, space: PhysicsDirectSpaceState3D, m
 				_cells[cell].append(s)
 		x += STEP
 		await tree.physics_frame
-	await _pick_spawns(tree, cast)
-	_find_ladders(level, map)
+		if not is_instance_valid(_level):
+			return false
+	if not await _pick_spawns(tree, cast):
+		return false
+	_find_ladders(map)
 	for w in ways:
 		var key := Vector2i(floori(w.from.x), floori(w.from.z))
 		if not _starts.has(key):
@@ -117,6 +133,7 @@ func _measure(level: Level, tree: SceneTree, space: PhysicsDirectSpaceState3D, m
 		NavigationServer3D.link_set_end_position(w.rid, w.to)
 		NavigationServer3D.link_set_enter_cost(w.rid, [1.5, 3.0, 4.0, 1.0, 6.0][w.kind])
 		NavigationServer3D.link_set_enabled(w.rid, true)
+	return true
 
 
 ## Something ahead that can be climbed on to or vaulted.
@@ -145,8 +162,8 @@ func _find_way(map: RID, cast: Callable, at: Vector3, dir: Vector3, gap: float) 
 			_add_way(at, Vector3(far.x, .05, far.z), Link.VAULT)
 
 
-func _find_ladders(level: Level, map: RID) -> void:
-	for l in level.ladders:
+func _find_ladders(map: RID) -> void:
+	for l in _level.ladders:
 		var foot := NavigationServer3D.map_get_closest_point(map, l.at + l.out * .2)
 		var head := NavigationServer3D.map_get_closest_point(map, l.landing())
 		if foot.distance_to(l.at) > 1.2 or head.distance_to(l.landing()) > 1.0:
@@ -174,7 +191,7 @@ func _add_way(from: Vector3, to: Vector3, kind: Link) -> bool:
 
 
 ## Places with something tall at one side, spread over the whole level.
-func _pick_spawns(tree: SceneTree, cast: Callable) -> void:
+func _pick_spawns(tree: SceneTree, cast: Callable) -> bool:
 	for s in spots:
 		if s.tall == 0 or spawn_spots.any(func(o: Spot) -> bool: return o.at.distance_to(s.at) < 4.5):
 			continue
@@ -190,6 +207,9 @@ func _pick_spawns(tree: SceneTree, cast: Callable) -> void:
 			spawn_spots.append(s)
 			if spawn_spots.size() % 8 == 0:
 				await tree.physics_frame
+				if not is_instance_valid(_level):
+					return false
+	return true
 
 
 func _cell(at: Vector3) -> Vector2i:
