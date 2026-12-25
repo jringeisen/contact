@@ -277,7 +277,16 @@ def black_famas(base, orm, _name):
     return Image.fromarray(grey[..., None].repeat(3, 2).astype(np.uint8)), orm
 
 
-LOOK = {"glock": black_glock, "glock18": black_glock, "famas": black_famas}
+def worn_steel(base, orm, _name):
+    """The source is polished enough to mirror a blue sky. Service guns are duller."""
+    b = np.asarray(base).astype(np.float32)
+    grey = (b @ np.float32([.3, .59, .11]))[..., None]
+    o = np.asarray(orm).astype(np.float32)
+    o[..., 1] = 95 + o[..., 1] * .6
+    return tuple(Image.fromarray(a.clip(0, 255).astype(np.uint8)) for a in (grey + (b - grey) * .4, o))
+
+
+LOOK = {"glock": black_glock, "glock18": black_glock, "famas": black_famas, "m249": worn_steel, "scar": worn_steel}
 
 
 def main():
