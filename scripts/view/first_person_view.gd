@@ -25,6 +25,8 @@ var _left_arm: Node3D
 var _models := {}  ## WeaponStats -> model, both guns kept ready
 var _throw_arm := Node3D.new()  ## a second left hand, for grenades
 var _grenade := GrenadeModel.new()
+var _tilt := 0.0  ## camera roll from walls and slides, radians
+var _slid := 0.0
 var _low := 0.0  ## gun out of the way while the left hand throws
 var _bob := 0.0
 var _bob_amount := 0.0
@@ -65,6 +67,9 @@ func setup(s: Soldier, p_input: LocalInput, p_effects: Effects, side: String) ->
 			Sfx.play_ui("pin", -6)
 		elif act == PlayerState.Act.MELEE:
 			Sfx.play_ui("swing", -6))
+	s.moved.connect(func(how: String) -> void:  # stand-ins until movement has sounds of its own
+		var cue: Array = {"thrust": ["swing", -7, .7], "slide": ["land", -9, 1.2], "jump": ["step_0", -16, 1.0]}.get(how, ["step_1", -12, 1.0])
+		Sfx.play_ui(cue[0], cue[1], cue[2]))
 	s.struck.connect(func(_at: Vector3, _n: Vector3, kind: String) -> void:
 		if kind != "none":
 			_shake = minf(1.0, _shake + .45))
@@ -186,7 +191,7 @@ func _process(delta: float) -> void:
 	_time += delta
 	var st := soldier.state
 	var feet := soldier.get_global_transform_interpolated().origin
-	var speed := Vector2(soldier.velocity.x, soldier.velocity.z).length() if st.on_floor else 0.0
+	var speed := Vector2(soldier.velocity.x, soldier.velocity.z).length() if st.on_floor and st.move != PlayerState.Move.SLIDE or st.move == PlayerState.Move.WALL else 0.0
 
 	# Footsteps drive both the bob and the sound, so they stay in time.
 	var before := sin(_bob)
@@ -196,6 +201,14 @@ func _process(delta: float) -> void:
 		Sfx.play_ui("step_%d" % (randi() % 4), -23 + speed * 1.3 - st.crouch_amount * 6)
 
 	_dead = move_toward(_dead, 0.0 if st.alive else 1.0, delta * (2.2 if not st.alive else 99.0))
+	# Lean away from a wall being run along, and slightly into a slide.
+	var lean := 0.0
+	if st.alive and st.move == PlayerState.Move.WALL:
+		lean = deg_to_rad(Tuning.movement().wall_tilt_deg) * -signf(st.wall_normal.dot(Basis(Vector3.UP, input.yaw).x))
+	elif st.alive and st.move == PlayerState.Move.SLIDE:
+		lean = -.035
+	_tilt = lerpf(_tilt, lean, 1 - exp(-delta * 12))
+	_slid = lerpf(_slid, 1.0 if st.move == PlayerState.Move.SLIDE else 0.0, 1 - exp(-delta * 12))
 	_dip = lerpf(_dip, 0, 1 - exp(-delta * 9))
 	_shake = move_toward(_shake, 0, delta * 3.2)
 	var ease_dead := _dead * _dead * (3 - 2 * _dead)
@@ -206,9 +219,9 @@ func _process(delta: float) -> void:
 	camera.rotation = Vector3(
 			sin(_time * 47) * .006 * _shake,
 			sin(_time * 39 + 1) * .006 * _shake,
-			sin(_bob) * .0035 * _bob_amount + ease_dead * .9 + sin(_time * 31) * .008 * _shake)
+			sin(_bob) * .0035 * _bob_amount + _tilt + ease_dead * .9 + sin(_time * 31) * .008 * _shake)
 
-	var zoom := lerpf(1.0, _shown.aim_zoom(), _smooth(st.aim_amount)) * lerpf(1.0, .94, _sprint)
+	var zoom := lerpf(1.0, _shown.aim_zoom(), _smooth(st.aim_amount)) * lerpf(1.0, .94, maxf(_sprint, _slid * (1 - st.aim_amount)))
 	camera.fov = rad_to_deg(2 * atan(tan(deg_to_rad(Settings.fov) / 2) * 9.0 / 16.0 / zoom))
 	_pose_gun(delta, view, speed)
 

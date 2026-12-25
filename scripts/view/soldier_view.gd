@@ -23,6 +23,7 @@ var _feet := []
 var _gait := 0.0
 var _lean := Vector2.ZERO
 var _recoil := 0.0
+var _slid := 0.0  ## 1 while sliding
 var _fall := 0.0
 var _fall_dir := 1.0
 var _body_yaw := 0.0
@@ -122,19 +123,20 @@ func _process(delta: float) -> void:
 	var local := Basis(Vector3.UP, -_body_yaw) * flat if st.alive else Vector3.ZERO
 	_lean = _lean.lerp(Vector2(local.x, local.z), 1 - exp(-delta * 9))
 	_recoil = lerpf(_recoil, 0, 1 - exp(-delta * 22))
-	var pace := clampf(speed / 5.0, 0, 1.4) if st.alive else 0.0
+	_slid = lerpf(_slid, 1.0 if st.alive and st.move == PlayerState.Move.SLIDE else 0.0, 1 - exp(-delta * 14))
+	var pace := (clampf(speed / 5.0, 0, 1.4) if st.alive else 0.0) * (1 - _slid)
 	var stride := .144 + .115 * pace
 	var before := sin(_gait)
 	_gait += delta * (speed / stride * .52 if speed > .3 else 0.0)
-	if st.alive and st.on_floor and speed > 2.6 and signf(before) != signf(sin(_gait)):
+	if st.alive and (st.on_floor and st.move != PlayerState.Move.SLIDE or st.move == PlayerState.Move.WALL) and speed > 2.6 and signf(before) != signf(sin(_gait)):
 		Sfx.play_at("step_%d" % (randi() % 4), global_position, -7 if st.sprinting else -13, 26)
 
 	var hip := lerpf(SoldierBody.HIP_Y, .50, st.crouch_amount) - .085 * pace + absf(sin(_gait)) * .035 * pace
-	hip = lerpf(hip, .90, drop)
+	hip = lerpf(lerpf(hip, .34, _slid), .90, drop)
 	_pelvis.position = Vector3(0, hip, 0)
 	_pelvis.rotation = Vector3(_lean.y * .018, sin(_gait) * .10 * pace, -_lean.x * .015)
 	var pitch := st.pitch if st.alive else 0.0
-	_torso.rotation = Vector3(-.10 - st.crouch_amount * .28 + _lean.y * .022 - (.22 if st.sprinting else 0.0) + pitch * .35 + _recoil * .03, -.25 - sin(_gait) * .10 * pace, 0)
+	_torso.rotation = Vector3(-.10 - st.crouch_amount * .28 + _lean.y * .022 - (.22 if st.sprinting else 0.0) + pitch * .35 + _recoil * .03 + _slid * .50, -.25 - sin(_gait) * .10 * pace, 0)
 	_head.rotation = Vector3(pitch * .6 + .10 + st.crouch_amount * .28 + drop * .3, .25, 0)
 
 	var heading := Vector3(_lean.x, 0, _lean.y)
@@ -145,8 +147,9 @@ func _process(delta: float) -> void:
 		var rest := Vector3(side * (.12 + .03 * st.crouch_amount), 0, (side * .10) - .02 + (side * .14 * st.crouch_amount))
 		var foot := rest + heading * sin(phase) * stride * 1.25 * pace
 		foot.y = maxf(0, cos(phase)) * (.13 + .10 * pace) * minf(1, pace * 2)
-		if not st.on_floor and st.alive:
+		if not st.on_floor and st.alive and st.move != PlayerState.Move.WALL:
 			foot += Vector3(0, .16 + .06 * side, .08)
+		foot = foot.lerp(Vector3(side * .13, .10 if i else .02, -.62 if i else -.30), _slid)  # one leg out in front
 		_feet[i].position = foot
 		_feet[i].rotation = Vector3(-minf(.7, foot.y * 2.2), -side * .12, 0)
 		_reach(_limbs[i], _pelvis.position + _pelvis.basis * (SoldierBody.HIP * Vector3(side, 1, 1)), foot + SoldierBody.ANKLE, Vector3(side * .12, 0, -1), SoldierBody.THIGH, SoldierBody.SHIN)
