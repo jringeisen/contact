@@ -162,6 +162,20 @@ func _ready() -> void:
 	Tuning._stamp = 0
 	await get_tree().create_timer(.7).timeout
 	check(p.weapon.rounds_per_minute == 750, "taking the file away puts it back")
+	key(KEY_W, true)
+	for sprint: bool in [false, true]:
+		key(KEY_SHIFT, sprint)
+		await ticks(25)
+		var sprinting := p.state.sprinting
+		var had := p.state.ammo
+		mouse(MOUSE_BUTTON_LEFT, true)
+		mouse(MOUSE_BUTTON_LEFT, false)
+		await ticks(20)
+		check(sprinting == sprint and p.state.ammo == had - 1, "a click fires while %s" % ("sprinting" if sprint else "running"))
+	key(KEY_SHIFT, false)
+	key(KEY_W, false)
+	p.state.ammo = 30
+	await ticks(30)
 	mouse(MOUSE_BUTTON_RIGHT, true)
 	await ticks(25)
 	check(p.state.aim_amount == 1.0, "right click aims")

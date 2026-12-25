@@ -126,6 +126,7 @@ func spawn(at: Vector3, yaw: float) -> void:
 	state.reload_loaded = false
 	_aim_step = 0.0
 	state.sprinting = false
+	state.sprint_wait = 0.0
 	state.reset_movement(at.y)
 	state.yaw = yaw
 	state.pitch = 0.0
@@ -146,8 +147,11 @@ func step(cmd: PlayerCommand, delta: float) -> void:
 	_shown_eye = state.eye_before.lerp(eye_now, cmd.lag)
 	# Pressing sprint drops a reload; holding it through one does not.
 	var run := cmd.sprint and cmd.move.y > 0.0
+	state.sprint_wait = Mover.down(state.sprint_wait, delta)
 	if run and not _had_sprint_down:
 		state.reload_left = 0.0
+		state.sprint_wait = 0.0
+		_click = 0.0
 	_had_sprint_down = run
 	state.yaw = cmd.yaw
 	state.pitch = clampf(cmd.pitch, -1.5, 1.5)
@@ -305,8 +309,11 @@ func _step_weapon(cmd: PlayerCommand, delta: float) -> void:
 		state.aim_amount = roundf(state.aim_amount)
 	_aim_step = state.aim_amount - aimed
 
-	_click = CLICK_MEMORY if clicked else maxf(0.0, _click - delta)
-	var wants_shot := cmd.fire if weapon.fire_mode == "auto" else _click > 0.0 or _burst_left > 0
+	# A click in a sprint waits for the gun to come up, however short it was.
+	_click = state.sprint_lock + CLICK_MEMORY if clicked else maxf(0.0, _click - delta)
+	var wants_shot := _click > 0.0 or _burst_left > 0 or (cmd.fire and weapon.fire_mode == "auto")
+	if wants_shot and cmd.sprint:  # run, not sprint, until the shooting is over
+		state.sprint_wait = Tuning.movement().sprint_resume
 	if wants_shot and state.fire_cooldown <= 0.0 and state.sprint_lock == 0.0 and not state.reloading() and not state.busy():
 		if state.ammo > 0:
 			_click = 0.0
@@ -317,8 +324,10 @@ func _step_weapon(cmd: PlayerCommand, delta: float) -> void:
 					_burst_left = 0
 				if _burst_left == 0:
 					state.fire_cooldown = weapon.burst_gap
-		elif not _was_firing:
-			dry_fired.emit()
+		else:
+			_click = 0.0
+			if not _was_firing:
+				dry_fired.emit()
 	_was_firing = cmd.fire
 	if state.fire_cooldown < 0.0:  # not firing on, so there is nothing to make up for
 		state.fire_cooldown = 0.0
@@ -520,7 +529,7 @@ func save() -> Array:
 		st.stowed_ammo, st.stowed_reserve, st.grenades, st.action, st.action_left, st.action_total, st.fuse,
 		st.aim_amount, st.reload_left, st.reload_total, st.fire_cooldown, st.sprint_lock, st.bloom, st.shots_fired,
 		_was_firing, _click, _burst_left, _melee_ask, _had_grenade_down,
-		_had_sprint_down, st.reload_loaded, st.spray, st.since_shot, st.eye_before] + st.movement()
+		_had_sprint_down, st.reload_loaded, st.spray, st.since_shot, st.eye_before, st.sprint_wait] + st.movement()
 
 
 func load_save(d: Array) -> void:
@@ -559,7 +568,8 @@ func load_save(d: Array) -> void:
 	st.spray = d[29]
 	st.since_shot = d[30]
 	st.eye_before = d[31]
-	st.load_movement(d.slice(32))
+	st.sprint_wait = d[32]
+	st.load_movement(d.slice(33))
 	weapon = guns[st.slot]
 	_set_height(height())
 

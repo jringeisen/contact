@@ -86,6 +86,7 @@ func _ready() -> void:
 	await scatter()
 	await recoil()
 	await reloads()
+	await sprint_fire()
 	await replay()
 	print("%d failures, fingerprint %d" % [failures, hash(trail)])
 	get_tree().quit(1 if failures else 0)
@@ -251,6 +252,46 @@ func press(what: String) -> void:
 	hand.cmd.set(what, true)
 	await tick()
 	hand.cmd.set(what, false)
+
+
+## Every click in a sprint fires once the gun is up, and the sprint picks up again by itself.
+func sprint_fire() -> void:
+	for id: String in Armory.for_sale():
+		var w := WeaponStats.from_table(id)
+		for how: String in ["tap", "hold"]:
+			await take(w)
+			hand.cmd.move = Vector2(0, 1)
+			hand.cmd.sprint = true
+			await tick(40)
+			var before := s.state.shots_fired
+			var first := 0
+			var was_sprinting := s.state.sprinting
+			for n in 60:
+				hand.cmd.fire = how == "hold" or n == 0
+				await tick()
+				if first == 0 and s.state.shots_fired > before:
+					first = n + 1
+			var shots := s.state.shots_fired - before
+			var once := 3 if w.fire_mode == "burst" else 1
+			hand.cmd.fire = false
+			await tick(30)
+			check(was_sprinting and first > 0 and first / 60.0 <= w.sprint_to_fire + .034 and (shots == once or (how == "hold" and w.fire_mode == "auto" and shots > 5)) and s.state.sprinting,
+					"%s, %s in a sprint: first shot after %.2f s (%.2f to raise the gun), %d fired, then sprints on" % [id, how, first / 60.0, w.sprint_to_fire, shots])
+	await take(WeaponStats.from_table("m4"))
+	hand.cmd.move = Vector2(0, 1)
+	hand.cmd.sprint = true
+	await tick(40)
+	var fired := s.state.shots_fired
+	for n in 60:
+		hand.cmd.fire = n % 12 < 2
+		await tick()
+	check(s.state.shots_fired - fired == 5, "M4, five clicks a second in a sprint: %d of 5 fired" % (s.state.shots_fired - fired))
+	hand.cmd.sprint = false
+	await tick()
+	hand.cmd.sprint = true
+	hand.cmd.fire = false
+	await tick(2)
+	check(s.state.sprinting, "pressing sprint again after a shot sprints at once")
 
 
 ## The same commands from the same saved moment must give the same shots, which online play relies on.

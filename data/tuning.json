@@ -3,6 +3,7 @@
  "movement": {
   "advanced_movement": true,
   "run_speed": 4.8,
+  "sprint_resume": 0.35,
   "sprint_speed": 7.0,
   "crouch_scale": 0.48,
   "backward_scale": 0.85,

@@ -63,7 +63,7 @@ static func step(s: Soldier, cmd: PlayerCommand, delta: float) -> void:
 	s.fit_height()
 
 	st.sprinting = (cmd.sprint and move.y > .5 and not want_low and st.move == PlayerState.Move.NORMAL
-			and not cmd.aim and not cmd.fire and not st.reloading()
+			and st.sprint_wait == 0.0 and not cmd.aim and not cmd.fire and not st.reloading()
 			and st.action in [PlayerState.Act.NONE, PlayerState.Act.SWITCH] and (st.on_floor or st.sprinting))
 
 	match st.move:

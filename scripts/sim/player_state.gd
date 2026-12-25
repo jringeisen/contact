@@ -62,6 +62,7 @@ var reload_left := 0.0
 var reload_total := 0.0
 var reload_loaded := false  ## the rounds are in, and only the last of the movement is left
 var fire_cooldown := 0.0
+var sprint_wait := 0.0  ## time until a sprint button held through a shot counts again
 var sprint_lock := 0.0  ## time until the gun is up after sprinting
 var bloom := 0.0
 var spray := 0  ## shots since the recoil pattern last began again
