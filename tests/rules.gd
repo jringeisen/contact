@@ -535,7 +535,8 @@ func bot_round() -> void:
 		t += 1
 		if t % 300 == 0:
 			for s in game.soldiers:
-				if s.state.alive and still.has(s) and still[s].distance_to(s.global_position) < .4:
+				var brain: BotBrain = game.brains[s]
+				if s.state.alive and brain._cover == null and still.has(s) and still[s].distance_to(s.global_position) < .4:
 					stuck += 1
 					print("      idle 5 s at ", s.global_position)
 				still[s] = s.global_position
