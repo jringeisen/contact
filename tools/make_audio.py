@@ -126,3 +126,52 @@ x = np.zeros(int(SR * .42)); scrape(.0, .11, x, .5); click(.10, 0, x, 1., 900, 6
 save("pump", x, .75)
 x = np.zeros(int(SR * .25)); scrape(.0, .08, x, .35); click(.08, 0, x, .9, 1000, 6000, 100, 2300)
 save("shell_in", x, .55)
+# layers over every shot from the player's own gun: the action working, a thump felt
+# more than heard, and the echo, which depends on whether there is a roof overhead
+x = np.zeros(int(SR * .16)); click(0, 0, x, .8, 1800, 8000, 130, 3100); click(.045, 0, x, 1., 1200, 7000, 100, 2300)
+save("action", x, .6)
+x = np.zeros(int(SR * .22)); click(0, 0, x, .9, 700, 5000, 80, 1300); click(.07, 0, x, 1., 600, 4500, 60, 980)
+save("action_heavy", x, .7)
+a = t(.28)
+save("thump", np.sin(2 * np.pi * (46 * a + 3.2 * (1 - np.exp(-a * 26)))) * np.exp(-a * 17), .9)
+d = 1.8; a = t(d)
+x = nz(d, 140, 1500) * np.exp(-a * 3.4) * (1 - np.exp(-a * 45))
+for delay, g in ((.12, .5), (.21, .35), (.37, .25)):
+    k = int(delay * SR); x[k:] += g * band(x[:-k], 100, 900)
+save("echo_out", x, .7, .2)
+d = .7; a = t(d)
+x = nz(d, 220, 3600) * np.exp(-a * 10) * (1 - np.exp(-a * 160))
+for delay, g in ((.011, .6), (.019, .5), (.031, .4), (.047, .3)):
+    k = int(delay * SR); x[k:] += g * x[:-k].copy()
+save("echo_in", x, .75, .1)
+# hits: a head shot rings higher than one to the body, and has its own kill sound
+a = t(.16)
+save("hit_head", (np.sin(2 * np.pi * 3150 * a) + .7 * np.sin(2 * np.pi * 4720 * a)) * np.exp(-a * 34) + .4 * nz(.16, 3000, 10000) * np.exp(-a * 130), .5)
+d = .34; a = t(d); b = np.maximum(a - .07, 0)
+save("kill_head", (np.sin(2 * np.pi * 1250 * a) + .5 * np.sin(2 * np.pi * 1880 * a)) * np.exp(-a * 26)
+     + (np.sin(2 * np.pi * 3150 * b) + .5 * np.sin(2 * np.pi * 4720 * b)) * np.exp(-b * 20) * (a >= .07), .6)
+# what is underfoot, and what a bullet meets
+for i in range(2):
+    a = t(.24)
+    save(f"step_dirt_{i}", nz(.24, 120, 1400) * np.exp(-a * 24) + .5 * nz(.24, 2500, 8000) * np.exp(-((a - .05) / .035) ** 2), .55)
+    save(f"step_metal_{i}", nz(.24, 150, 1200) * np.exp(-a * 34) + sum(
+        g * np.sin(2 * np.pi * f * (1 + .04 * i) * a) * np.exp(-a * k) for f, g, k in ((310, .5, 17), (742, .35, 22), (1390, .2, 30))), .6)
+    save(f"step_wood_{i}", nz(.24, 90, 1100) * np.exp(-a * 36) + .6 * np.sin(2 * np.pi * (178 + 14 * i) * a) * np.exp(-a * 30), .6)
+a = t(.35)
+save("impact_dirt", nz(.35, 90, 1500) * np.exp(-a * 26) + .3 * nz(.35, 2000, 7000) * np.exp(-a * 18) * (1 - np.exp(-a * 80)), .6)
+save("impact_wood", nz(.35, 300, 3500) * np.exp(-a * 48) + .7 * np.sin(2 * np.pi * 410 * a) * np.exp(-a * 38), .6)
+for i in range(2):  # a shell case bouncing
+    d = .42; a = t(d); x = np.zeros(len(a))
+    for at, g in ((0, 1.), (.11 + .02 * i, .55), (.19 + .03 * i, .3), (.25 + .03 * i, .15)):
+        b = np.maximum(a - at, 0)
+        x += g * (np.sin(2 * np.pi * (5150 + 380 * i) * b) + .6 * np.sin(2 * np.pi * (7420 + 300 * i) * b)) * np.exp(-b * 55) * (a >= at)
+    save(f"shell_{i}", x, .4)
+d = .6; a = t(d); b = np.maximum(a - .17, 0)
+save("heartbeat", np.sin(2 * np.pi * 52 * a) * np.exp(-a * 24) + .7 * np.sin(2 * np.pi * 46 * b) * np.exp(-b * 24) * (a >= .17), .8, .1)
+# moving
+a = t(.2)
+save("jump", nz(.2, 200, 1800) * np.exp(-((a - .05) / .04) ** 2), .5)
+d = .6; a = t(d)
+save("slide", nz(d, 250, 3200) * (1 - np.exp(-a * 50)) * np.exp(-a * 4.5), .55, .1)
+d = .4; a = t(d)
+save("thrust", (nz(d, 500, 6000) + .8 * nz(d, 60, 400)) * (1 - np.exp(-a * 90)) * np.exp(-a * 9), .7, .05)
