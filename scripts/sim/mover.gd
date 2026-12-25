@@ -241,6 +241,11 @@ static func _wall_at(s: Soldier, out: Vector3, along: Vector3, ahead: float) -> 
 	return normal
 
 
+## Whether there is a wall to run along on one side, for bots to look for.
+static func wall_beside(s: Soldier, out: Vector3, along: Vector3) -> bool:
+	return _wall_at(s, out, along, 1.2) != Vector3.ZERO
+
+
 static func _try_wall(s: Soldier, flat: Vector3, wish: Vector3, sprint: float) -> void:
 	var t := Tuning.movement()
 	var st := s.state

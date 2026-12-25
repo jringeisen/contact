@@ -97,7 +97,7 @@ func fall(s: Soldier) -> void:
 		s.state.health = 0.0
 		s.state.reload_left = 0.0
 		s.state.action = PlayerState.Act.NONE
-		s.state.respawn_in = RESPAWN_TIME
+		s.state.respawn_in = Tuning.rounds().respawn_time
 		s.place(s.global_position, false)
 		_guesses.clear()
 

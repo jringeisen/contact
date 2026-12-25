@@ -49,6 +49,21 @@
   "mantle_up_speed": 7.0,
   "mantle_exit_speed": 5.0
  },
+ "match": {
+  "respawn_time": 2.5,
+  "spawn_far_from_enemy": 22.0,
+  "spawn_best_from_enemy": 34.0,
+  "bot_reaction_easy": 0.65,
+  "bot_reaction_hard": 0.3,
+  "bot_loose_easy_deg": 3.4,
+  "bot_loose_hard_deg": 1.7,
+  "bot_settled_share": 0.4,
+  "bot_settle_time": 2.0,
+  "bot_cover_health": 50.0,
+  "bot_cover_reach": 14.0,
+  "bot_flank_chance": 0.45,
+  "bot_move_chance": 0.35
+ },
  "gunplay": {
   "aim_sensitivity": 0.84,
   "hip_still": 0.7,

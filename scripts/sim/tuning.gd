@@ -14,6 +14,7 @@ static var move := {}
 static var guns := {}  ## gun id -> its changed numbers, in the weapon table's own words
 static var _gunplay := {}
 static var _feedback := {}
+static var _match := {}
 static var _stamp := -1  ## when the files were last changed
 
 
@@ -30,6 +31,13 @@ static func gunplay() -> Dictionary:
 	return _gunplay
 
 
+## Respawns, and how bots fight.
+static func rounds() -> Dictionary:
+	if _match.is_empty():
+		reload()
+	return _match
+
+
 ## How shots, hits and movement look and sound. Each player keeps their own.
 static func feedback() -> Dictionary:
 	if _feedback.is_empty():
@@ -43,6 +51,7 @@ static func reload() -> void:
 	move = base.get("movement", {}).duplicate()
 	_gunplay = base.get("gunplay", {}).duplicate()
 	_feedback = base.get("feedback", {}).duplicate()
+	_match = base.get("match", {}).duplicate()
 	guns = {}
 	# A copy kept from another version would hide new numbers.
 	if own.get("version", "") == _version():
@@ -61,7 +70,7 @@ static func poll() -> bool:
 
 ## Everything another computer needs to play by the same numbers.
 static func shared() -> Dictionary:
-	return {"movement": movement(), "gunplay": gunplay(), "guns": guns}
+	return {"movement": movement(), "gunplay": gunplay(), "match": rounds(), "guns": guns}
 
 
 ## Takes numbers from another computer. Only known ones of the right kind count.
@@ -72,6 +81,7 @@ static func adopt(from: Variant) -> void:
 		var base := _read(BUILT_IN)
 		move = base.movement.duplicate()
 		_gunplay = base.gunplay.duplicate()
+		_match = base.match.duplicate()
 		guns = {}
 	_apply_all(from)
 
@@ -102,7 +112,7 @@ static func write_copy() -> String:
 				if row.has(key):
 					mine[key] = row[key]
 			all[row.id] = mine
-		f.store_string(JSON.stringify({"version": _version(), "movement": movement(), "gunplay": gunplay(), "feedback": feedback(), "guns": all}, " ", false))
+		f.store_string(JSON.stringify({"version": _version(), "movement": movement(), "gunplay": gunplay(), "match": rounds(), "feedback": feedback(), "guns": all}, " ", false))
 		f.close()
 		_stamp = _changed()
 	return ProjectSettings.globalize_path(OWN)
@@ -121,6 +131,7 @@ static func _apply_all(from: Variant) -> void:
 		return
 	_apply(move, from.get("movement"))
 	_apply(_gunplay, from.get("gunplay"))
+	_apply(_match, from.get("match"))
 	var theirs: Variant = from.get("guns")
 	if not theirs is Dictionary:
 		return

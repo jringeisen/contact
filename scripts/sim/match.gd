@@ -13,7 +13,6 @@ signal grenade_thrown(grenade: Grenade)
 signal exploded(at: Vector3)
 signal ticked  ## after everyone has moved
 
-const RESPAWN_TIME := 3.5
 const REMEMBER := 24  ## ticks of past positions kept, so .4 s of delay is made up for
 
 var level: Level
@@ -42,7 +41,7 @@ func add_soldier(p_name: String, team: int, bot: bool, weapon: WeaponStats = nul
 
 
 func respawn(s: Soldier) -> void:
-	var spot := _pick_spawn(s.state.team)
+	var spot := _pick_spawn(s)
 	s.spawn(spot.origin, spot.basis.get_euler().y)
 	spawned.emit(s)
 
@@ -141,7 +140,7 @@ func apply_damage(victim: Soldier, attacker: Soldier, amount: float, headshot: b
 	if not own:
 		hit_landed.emit(attacker, victim, headshot, lethal, amount)
 	if lethal:
-		victim.state.respawn_in = RESPAWN_TIME
+		victim.state.respawn_in = Tuning.rounds().respawn_time
 		if not own:  # your own grenade costs you a life but gives nobody a point
 			attacker.state.kills += 1
 			score[attacker.state.team] += 1
@@ -154,23 +153,59 @@ func apply_damage(victim: Soldier, attacker: Soldier, amount: float, headshot: b
 			finished.emit(attacker.state.team)
 
 
-## The free spawn at this team's end that is furthest from any enemy.
-func _pick_spawn(team: int) -> Transform3D:
-	var best: Transform3D = level.spawns[team][0]
-	var best_score := -INF
+## At the start, a free spawn at the team's own end. Later, a place no enemy can see, some
+## way from all of them, near friends if possible.
+func _pick_spawn(s: Soldier) -> Transform3D:
+	var team := s.state.team
+	var survey := LevelSurvey.of(level) if s.life > 0 else null
+	var choices := []
 	for spot: Transform3D in level.spawns[team]:
-		var value := randf() * 6.0
-		var nearest := 40.0
-		for other in soldiers:
-			if not other.state.alive:
-				continue
-			var d := other.global_position.distance_to(spot.origin)
-			if d < 1.5:
-				value -= 1000.0
-			if other.state.team != team:
-				nearest = minf(nearest, d)
-		value += nearest
-		if value > best_score:
-			best_score = value
-			best = spot
-	return best
+		choices.append([_spawn_value(spot.origin, s) + 4.0, spot])
+	if survey:
+		for spot: LevelSurvey.Spot in survey.spawn_spots:
+			choices.append([_spawn_value(spot.at, s), Transform3D(Basis(Vector3.UP, spot.yaw), spot.at)])
+	choices.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
+	for c: Array in choices:
+		if not _watched(c[1].origin, team):
+			return c[1]
+	return choices[0][1]
+
+
+func _spawn_value(at: Vector3, s: Soldier) -> float:
+	var t := Tuning.rounds()
+	var nearest := 60.0
+	var friend := 60.0
+	var value := randf() * 6.0
+	for other in soldiers:
+		if other == s or not other.state.alive:
+			continue
+		var d := other.global_position.distance_to(at)
+		if d < 1.8:
+			value -= 1000.0
+		if other.state.team == s.state.team:
+			friend = minf(friend, d)
+		else:
+			nearest = minf(nearest, d)
+	if nearest < t.spawn_far_from_enemy:
+		value -= 200.0 + (t.spawn_far_from_enemy - nearest) * 10.0
+	value -= absf(nearest - t.spawn_best_from_enemy) * .5
+	value += 5.0 if friend < 20.0 else 0.0
+	value += at.x * (-.2 if s.state.team == 0 else .2)  # rather towards their own end
+	for g in grenades:
+		if g.global_position.distance_to(at) < 9.0:
+			value -= 300.0
+	return value
+
+
+## Whether an enemy could see someone standing there, now or in a moment.
+func _watched(at: Vector3, team: int) -> bool:
+	var space := get_world_3d().direct_space_state
+	for other in soldiers:
+		if other.state.team == team or not other.state.alive:
+			continue
+		for soon: float in [0.0, .8]:
+			var eye := other.eye() + other.velocity * soon
+			for h: float in [.7, 1.05, 1.65]:
+				if space.intersect_ray(PhysicsRayQueryParameters3D.create(eye, at + Vector3.UP * h, Soldier.LAYER_WORLD)).is_empty():
+					return true
+	return false

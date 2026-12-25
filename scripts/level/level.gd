@@ -13,6 +13,7 @@ var spawns := [[], []]
 var patrol_points: PackedVector3Array = []
 var sun: DirectionalLight3D
 var environment: Environment
+var survey: LevelSurvey  ## measured on first use; see LevelSurvey.of
 
 var b: LevelBuilder
 var concrete: Material
