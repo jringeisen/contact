@@ -40,7 +40,7 @@ func _ready() -> void:
 				gun.add_child(hand)
 				hand.take(HandModel.on(gun.id, holds[i]))
 		var views := {
-			"side": [Vector3(1.7, .05, gun.muzzle_z / 2 + .13), Vector3(0, -.03, gun.muzzle_z / 2 + .13), 12.0 if gun.pistol else (34.0 if gun.id == "m82" else 23.0)],
+			"side": [Vector3(1.7, .05, gun.muzzle_z / 2 + .13), Vector3(0, -.03, gun.muzzle_z / 2 + .13), 12.0 if gun.pistol else (34.0 if gun.muzzle_z < -.65 else 23.0)],
 			"three": [Vector3(.50, .24, .42), Vector3(0, -.02, -.12), 46],
 			"left": [Vector3(-.62, .20, -.80), Vector3(0, -.03, -.16), 40],
 			"grip_l": [Vector3(-.40, .03, -.22), Vector3(0, -.06, .05), 26],

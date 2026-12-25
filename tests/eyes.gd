@@ -1,7 +1,7 @@
 extends Node3D
 ## Pictures of the player's own hands and gun on a plain background; much quicker than tests/shots.
 ## Run: godot --path . res://tests/eyes.tscn -- <folder> [russia] <gun[:attachment,...]>/<pose> ...
-## Poses: hip aim run cook throw pump, r0 to r9 for tenths of a reload, e0 to e9 for one on an empty magazine.
+## Poses: hip aim run cook throw pump bolt, r0 to r9 for tenths of a reload, e0 to e9 for one on an empty magazine.
 
 func _ready() -> void:
 	var args := Array(OS.get_cmdline_user_args())
@@ -59,6 +59,8 @@ func _ready() -> void:
 				st.action_left = 3.2 if pose == "cook" else 3.88
 			"pump":
 				st.fire_cooldown = 60.0 / held.rounds_per_minute - .33
+			"bolt":
+				st.fire_cooldown = 60.0 / held.rounds_per_minute - .55
 			_:
 				if pose[0] in ["r", "e"]:
 					st.reload_total = held.reload_empty_time if pose[0] == "e" else held.reload_time
