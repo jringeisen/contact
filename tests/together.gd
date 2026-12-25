@@ -230,6 +230,8 @@ func join(args: PackedStringArray) -> void:
 	await wait(.5)
 	var before := r.corrections
 	var from := me.global_position
+	var used := {}
+	me.moved.connect(func(how: String) -> void: used[how] = true)
 	key(KEY_W, true)
 	await wait(.1)
 	check(me.global_position.distance_to(from) > .1, "moves at once, without waiting for the host")
@@ -249,6 +251,22 @@ func join(args: PackedStringArray) -> void:
 	await wait(1.0)
 	tap(KEY_1)
 	await wait(1.0)
+	# Slide, boost and climb, on the way back.
+	game.input.yaw = PI
+	key(KEY_SHIFT, true)
+	key(KEY_W, true)
+	for i in 3:
+		await wait(.5)
+		tap(KEY_C)
+		await wait(.2)
+		key(KEY_SPACE, true)
+		await wait(.6)
+		key(KEY_SPACE, false)
+		game.input.yaw += .9
+	key(KEY_W, false)
+	key(KEY_SHIFT, false)
+	await wait(1.0)
+	check("slide" in used and "thrust" in used, "used %s" % [used.keys()])
 	check(r.agreed > 100 and r.corrections - before <= 2, "the host agreed %d times and corrected %d" % [r.agreed, r.corrections - before])
 	say("walked", me.global_position)
 	await hear("pushed")
@@ -263,7 +281,7 @@ func join(args: PackedStringArray) -> void:
 			junk[0] = r.round_id
 			if junk.size() > 1:
 				junk[1] = randi() % 9
-			junk.resize(6 + junk[1 % junk.size()] % 9 * 19)
+			junk.resize(6 + junk[1 % junk.size()] % 9 * 20)
 		s._host.send(randi() % 3, junk, 1)
 	await wait(.5)
 	check(s.active() and me.state.alive, "still connected after sending nonsense")
@@ -274,7 +292,7 @@ func join(args: PackedStringArray) -> void:
 	await wait(1.0)
 	before = r.corrections
 	var marks := [0, 0]
-	r.hit_landed.connect(func(by: Soldier, _v: Soldier, _h: bool, _l: bool) -> void: marks[0] += int(by == me))
+	r.hit_landed.connect(func(by: Soldier, _v: Soldier, _h: bool, _l: bool, _a: float) -> void: marks[0] += int(by == me))
 	me.fired.connect(func(_f: Vector3, _h: Array) -> void: marks[1] += 1)
 	aim_at = ann
 	mouse(MOUSE_BUTTON_RIGHT, true)

@@ -102,6 +102,23 @@ func _ready() -> void:
 			await frames(4)
 			await save(key)
 			get_tree().paused = false
+	for shot: String in ["slide", "wallrun", "boost", "figures"]:
+		if shot in only:
+			game.frame_info.visible = shot == "figures"
+			place.call(Vector3(-37.0, .05, 14.45), -PI / 2, 0.0)
+			_key(KEY_SHIFT, true)
+			_key(KEY_W, true)
+			await frames(26)
+			if shot in ["slide", "figures"]:
+				game.input._slide_queued = true
+				await frames(12)
+			else:
+				_key(KEY_SPACE, true)
+				await frames(24 if shot == "wallrun" else 16)
+			await save(shot)
+			for k: Key in [KEY_SHIFT, KEY_W, KEY_SPACE]:
+				_key(k, false)
+			await frames(40)
 	if "blast" in only:
 		place.call(Vector3(-34, .05, 9.0), -PI / 2 - .1, -.02)
 		await frames(10)
@@ -192,6 +209,14 @@ class Turned:
 		return c
 	func reset() -> void:
 		pass
+
+
+func _key(code: Key, down: bool) -> void:
+	var e := InputEventKey.new()
+	e.physical_keycode = code
+	e.keycode = code
+	e.pressed = down
+	Input.parse_input_event(e)
 
 
 func frames(n: int) -> void:

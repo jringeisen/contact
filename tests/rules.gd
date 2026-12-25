@@ -66,7 +66,7 @@ func movement() -> void:
 	brain.cmd.crouch = true
 	await ticks(40)
 	var crouch := s.velocity.length()
-	check(absf(walk - 5.0) < .1 and sprint > 6.8 and crouch < 2.6, "walk %.1f, sprint %.1f, crouch %.1f m/s" % [walk, sprint, crouch])
+	check(absf(walk - 4.8) < .1 and absf(sprint - 7.0) < .1 and crouch < 2.6, "walk %.1f, sprint %.1f, crouch %.1f m/s" % [walk, sprint, crouch])
 	check(s.global_position.z < 20, "forward is -z at yaw 0")
 	brain.cmd.crouch = false
 	brain.cmd.move = Vector2.ZERO
@@ -79,7 +79,7 @@ func movement() -> void:
 	for i in 60:
 		await ticks(1)
 		top = maxf(top, s.global_position.y - y0)
-	check(top > .65 and top < .95 and s.is_on_floor(), "jump rises %.2f m and lands" % top)
+	check(absf(top - 1.0) < .05 and s.is_on_floor(), "jump rises %.2f m and lands" % top)
 	# Up the warehouse stairs.
 	s.spawn(Vector3(9.2, .05, -3.6), PI / 2)
 	brain.cmd.yaw = PI / 2
@@ -499,6 +499,8 @@ func escape() -> void:
 			c.move = Vector2(rng.randf_range(-.4, .4), 1)
 			c.sprint = true
 			c.jump = true
+			c.jump_held = rng.randf() < .7
+			c.slide = rng.randf() < .3
 		for k in 30:
 			await ticks(1)
 			for s in game.soldiers:
