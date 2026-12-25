@@ -210,7 +210,8 @@ func _draw() -> void:
 	if st.alive:
 		if soldier.looks_through_scope():
 			_draw_scope(c)
-		_draw_crosshair(c, st)
+		if st.move != PlayerState.Move.LADDER:
+			_draw_crosshair(c, st)
 		_draw_pointed(c)
 		_draw_fuse(c, st)
 		_draw_grenades(c)

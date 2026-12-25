@@ -68,7 +68,7 @@
   "bot_cover_reach": 14.0,
   "bot_flank_chance": 0.45,
   "bot_move_chance": 0.35,
-  "bot_lookout_chance": 0.06,
+  "bot_lookout_chance": 0.12,
   "bot_lookout_time": 9.0,
   "bot_storm_chance": 0.45
  },

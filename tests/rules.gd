@@ -490,7 +490,7 @@ func escape() -> void:
 	var starts: Array[Vector3] = []
 	for i in 60:
 		var a := TAU * i / 60.0
-		starts.append(Vector3(cos(a) * 46.5, .1, sin(a) * 30.5))
+		starts.append(Vector3(cos(a) * (level.half.x - 1.5), .1, sin(a) * (level.half.y - 1.5)))
 	for x: float in [-38, -30, -12, 0, 12, 30, 38]:
 		starts.append(Vector3(x, 5.6, 28.5))
 		starts.append(Vector3(x, 4.4, -25.5))
@@ -511,7 +511,7 @@ func escape() -> void:
 			var c: PlayerCommand = brains[i].cmd
 			var p: Vector3 = game.soldiers[i].global_position
 			# Mostly straight out through the nearest edge, sometimes sideways along it.
-			var out := Vector3(signf(p.x), 0, 0) if 48 - absf(p.x) < 32 - absf(p.z) else Vector3(0, 0, signf(p.z))
+			var out := Vector3(signf(p.x), 0, 0) if level.half.x - absf(p.x) < level.half.y - absf(p.z) else Vector3(0, 0, signf(p.z))
 			c.yaw = atan2(-out.x, -out.z) + rng.randf_range(-1.3, 1.3)
 			c.move = Vector2(rng.randf_range(-.4, .4), 1)
 			c.sprint = true
@@ -522,7 +522,7 @@ func escape() -> void:
 			await ticks(1)
 			for s in game.soldiers:
 				worst = worst.max(s.global_position.abs())
-	check(game.rescues == 0 and worst.x < 48 and worst.z < 32, "%d runners never got out: furthest x %.2f, z %.2f, height %.1f" % [brains.size(), worst.x, worst.z, worst.y])
+	check(game.rescues == 0 and worst.x < level.half.x and worst.z < level.half.y, "%d runners never got out: furthest x %.2f, z %.2f, height %.1f" % [brains.size(), worst.x, worst.z, worst.y])
 
 
 func bot_round() -> void:
@@ -555,7 +555,7 @@ func bot_round() -> void:
 		if t % 300 == 0:
 			for s in game.soldiers:
 				var brain: BotBrain = game.brains[s]
-				if s.state.alive and brain._cover == null and still.has(s) and still[s].distance_to(s.global_position) < .4:
+				if s.state.alive and brain._cover == null and brain._watch <= 0.0 and still.has(s) and still[s].distance_to(s.global_position) < .4:
 					stuck += 1
 					print("      idle 5 s at ", s.global_position)
 				still[s] = s.global_position

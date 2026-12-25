@@ -44,6 +44,12 @@ func _ready() -> void:
 			game.input.yaw = PLACES[place][1]
 			game.input.pitch = 0.0
 			await measure("%s q%s" % [place, q])
+		for i in game.level.lookouts.size():  # the long views
+			var yaw: float = [PI, -PI / 2 - .3, PI / 2 + .3][i % 3]
+			game.player.spawn(game.level.lookouts[i], yaw)
+			game.input.yaw = yaw
+			game.input.pitch = -.3
+			await measure("high%d q%s" % [i, q])
 		game.leave_round()
 	get_tree().quit()
 

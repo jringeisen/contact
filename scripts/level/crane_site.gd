@@ -468,7 +468,7 @@ func _middle(side: float) -> void:
 		b.wall(concrete, Vector3(x - 2.6, 0, z), Vector3(x + 2.6, 0, z), H, .35)
 		b.casts = false
 		for y: float in [2.7, 5.4, 8.1]:
-			b.block(dark_concrete, x, y, z, Vector3(5.5, .05, .37), 0, false)
+			b.block(dark_concrete, x, y, z, Vector3(5.18, .05, .37), 0, false)
 		b.casts = true
 	b.block(concrete, x, 2.9, 0, Vector3(5.2, .25, 6.8))
 	_crate(x + side * 1.4, 0, 2.2, 1.1, .1)
@@ -480,10 +480,14 @@ func _middle(side: float) -> void:
 		b.bar(steel, Vector3(px, 2.4, -9.05), Vector3(px, .05, -7.6), .08)
 	# Cover along the road.
 	_barrier(side * 9.4, -5.4, PI / 2)
-	_barrier(side * 9.8, 5.6, PI / 2 + .1 * side)
+	_barrier(side * 8.4, 4.6, PI / 2 + .1 * side)
 	_blocks(side * 13.4, 0, 1.6, .15 * side)
 	_blocks(side * 15.4, 0, -4.8, PI / 2)
-	_bars(side * 19.4, 5.2, .08 * side)
+	_bars(side * 13.0, 6.4, .08 * side)
+	# Stacks of shuttering boards across the road, so that nobody sees down the whole of it.
+	b.block(_ply, side * 16.4, 0, -1.4, Vector3(1.2, 2.2, 2.4), .1)
+	b.block(_ply, side * 21.6, 0, 3.4, Vector3(1.2, 2.2, 2.4), -.08)
+	_shutter(side * 17.4, 5.4, 3.0)
 	_crate(side * 20.6, 0, -2.6, 1.3, .2)
 	_crate(side * 20.4, 1.3, -2.6, .8, .5)
 	_barrier(side * 22.2, 1.4, PI / 2)
@@ -495,8 +499,8 @@ func _middle(side: float) -> void:
 	_shutter(side * 11.0, 10.6, 4.4)
 	_shutter(side * 25.0, -9.4, 3.6)
 	_truck(side * 26.6, 8.6, side)
-	b.block(yellow, side * 31.6, .1, -.8, Vector3(1.3, 1.9, 2.6))
-	b.block(dark_paint, side * 31.6, 0, -.8, Vector3(1.4, .1, 2.8), 0, false)
+	b.block(yellow, side * 31.6, .1, -3.4, Vector3(1.3, 1.9, 2.6))
+	b.block(dark_paint, side * 31.6, 0, -3.4, Vector3(1.4, .1, 2.8), 0, false)
 	# The way north, past the end of the frame.
 	_culvert(side * 21.4, -16.2, 4.4, PI / 2)
 	_blocks(side * 20.6, 0, -22.4, .1)
@@ -504,6 +508,9 @@ func _middle(side: float) -> void:
 	_barrier(side * 25.6, -12.6, .1)
 	_panels(side * 28.0, -20.6, 9.0)
 	_crate(side * 20.4, 0, -31.0, 1.4, .1)
+	b.block(_ply, side * 11.0, 0, -34.7, Vector3(.24, 2.7, 2.6))
+	b.block(_ply, side * 5.0, 0, -33.3, Vector3(.24, 2.7, 2.6))
+	_shutter(side * 18.4, -34.0, 3.2)
 	_barrier(side * 29.0, -26.6, PI / 2)
 	_blocks(side * 29.6, 0, -31.8, 0)
 

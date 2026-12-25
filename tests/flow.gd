@@ -14,6 +14,7 @@ var spawns := 0
 var moves := {}
 var kills := 0
 var behind := 0
+var above := 0  ## kills by someone more than 5 m up
 var reach := []
 var bare := 0  ## ticks spent reloading in sight of an enemy
 var reloading := 0
@@ -78,7 +79,7 @@ func _ready() -> void:
 	print("%d kills in %d s, %.2f ms a tick" % [kills, seconds, cost])
 	print("respawn: wait %.2f s; nearest enemy at least %.1f m, usually %.1f m; %d of %d in an enemy's sight; %d hurt within 2 s" % [
 			waits[-1], gaps[0], gaps[gaps.size() / 2], watched, spawns, hurt_soon])
-	print("kills: usual distance %.1f m; %.0f%% from the side or behind" % [reach[reach.size() / 2], 100.0 * behind / kills])
+	print("kills: usual distance %.1f m; %.0f%% from the side or behind; %d by someone high up" % [reach[reach.size() / 2], 100.0 * behind / kills, above])
 	print("reloading in sight of an enemy: %.0f%% of reloading time" % (100.0 * bare / maxi(1, reloading)))
 	print("moves: %s" % [moves])
 	check(game.rescues == 0, "nobody left the level")
@@ -113,6 +114,7 @@ func _on_spawn(s: Soldier) -> void:
 func _on_kill(victim: Soldier, killer: Soldier, _head: bool, how: String) -> void:
 	died[victim] = game.tick
 	kills += 1
+	above += int(killer.global_position.y > 5.0)
 	reach.append(victim.global_position.distance_to(killer.global_position))
 	var to := (killer.global_position - victim.global_position).normalized()
 	if how != "grenade" and (-Basis(Vector3.UP, victim.state.yaw).z).dot(to) < .26:

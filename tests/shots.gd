@@ -249,6 +249,34 @@ func _ready() -> void:
 					for i in 4:
 						await frames(8)
 						await save("%s%d" % [shot, i])
+	if "ladder" in only and game.level.ladders:  # hands on the rungs, then others on theirs
+		var l: Ladder = game.level.ladders[0]
+		var facing := atan2(l.out.x, l.out.z)
+		for i in 4 if not "climbers" in only else 0:
+			place.call(l.at + l.out * .3, facing, [.5, .0, -.5, -.9][i])
+			_key(KEY_W, true)
+			await frames([50, 58, 66, 45][i])
+			_key(KEY_W, false)
+			await frames(3)
+			await save("ladder%d" % i)
+		var others := game.current.soldiers.filter(func(s: Soldier) -> bool: return s != p)
+		for i in 3:
+			var on: Ladder = game.level.ladders[2]
+			var climber := Climber.new()
+			climber.yaw = atan2(on.out.x, on.out.z)
+			climber.left = 40 + i * 33
+			others[-1 - i].spawn(on.at + on.out * .3 + Vector3.UP * (.05 + i * 2.1), climber.yaw)
+			game.current.brains[others[-1 - i]] = climber
+		await frames(110)
+		game.hud.hide()
+		cam.make_current()
+		for i in 2:
+			var on: Ladder = game.level.ladders[2]
+			var side := on.out.cross(Vector3.UP)
+			cam.look_at_from_position(on.at + (on.out * 3.0 - side * 3.4 if i == 0 else -on.out * .6 - side * 4.6) + Vector3.UP * 3.0, on.at + Vector3.UP * 3.4)
+			await save("climbers%d" % i)
+		game.hud.show()
+		game.view.camera.make_current()
 	if only.is_empty() or "soldiers" in only:
 		_pose_enemy(Vector3(-22, .05, 12), .5)
 		var ally: Soldier = game.current.soldiers[1]
@@ -290,6 +318,19 @@ func _pose_enemy(at: Vector3, yaw: float) -> void:
 	var f := Turned.new()
 	f.yaw = yaw
 	game.current.brains[e] = f
+
+
+class Climber:
+	var yaw := 0.0
+	var left := 0
+	func command(_d: float) -> PlayerCommand:
+		var c := PlayerCommand.new()
+		c.yaw = yaw
+		left -= 1
+		c.move.y = 1.0 if left > 0 else 0.0
+		return c
+	func reset() -> void:
+		pass
 
 
 class Turned:
