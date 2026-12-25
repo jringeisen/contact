@@ -127,7 +127,7 @@ func _known() -> Array:
 
 
 ## Works out who plays in the next round, and sends it to everyone.
-## {round, salt, sides, limit, roster: [{name, team, bot, guns}], you}
+## {round, salt, sides, limit, roster: [{name, team, bot, guns}], you, tuning}
 func start_round() -> void:
 	_round = (_round + 1) & 255
 	var sides := [Settings.side, Sides.other(Settings.side)]
@@ -145,7 +145,7 @@ func start_round() -> void:
 		for i in mini(bots, TEAM_SIZE - here):
 			var side: Dictionary = Sides.ALL[sides[team]]
 			roster.append({"name": side.names[i], "team": team, "bot": true, "guns": [[side.rifle, {}], ["glock", {}]]})
-	_info = {"round": _round, "salt": randi(), "sides": sides, "limit": 30, "roster": roster, "you": 0}
+	_info = {"round": _round, "salt": randi(), "sides": sides, "limit": 30, "roster": roster, "you": 0, "tuning": Tuning.shared()}
 	for peer: ENetPacketPeer in _people:
 		if _people[peer].known:
 			_send_round(peer)
@@ -180,8 +180,8 @@ func carry(m: Match) -> void:
 			_event(["hurt", amount, from], func(p: Dictionary) -> bool: return p.seat == s.state.id))
 	m.spawned.connect(func(s: Soldier) -> void:
 		_event(["spawn", s.state.id, s.life, s.global_position, s.state.yaw, s.loadout()]))
-	m.hit_landed.connect(func(by: Soldier, victim: Soldier, head: bool, lethal: bool) -> void:
-		_event(["hit", victim.state.id, head, lethal], func(p: Dictionary) -> bool: return p.seat == by.state.id))
+	m.hit_landed.connect(func(by: Soldier, victim: Soldier, head: bool, lethal: bool, amount: float) -> void:
+		_event(["hit", victim.state.id, head, lethal, amount], func(p: Dictionary) -> bool: return p.seat == by.state.id))
 	m.killed.connect(func(victim: Soldier, killer: Soldier, head: bool, how: String) -> void:
 		_event(["killed", victim.state.id, killer.state.id, head, how]))
 	m.assisted.connect(func(helper: Soldier, victim: Soldier) -> void:
@@ -481,7 +481,7 @@ func _happened(tick: int, e: Array) -> void:
 		"spawn":
 			r.spawn_soldier(all[e[1]], e[2], e[3], e[4], e[5])
 		"hit":
-			r.hit_landed.emit(r.me, all[e[1]], e[2], e[3])
+			r.hit_landed.emit(r.me, all[e[1]], e[2], e[3], e[4])
 		"killed":
 			r.fall(all[e[1]])
 			r.killed.emit(all[e[1]], all[e[2]], e[3], e[4])

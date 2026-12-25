@@ -385,6 +385,7 @@ func _settings() -> void:
 	_slider("Graphics", "quality", 0, 2, 1, func(v: float) -> String: return Settings.QUALITY_NAMES[int(v)])
 	_slider("Frame rate limit", "max_fps", 0, Settings.FRAME_RATES.size() - 1, 1,
 			func(v: float) -> String: return str(Settings.FRAME_RATES[int(v)]), Settings.FRAME_RATES)
+	_slider("Steady 60 fps", "steady", 0, 1, 1, func(v: float) -> String: return ["Off", "On"][int(v)], [false, true])
 
 
 ## Slider for one setting. With `choices`, it picks from that list by position.
@@ -414,5 +415,5 @@ func _slider(text: String, key: String, lo: float, hi: float, step: float, show_
 
 func _controls() -> void:
 	_gap(4)
-	_box.add_child(_label("WASD move   Shift sprint   Space jump   C crouch   R reload\nLeft click fire   Right click aim (or Q to toggle)\n1 rifle   2 pistol (or mouse wheel)   V melee   Esc pause\nG grenade: tap to throw, or hold to shorten the fuse", 16, Color(.8, .82, .8)))
+	_box.add_child(_label("WASD move   Shift sprint   Space jump (hold to boost)   C crouch, or slide while sprinting   R reload\nLeft click fire   Right click aim (or Q to toggle)\n1 rifle   2 pistol (or mouse wheel)   V melee   Esc pause\nG grenade: tap to throw, or hold to shorten the fuse", 16, Color(.8, .82, .8)))
 	_gap(4)

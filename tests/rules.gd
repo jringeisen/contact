@@ -66,7 +66,7 @@ func movement() -> void:
 	brain.cmd.crouch = true
 	await ticks(40)
 	var crouch := s.velocity.length()
-	check(absf(walk - 5.0) < .1 and sprint > 6.8 and crouch < 2.6, "walk %.1f, sprint %.1f, crouch %.1f m/s" % [walk, sprint, crouch])
+	check(absf(walk - 4.8) < .1 and absf(sprint - 7.0) < .1 and crouch < 2.6, "walk %.1f, sprint %.1f, crouch %.1f m/s" % [walk, sprint, crouch])
 	check(s.global_position.z < 20, "forward is -z at yaw 0")
 	brain.cmd.crouch = false
 	brain.cmd.move = Vector2.ZERO
@@ -79,7 +79,7 @@ func movement() -> void:
 	for i in 60:
 		await ticks(1)
 		top = maxf(top, s.global_position.y - y0)
-	check(top > .65 and top < .95 and s.is_on_floor(), "jump rises %.2f m and lands" % top)
+	check(absf(top - 1.0) < .05 and s.is_on_floor(), "jump rises %.2f m and lands" % top)
 	# Up the warehouse stairs.
 	s.spawn(Vector3(9.2, .05, -3.6), PI / 2)
 	brain.cmd.yaw = PI / 2
@@ -204,9 +204,7 @@ func rifles() -> void:
 			down += 1 if gain else 0
 		if down == 0:
 			check(false, "%s has no cost" % a.name)
-	# Accuracy: at 60 m the AK-47 scatters much wider than the others.
-	var order := ["m82", "m16", "m4", "ak47"].map(func(id: String) -> float: return WeaponStats.from_table(id).aim_spread)
-	check(order[0] < order[1] and order[1] < order[2] and order[2] < order[3], "accuracy order: Barrett, M16, M4, AK-47")
+	check(Armory.for_sale().all(func(id: String) -> bool: return WeaponStats.from_table(id).aim_spread == 0.0), "aimed shots do not scatter")
 	# Assists go to whoever else did damage.
 	await new_match()
 	var one := game.add_soldier("A", 0, false)
@@ -499,6 +497,8 @@ func escape() -> void:
 			c.move = Vector2(rng.randf_range(-.4, .4), 1)
 			c.sprint = true
 			c.jump = true
+			c.jump_held = rng.randf() < .7
+			c.slide = rng.randf() < .3
 		for k in 30:
 			await ticks(1)
 			for s in game.soldiers:
@@ -535,7 +535,8 @@ func bot_round() -> void:
 		t += 1
 		if t % 300 == 0:
 			for s in game.soldiers:
-				if s.state.alive and still.has(s) and still[s].distance_to(s.global_position) < .4:
+				var brain: BotBrain = game.brains[s]
+				if s.state.alive and brain._cover == null and still.has(s) and still[s].distance_to(s.global_position) < .4:
 					stuck += 1
 					print("      idle 5 s at ", s.global_position)
 				still[s] = s.global_position

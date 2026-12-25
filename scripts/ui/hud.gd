@@ -17,11 +17,18 @@ var input: LocalInput
 
 var _hit := 0.0
 var _hit_lethal := false
-var _hurts := []  ## [world position, age]
+var _hit_head := false
+var _hit_age := 9.0
+var _flash := 0.0  ## just been hurt
+var _beat := 0.0  ## until the next heartbeat
+var _hurts := []  ## [world position, age, damage]
 var _feed := []  ## [killer, victim, killer team, victim team, how, age]
 var _awards := []  ## [text, money, age]
 var _levels := []  ## [title, detail, age], shown one at a time
 var _killer := ""
+var _notice := ""
+var _notice_age := 9.0
+var _meter := 0.0  ## how plainly the energy shows
 var _in_sight := {}  ## teammate -> true if nothing blocks the view of them
 var _pointed: Soldier  ## whoever is under the crosshair
 var _look := 0.0
@@ -35,11 +42,14 @@ func setup(p_match: Match, s: Soldier, cam: Camera3D, p_input: LocalInput) -> vo
 	soldier = s
 	camera = cam
 	input = p_input
-	game.hit_landed.connect(func(shooter: Soldier, _v: Soldier, head: bool, lethal: bool) -> void:
+	game.hit_landed.connect(func(shooter: Soldier, _v: Soldier, head: bool, lethal: bool, _amount: float) -> void:
 		if shooter == soldier:
-			_hit = 1.0
-			_hit_lethal = lethal
-			Sfx.play_ui("killmarker" if lethal else "hitmarker", -4 if head or lethal else -9))
+			if lethal or not (_hit_lethal and _hit_age < .15):  # a kill is not painted over by a later pellet
+				_hit_lethal = lethal
+				_hit_head = head
+				_hit = 1.0
+				_hit_age = 0.0
+			Sfx.play_ui(["hitmarker", "hit_head", "killmarker", "kill_head"][int(head) + 2 * int(lethal)], -4 if head or lethal else -8))
 	game.killed.connect(func(victim: Soldier, killer: Soldier, head: bool, how: String) -> void:
 		_feed.push_front([killer.state.name, victim.state.name, killer.state.team, victim.state.team, how if how != "shot" else ("headshot" if head else "shot"), 0.0])
 		_feed.resize(mini(_feed.size(), 5))
@@ -49,7 +59,21 @@ func setup(p_match: Match, s: Soldier, cam: Camera3D, p_input: LocalInput) -> vo
 	map.setup(p_match, s, p_input)
 	map.position = Vector2(48, 44)
 	add_child(map)
-	soldier.damaged.connect(func(_a: float, from: Vector3) -> void: _hurts.append([from, 0.0]))
+	soldier.damaged.connect(func(amount: float, from: Vector3) -> void:
+		_flash = 1.0
+		for h: Array in _hurts:
+			if h[0].distance_to(from) < 2.5:  # the same enemy again
+				h[0] = from
+				h[1] = 0.0
+				h[2] = minf(100.0, h[2] + amount)
+				return
+		_hurts.append([from, 0.0, amount]))
+
+
+## A line about the game itself, near the top.
+func notice(what: String) -> void:
+	_notice = what
+	_notice_age = 0.0
 
 
 func award(what: String, cash: int) -> void:
@@ -75,7 +99,13 @@ func _process(delta: float) -> void:
 	if _look <= 0.0:
 		_look = .1
 		_look_around()
-	_hit = move_toward(_hit, 0, delta * 4)
+	var t := Tuning.feedback()
+	_hit = move_toward(_hit, 0, delta / maxf(.01, t.kill_marker_s if _hit_lethal else t.hit_marker_s))
+	_hit_age += delta
+	_flash = move_toward(_flash, 0, delta * 3.5)
+	_heartbeat(delta, t.heartbeat_below)
+	_notice_age += delta
+	_meter = move_toward(_meter, 1.0 if soldier.state.energy < 1.0 else 0.0, delta * 5)
 	for h: Array in _hurts:
 		h[1] += delta
 	_hurts = _hurts.filter(func(h: Array) -> bool: return h[1] < 1.4)
@@ -84,7 +114,7 @@ func _process(delta: float) -> void:
 	_feed = _feed.filter(func(f: Array) -> bool: return f[5] < 6.0)
 	for a: Array in _awards:
 		a[2] += delta
-	_awards = _awards.filter(func(a: Array) -> bool: return a[2] < 2.4)
+	_awards = _awards.filter(func(a: Array) -> bool: return a[2] < t.popup_s)
 	if _levels:
 		if _levels[0][2] == 0.0:
 			Sfx.play_ui("level_up", -8)
@@ -92,6 +122,18 @@ func _process(delta: float) -> void:
 		if _levels[0][2] > 4.5:
 			_levels.pop_front()
 	queue_redraw()
+
+
+## Heard while badly hurt, faster the worse it is.
+func _heartbeat(delta: float, below: float) -> void:
+	var health := soldier.state.health
+	if not soldier.state.alive or health >= below or game.over:
+		_beat = 0.0
+		return
+	_beat -= delta
+	if _beat <= 0.0:
+		_beat = lerpf(.55, .95, health / below)
+		Sfx.play_ui("heartbeat", -6)
 
 
 ## Works out who can be seen and who is being pointed at, ten times a second.
@@ -129,6 +171,7 @@ func _draw() -> void:
 		return
 	var st := soldier.state
 	var c := size / 2
+	_draw_health(st)  # first, so that its red never covers anything
 	_draw_tags()
 	if st.alive:
 		if soldier.looks_through_scope():
@@ -138,22 +181,42 @@ func _draw() -> void:
 		_draw_fuse(c, st)
 		_draw_grenades(c)
 		_draw_ammo(st)
+		_draw_energy(c, st)
 	else:
 		_text(c + Vector2(0, -30), "Killed by %s" % _killer, 34, INK, HORIZONTAL_ALIGNMENT_CENTER, true)
 		_text(c + Vector2(0, 8), "Back in %d" % ceili(st.respawn_in), 22, INK, HORIZONTAL_ALIGNMENT_CENTER)
-	_draw_health(st)
 	_draw_awards(c)
 	if _hit > 0:
-		var col := Color(ENEMY if _hit_lethal else Color.WHITE, _hit)
-		for d: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
-			draw_line(c + d * 7, c + d * (15 if _hit_lethal else 13), col, 2.0, true)
+		_draw_hit(c)
 	for h: Array in _hurts:
 		var to: Vector3 = h[0] - soldier.global_position
 		var a := atan2(-to.x, -to.z) - input.yaw
 		var fade: float = 1.0 - h[1] / 1.4
-		draw_arc(c, 118, -PI / 2 - a - .24, -PI / 2 - a + .24, 16, Color(.90, .18, .12, fade), 7, true)
+		var wide := .16 + .22 * clampf(h[2] / 60.0, 0, 1)  # more for more damage
+		draw_arc(c, 118, -PI / 2 - a - wide, -PI / 2 - a + wide, 20, Color(.90, .18, .12, fade), 8, true)
+		var out := Vector2.UP.rotated(-a)
+		var side := out.orthogonal() * 9
+		draw_colored_polygon(PackedVector2Array([c + out * 138, c + out * 124 + side, c + out * 124 - side]), Color(.90, .18, .12, fade))
 	_draw_score()
 	_draw_feed()
+	if _notice_age < 2.5:
+		_text(Vector2(c.x, 230), _notice, 20, Color(INK, clampf((2.5 - _notice_age) * 2, 0, 1)), HORIZONTAL_ALIGNMENT_CENTER)
+
+
+## White for a hit, gold for one to the head, red for a kill, and red with a gold ring for both.
+## It is largest on its first picture and draws in, so it never starts late.
+func _draw_hit(c: Vector2) -> void:
+	var grow := 1.0 + .45 * (1 - smoothstep(0, .09, _hit_age))
+	var shade := Color(0, 0, 0, .5 * _hit)
+	var col := Color(ENEMY if _hit_lethal else (GOLD if _hit_head else Color.WHITE), minf(1.0, _hit * 1.6))
+	var from := 7.0 * grow
+	var to := (19.0 if _hit_lethal else (16.0 if _hit_head else 13.0)) * grow
+	var thick := 3.5 if _hit_lethal else (3.0 if _hit_head else 2.0)
+	for d: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
+		draw_line(c + d * (from - 1), c + d * (to + 1), shade, thick + 2, true)
+		draw_line(c + d * from, c + d * to, col, thick, true)
+	if _hit_lethal and _hit_head:
+		draw_arc(c, 30 * grow, 0, TAU, 40, Color(GOLD, col.a), 2.5, true)
 
 
 ## A pointer and name over each teammate. Fainter when something is in the way.
@@ -215,7 +278,7 @@ func _draw_crosshair(c: Vector2, st: PlayerState) -> void:
 	if st.sprinting or alpha <= 0 or st.busy():
 		return
 	# The gap shows the real shot cone.
-	var gap := tan(deg_to_rad(soldier.current_spread())) / tan(deg_to_rad(camera.fov) / 2) * size.y / 2
+	var gap := tan(deg_to_rad(soldier.current_spread() + (soldier.weapon.pellet_spread if soldier.weapon.pellets > 1 else 0.0))) / tan(deg_to_rad(camera.fov) / 2) * size.y / 2
 	gap = maxf(gap, 5)
 	var ink := INK
 	if _pointed and _pointed.state.alive:
@@ -249,8 +312,9 @@ func _draw_scope(c: Vector2) -> void:
 func _draw_awards(c: Vector2) -> void:
 	var y := c.y + 120
 	for a: Array in _awards:
-		var fade := clampf((2.4 - a[2]) * 2, 0, 1)
-		_text(Vector2(c.x + 90, y), "+%s" % Money.text(a[1]), 24, Color(GOLD, fade), HORIZONTAL_ALIGNMENT_LEFT, true)
+		var fade := clampf((Tuning.feedback().popup_s - a[2]) * 2, 0, 1)
+		var pop := roundi(10 * (1 - smoothstep(0, .12, a[2])))
+		_text(Vector2(c.x + 90, y), "+%s" % Money.text(a[1]), 24 + pop, Color(GOLD, fade), HORIZONTAL_ALIGNMENT_LEFT, true)
 		_text(Vector2(c.x + 180, y), a[0], 20, Color(INK, fade))
 		y += 30
 	if _levels:
@@ -279,10 +343,24 @@ func _draw_ammo(st: PlayerState) -> void:
 		_text(size / 2 + Vector2(0, 80), "Reload  R" if st.reserve > 0 else "No ammo.  %d for %s" % [2 - st.slot, other.display_name], 20, INK, HORIZONTAL_ALIGNMENT_CENTER)
 
 
+## Energy left for thrusting; hidden while it is full.
+func _draw_energy(c: Vector2, st: PlayerState) -> void:
+	if _meter <= 0.0:
+		return
+	var at := c + Vector2(-60, 150)
+	var low: bool = st.energy < Tuning.movement().energy_min
+	draw_rect(Rect2(at, Vector2(120, 4)), Color(SHADE, SHADE.a * _meter))
+	draw_rect(Rect2(at, Vector2(120 * st.energy, 4)), Color(ENEMY if low else ALLY, _meter))
+
+
 func _draw_health(st: PlayerState) -> void:
 	var hurt := 1.0 - st.health / PlayerState.MAX_HEALTH
-	if hurt > 0.02:
-		var red := Color(.45, .02, .01, .62 * hurt)
+	var t := Tuning.feedback()
+	var strong: float = .62 * hurt + t.hurt_flash * _flash * _flash
+	if st.alive and st.health < t.heartbeat_below:
+		strong += .10 * maxf(0, sin(_time * 7))
+	if strong > 0.012:
+		var red := Color(.45, .02, .01, minf(strong, .62))
 		var clear := Color(red, 0)
 		var m := size * Vector2(.20, .26)
 		var s := size

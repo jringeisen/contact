@@ -13,6 +13,7 @@ var spawns := [[], []]
 var patrol_points: PackedVector3Array = []
 var sun: DirectionalLight3D
 var environment: Environment
+var survey: LevelSurvey  ## null for the first second
 
 var b: LevelBuilder
 var concrete: Material
@@ -66,6 +67,7 @@ func _ready() -> void:
 	_backdrop()
 	_light()
 	_navigation()
+	LevelSurvey.make(self)
 
 
 # --- Ground and edges -------------------------------------------------------
@@ -162,9 +164,12 @@ func _warehouse() -> void:
 			long.append([13 + m * wx - 1.0, 13 + m * wx + 1.0, 1.1, 2.4])
 		for wx: float in [2.4, 6.4, 10.2]:
 			long.append([13 + m * wx - 1.1, 13 + m * wx + 1.1, 4.25, 5.6])
+	# The north side has no ground windows: a clear wall to run along between its doors.
+	var plain := long.filter(func(o: Array) -> bool: return o[2] != 1.1)
 	for z: float in [-Z, Z]:
-		b.wall(brick, Vector3(-X, 0, z), Vector3(X, 0, z), H, .35, long)
-		for o: Array in long:
+		var holes := plain if z < 0 else long
+		b.wall(brick, Vector3(-X, 0, z), Vector3(X, 0, z), H, .35, holes)
+		for o: Array in holes:
 			var cx: float = (o[0] + o[1]) / 2 - 13
 			var w: float = o[1] - o[0]
 			b.block(dark_concrete, cx, o[3], z, Vector3(w + .3, .2, .45))
@@ -253,11 +258,13 @@ func _rack(x: float, z: float) -> void:
 # --- North: rail sidings ----------------------------------------------------
 
 func _rail_lane() -> void:
+	b.casts = false
 	for z: float in [-19.0, -25.5]:
 		for dz: float in [-.75, .75]:
 			b.block(steel, 0, .02, z + dz, Vector3(96, .1, .07), 0, false)
 		for i in 137:
 			b.block(wood, -47.6 + i * .7, 0, z, Vector3(.24, .035, 2.4), 0, false)
+	b.casts = true
 	var ox := Materials.get_material("paint", Color(.45, .20, .15), 2.4)
 	var green := Materials.get_material("paint", Color(.24, .32, .27), 2.4)
 	for side: float in [-1.0, 1.0]:
@@ -269,6 +276,12 @@ func _rail_lane() -> void:
 		_pallets(side * 24.5, -16.0)
 		_crate(side * 12.0, 0, -28.6, 1.4, .1)
 		_crate(side * 13.5, 0, -28.4, 1.1, -.2)
+		# Closes the view along the north edge, and cover between the tracks.
+		_container(side * 21, 0, -29.3, PI / 2, GREY)
+		_barrier(side * 13.5, -22.4, PI / 2)
+		_barrier(side * 21.5, -21.6, PI / 2)
+		_pallets(side * 30.0, -21.0)
+		_barrier(side * 30.0, -13.4, 0)
 	_boxcar(0, -25.5, dark_paint)
 	_container(0, 0, -15.2, 0, SAND)
 	# Pipes waiting to be loaded, in the middle of the lane.
@@ -338,8 +351,14 @@ func _container_yard() -> void:
 		_drum(side * 25.2, 21.4, yellow)
 		_pallets(side * 16.8, 21.4)
 		_crate(side * 33.6, 0, 23.0, 1.3, .3)
+		# Between the middle and this lane.
+		_container(side * 26, 0, 12.0, PI / 2, RED if west else BLUE)
+		_barrier(side * 31.0, 9.5, 0)
+		# The back row is one long face to run along. A crate closes the gap behind it.
+		_container(side * 6.05, 0, 27.4, 0, GREY if west else SAND)
+		_crate(side * 18.0, 0, 30.2, 1.8, .1)
 	_container(0, 0, 20.4, PI / 2, RED, true)
-	_container(0, 0, 28.9, 0, BLUE)
+	_container(0, 0, 27.4, 0, BLUE)
 	_crate(0, 0, 14.4, 1.2, .5)
 
 
@@ -351,6 +370,7 @@ func _container(x: float, y: float, z: float, yaw: float, color: Color, open := 
 	var base := Transform3D(Basis(Vector3.UP, yaw), Vector3(x, y, z))
 	var put := func(at: Vector3, size: Vector3, m := mat, solid := false) -> void:
 		b.box(m, base * Transform3D(Basis.IDENTITY, at), size, solid)
+	b.casts = true
 	if open:
 		put.call(Vector3(0, .025, 0), Vector3(L, .05, W), wood, true)
 		put.call(Vector3(0, H - .05, 0), Vector3(L, .1, W), mat, true)
@@ -361,7 +381,8 @@ func _container(x: float, y: float, z: float, yaw: float, color: Color, open := 
 	else:
 		put.call(Vector3(0, H / 2, 0), Vector3(L - .1, H - .1, W - .1))
 		b.solid("metal", base * Transform3D(Basis.IDENTITY, Vector3(0, H / 2, 0)), Vector3(L, H, W))
-	# Corrugation, frame and door bars.
+	# Corrugation, frame and door bars, too flat for a shadow of their own.
+	b.casts = false
 	for s: float in [-1.0, 1.0]:
 		for i in 20:
 			put.call(Vector3(-L / 2 + .3 + i * .287, H / 2, s * (W / 2 - .035)), Vector3(.15, H - .3, .05))
@@ -376,6 +397,7 @@ func _container(x: float, y: float, z: float, yaw: float, color: Color, open := 
 			for k: float in [-.85, -.35, .35, .85]:
 				put.call(Vector3(e * (L / 2 + .02), H / 2, k), Vector3(.04, H - .2, .04), steel)
 			put.call(Vector3(e * (L / 2 + .035), 1.1, 0), Vector3(.03, .05, 1.5), steel)
+	b.casts = true
 
 
 # --- Between the warehouse and the spawns ------------------------------------

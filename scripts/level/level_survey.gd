@@ -1,0 +1,228 @@
+class_name LevelSurvey
+extends RefCounted
+## What the ground offers, measured once from the finished level: where there is cover and
+## from which side, what can be climbed or vaulted, and where someone could come back.
+
+const STEP := 1.5
+const LOW := .7  ## height at which cover hides someone crouching
+const TALL := 1.5  ## and standing
+const CLIMB := 2.75  ## the highest ledge a thrust jump and mantle reach
+
+enum Link {VAULT, CLIMB, THRUST, DROP}
+
+## A place against something solid. `low` and `tall` have a bit for each of eight directions.
+class Spot:
+	var at: Vector3
+	var low := 0
+	var tall := 0
+	var yaw := 0.0  ## the openest way to face, leaning towards the middle
+
+class Way:
+	var from: Vector3
+	var to: Vector3
+	var kind: Link
+	var failed := 0
+	var rid: RID
+
+var spots: Array[Spot] = []
+var ways: Array[Way] = []
+var roofs: Array[Vector3] = []
+var spawn_spots: Array[Spot] = []
+
+var _cells := {}
+var _starts := {}
+var _thrust := true
+var _space: PhysicsDirectSpaceState3D
+var _body := PhysicsShapeQueryParameters3D.new()
+
+
+## The survey of a level, or null in the first second, while it is still being measured.
+static func of(level: Level) -> LevelSurvey:
+	return level.survey
+
+
+## Measures a level a little each tick, so that nothing stutters.
+static func make(level: Level) -> void:
+	var tree := level.get_tree()
+	var world := level.get_world_3d()
+	var map := world.navigation_map
+	while NavigationServer3D.map_get_path(map, Vector3(-44, 0, 5), Vector3(44, 0, 5), true).is_empty():
+		await tree.physics_frame
+	var made := LevelSurvey.new()
+	await made._measure(tree, world.direct_space_state, map)
+	if is_instance_valid(level):
+		level.survey = made
+
+
+static func direction(i: int) -> Vector3:
+	return Vector3.FORWARD.rotated(Vector3.UP, TAU * i / 8.0)
+
+
+static func side_of(to: Vector3) -> int:
+	return posmod(roundi(atan2(-to.x, -to.z) / TAU * 8.0), 8)
+
+
+func _measure(tree: SceneTree, space: PhysicsDirectSpaceState3D, map: RID) -> void:
+	_space = space
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = Soldier.RADIUS
+	capsule.height = Soldier.STAND_HEIGHT
+	_body.shape = capsule
+	_body.collision_mask = Soldier.LAYER_WORLD
+	var ray := PhysicsRayQueryParameters3D.new()
+	ray.collision_mask = Soldier.LAYER_WORLD
+	var cast := func(from: Vector3, by: Vector3) -> Dictionary:
+		ray.from = from
+		ray.to = from + by
+		return space.intersect_ray(ray)
+	var x := -46.5
+	while x <= 46.5:
+		var z := -30.5
+		while z <= 30.5:
+			var at := NavigationServer3D.map_get_closest_point(map, Vector3(x, .1, z))
+			z += STEP
+			if Vector2(at.x - x, at.z - z + STEP).length() > .5 or at.y > .5:
+				continue
+			var s := Spot.new()
+			s.at = Vector3(at.x, 0.05, at.z)
+			for i in 8:
+				var hit: Dictionary = cast.call(s.at + Vector3.UP * LOW, direction(i) * 1.2)
+				if hit.is_empty():
+					continue
+				s.low |= 1 << i
+				if not cast.call(s.at + Vector3.UP * TALL, direction(i) * 1.3).is_empty():
+					s.tall |= 1 << i
+				if i % 2 == 0:
+					_find_way(map, cast, s.at, direction(i), s.at.distance_to(Vector3(hit.position.x, s.at.y, hit.position.z)))
+			if s.low:
+				spots.append(s)
+				var cell := _cell(s.at)
+				if not _cells.has(cell):
+					_cells[cell] = []
+				_cells[cell].append(s)
+		x += STEP
+		await tree.physics_frame
+	await _pick_spawns(tree, cast)
+	for w in ways:
+		var key := Vector2i(floori(w.from.x), floori(w.from.z))
+		if not _starts.has(key):
+			_starts[key] = []
+		_starts[key].append(w)
+		w.rid = NavigationServer3D.link_create()
+		NavigationServer3D.link_set_map(w.rid, map)
+		NavigationServer3D.link_set_bidirectional(w.rid, false)
+		NavigationServer3D.link_set_start_position(w.rid, w.from)
+		NavigationServer3D.link_set_end_position(w.rid, w.to)
+		NavigationServer3D.link_set_enter_cost(w.rid, [1.5, 3.0, 4.0, 1.0][w.kind])
+		NavigationServer3D.link_set_enabled(w.rid, true)
+
+
+## Something ahead that can be climbed on to or vaulted.
+func _find_way(map: RID, cast: Callable, at: Vector3, dir: Vector3, gap: float) -> void:
+	var top: Dictionary = cast.call(at + dir * (gap + .25) + Vector3.UP * (CLIMB + .3), Vector3.DOWN * (CLIMB - .4))
+	if top.is_empty() or top.normal.y < .8:
+		return
+	var up: float = top.position.y - at.y
+	if up < .6 or up > CLIMB or not cast.call(at + Vector3.UP * .3, Vector3.UP * (up + 1.8)).is_empty():
+		return
+	if not cast.call(top.position + Vector3.UP * .1, Vector3.UP * 1.8).is_empty():
+		return  # no room to stand up there
+	# The body must fit, first at the wall and then over the edge.
+	for d: float in [gap - Soldier.RADIUS - .02, gap + Soldier.RADIUS + .06]:
+		_body.transform.origin = at + dir * d + Vector3.UP * (up + .06 + Soldier.STAND_HEIGHT / 2)
+		if not _space.intersect_shape(_body, 1).is_empty():
+			return
+	var stand := NavigationServer3D.map_get_closest_point(map, top.position + dir * .5)
+	if absf(stand.y - top.position.y) < .35 and Vector2(stand.x - top.position.x, stand.z - top.position.z).length() < 1.1:
+		_add_way(at, stand, Link.THRUST if up > 2.3 else Link.CLIMB)
+		if _add_way(stand, at, Link.DROP) and up > 1.5:
+			roofs.append(stand)
+	elif up < 1.3:
+		var far := NavigationServer3D.map_get_closest_point(map, at + dir * (gap + 1.3))
+		if far.y < .4 and (far - at).dot(dir) > gap + .6 and absf((far - at).cross(dir).y) < .5:
+			_add_way(at, Vector3(far.x, .05, far.z), Link.VAULT)
+
+
+func _add_way(from: Vector3, to: Vector3, kind: Link) -> bool:
+	for w in ways:
+		if w.kind == kind and w.from.distance_to(from) < 2.5 and w.to.distance_to(to) < 2.5:
+			return false
+	var w := Way.new()
+	w.from = from
+	w.to = to
+	w.kind = kind
+	ways.append(w)
+	return true
+
+
+## Places with something tall at one side, spread over the whole level.
+func _pick_spawns(tree: SceneTree, cast: Callable) -> void:
+	for s in spots:
+		if s.tall == 0 or spawn_spots.any(func(o: Spot) -> bool: return o.at.distance_to(s.at) < 4.5):
+			continue
+		var best := -1.0
+		for i in 8:
+			var hit: Dictionary = cast.call(s.at + Vector3.UP * TALL, direction(i) * 30)
+			var open: float = s.at.distance_to(hit.position) if hit else 30.0
+			open *= 1.0 + .5 * direction(i).dot(Vector3(-s.at.x, 0, 0).normalized())
+			if open > best:
+				best = open
+				s.yaw = TAU * i / 8.0
+		if best > 5.0:
+			spawn_spots.append(s)
+			if spawn_spots.size() % 8 == 0:
+				await tree.physics_frame
+
+
+func _cell(at: Vector3) -> Vector2i:
+	return Vector2i(floori(at.x / 6), floori(at.z / 6))
+
+
+## Places nearby that something solid hides from a threat, nearest first.
+func cover_from(here: Vector3, threat: Vector3, reach: float) -> Array:
+	var out := []
+	var c := _cell(here)
+	var n := ceili(reach / 6)
+	for i in range(-n, n + 1):
+		for j in range(-n, n + 1):
+			for s: Spot in _cells.get(c + Vector2i(i, j), []):
+				var far := s.at.distance_to(here)
+				if far < reach and s.at.distance_to(threat) > 7.0 and s.low & (1 << side_of(threat - s.at)):
+					# Rather away from the threat than towards it.
+					out.append([far + maxf(0, here.distance_to(threat) - s.at.distance_to(threat)), s])
+	out.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	return out.map(func(a: Array) -> Spot: return a[1])
+
+
+## The climb, vault or drop between two points of a path, or null for plain walking.
+func way_between(a: Vector3, b: Vector3) -> Way:
+	for i in range(-1, 2):
+		for j in range(-1, 2):
+			for w: Way in _starts.get(Vector2i(floori(a.x) + i, floori(a.z) + j), []):
+				if w.from.distance_to(a) < .6 and w.to.distance_to(b) < .6:
+					return w
+	return null
+
+
+## With thrust jumps switched off, the high ledges are out of reach.
+func allow_thrust(on: bool) -> void:
+	if on == _thrust:
+		return
+	_thrust = on
+	for w in ways:
+		if w.kind == Link.THRUST:
+			NavigationServer3D.link_set_enabled(w.rid, on and w.failed < 3)
+
+
+## Ways that keep failing are not tried again.
+func report(w: Way, worked: bool) -> void:
+	w.failed = 0 if worked else w.failed + 1
+	if w.failed >= 3:
+		NavigationServer3D.link_set_enabled(w.rid, false)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		for w in ways:
+			if w.rid.is_valid():
+				NavigationServer3D.free_rid(w.rid)

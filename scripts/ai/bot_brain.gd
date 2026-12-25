@@ -33,6 +33,19 @@ var _slot := 0
 var _beat := 0.0
 var _throwing := 0.0  ## time left lining up a grenade
 var _considered := true  ## already decided about a grenade for this lost target
+var _lane := 0  ## -1 north, 0 middle, 1 south: where it looks for enemies in this life
+var _reaction := 0.5  ## for the enemy now in sight
+var _survey: LevelSurvey
+var _cover: LevelSurvey.Spot  ## going to it, or behind it
+var _cover_time := 0.0
+var _exposed := 0.0
+var _cover_wait := 0.0  ## until looking for cover again
+var _way: LevelSurvey.Way  ## being climbed, vaulted or dropped from
+var _way_time := 0.0
+var _flank := Vector3.INF  ## where to go round to first
+var _flank_considered := true
+var _trick := 0.0  ## until the next chance to slide, wall run or thrust
+var _hold_jump := 0.0
 var _rng := RandomNumberGenerator.new()
 
 
@@ -58,6 +71,12 @@ func reset() -> void:
 	_slot = 0
 	_throwing = 0.0
 	_considered = true
+	_lane = _rng.randi_range(-1, 1)
+	_cover = null
+	_way = null
+	_flank = Vector3.INF
+	_flank_considered = true
+	_hold_jump = 0.0
 
 
 ## The match tells bots about gunfire they could hear.
@@ -81,17 +100,28 @@ func command(delta: float) -> PlayerCommand:
 		_think = 0.15
 		_look_for_enemies()
 	_seen_for = _seen_for + delta if _visible else 0.0
+	_cover_wait -= delta
+	_trick -= delta
+	_hold_jump -= delta
+	if _cover == null and _way == null and _cover_wait <= 0.0 and _needs_cover():
+		_find_cover()
 	_lost_for = 0.0 if _visible else _lost_for + delta
 	var c := PlayerCommand.new()
-	if _visible:
+	if _way:
+		_use_way(c, delta)
+	elif _cover:
+		_hide(c, delta)
+	elif _visible:
 		_fight(c, delta)
 	else:
 		_travel(c, delta)
 	var low := me.state.ammo < me.weapon.magazine * (.2 if _visible else .6)
 	_choose_gun(c, delta, low)
 	c.reload = low and _slot == me.state.slot
-	_use_grenade(c, delta)
+	if _way == null and _cover == null:
+		_use_grenade(c, delta)
 	_flee_grenades(c)
+	c.jump_held = _hold_jump > 0.0
 	c.yaw = _yaw
 	c.pitch = _pitch
 	return c
@@ -180,8 +210,16 @@ func _look_for_enemies() -> void:
 		if can_see(s):
 			best = s
 			best_d = d
-	if best != _target and best:
+	if best and (best != _target or not _visible):
+		# Longer to notice someone far off or to the side; quicker if they were just there.
+		var t := Tuning.rounds()
+		var to := (best.eye() - me.eye()).normalized()
+		_reaction = lerpf(t.bot_reaction_easy, t.bot_reaction_hard, skill) * _rng.randf_range(.8, 1.25)
+		_reaction += .15 * (1 - maxf(0, facing.dot(to))) + .15 * best_d / VIEW_RANGE
+		if best == _target and _lost_for < 2.0:
+			_reaction *= .6
 		_seen_for = 0.0
+		_flank_considered = false
 	if best:
 		_target = best
 		_last_known = best.global_position
@@ -198,50 +236,158 @@ func can_see(s: Soldier) -> bool:
 
 
 func _fight(c: PlayerCommand, delta: float) -> void:
+	_shoot(c, delta)
+	var dist := me.eye().distance_to(_target.global_position + Vector3.UP * _target.height() * 0.68)
+	_strafe_time -= delta
+	if _strafe_time <= 0.0:
+		_strafe_time = _rng.randf_range(0.5, 1.4)
+		_strafe = [-1.0, 0.0, 1.0][_rng.randi() % 3]
+		_crouch = dist > 12.0 and _rng.randf() < 0.3
+		if dist < 16.0 and _rng.randf() < Tuning.rounds().bot_move_chance * skill:
+			c.jump = true
+	c.crouch = _crouch
+	c.move = Vector2(_strafe, 0.6 if dist > 30.0 else (-0.5 if dist < 5.0 else 0.0))
+	_path.clear()
+
+
+## Turns to the enemy in sight and fires in bursts once it has reacted.
+func _shoot(c: PlayerCommand, delta: float) -> void:
 	var aim_at := _target.global_position + Vector3.UP * _target.height() * 0.68
 	var dist := me.eye().distance_to(aim_at)
 	_error_time -= delta
 	if _error_time <= 0.0:
 		_error_time = _rng.randf_range(0.25, 0.5)
 		# Aim starts loose and tightens the longer the target stays in view.
-		var loose := lerpf(3.4, 1.7, skill) * lerpf(1.0, 0.5, clampf(_seen_for / 2.0, 0.0, 1.0))
-		loose += clampf(_target.velocity.length() * 0.12, 0.0, 0.9)
+		var t := Tuning.rounds()
+		var loose := lerpf(t.bot_loose_easy_deg, t.bot_loose_hard_deg, skill) * lerpf(1.0, t.bot_settled_share, clampf(_seen_for / maxf(.1, t.bot_settle_time), 0.0, 1.0))
+		loose += clampf(_target.velocity.length() * 0.12, 0.0, 1.3)
 		_error = Vector2(_rng.randfn(), _rng.randfn() * 0.7) * deg_to_rad(loose)
 	_turn_to(aim_at, delta, _error)
 
 	c.aim = dist > 7.0
-	var reaction := lerpf(0.65, 0.3, skill)
 	var off := _angle_off(aim_at)
 	if _pause > 0.0:
 		_pause -= delta
-	elif _seen_for > reaction and off < 0.12 + 0.6 / maxf(dist, 1.0):
+	elif _seen_for > _reaction and off < 0.12 + 0.6 / maxf(dist, 1.0):
 		c.fire = true
 		_burst -= delta
 		if _burst <= 0.0:
 			_burst = _rng.randf_range(0.2, 0.5)
 			_pause = _rng.randf_range(0.25, 0.7) * lerpf(1.4, 0.8, skill)
 
-	if dist < 1.9 and _seen_for > reaction:
+	if dist < 1.9 and _seen_for > _reaction:
 		c.melee = true
 
-	_strafe_time -= delta
-	if _strafe_time <= 0.0:
-		_strafe_time = _rng.randf_range(0.5, 1.4)
-		_strafe = [-1.0, 0.0, 1.0][_rng.randi() % 3]
-		_crouch = dist > 12.0 and _rng.randf() < 0.3
-	c.crouch = _crouch
-	c.move = Vector2(_strafe, 0.6 if dist > 30.0 else (-0.5 if dist < 5.0 else 0.0))
+
+## Hurt, or with nothing in the gun, while an enemy knows where it is.
+func _needs_cover() -> bool:
+	if not _visible and _lost_for > 1.5:
+		return false
+	var st := me.state
+	if st.health < Tuning.rounds().bot_cover_health:
+		return true
+	# Up close the pistol is quicker than getting away.
+	if _visible and (_slot == 1 or st.slot == 1 or st.stowed_ammo > 0) and me.global_position.distance_to(_target.global_position) < 18.0:
+		return false
+	return st.reloading() or (st.slot == 0 and st.ammo == 0)
+
+
+func _find_cover() -> void:
+	_cover_wait = 1.0
+	_survey = LevelSurvey.of(game.level)
+	if _survey == null or me.global_position.distance_to(_last_known) < 5.0 or me.global_position.y > 1.0:
+		return
+	var threat := (_target.eye() if _visible else _last_known + Vector3.UP * 1.5)
+	var space := me.get_world_3d().direct_space_state
+	var tries := 0
+	for s: LevelSurvey.Spot in _survey.cover_from(me.global_position, _last_known, Tuning.rounds().bot_cover_reach):
+		tries += 1
+		if tries > 8:
+			return
+		if space.intersect_ray(PhysicsRayQueryParameters3D.create(threat, s.at + Vector3.UP * .95, Soldier.LAYER_WORLD)).is_empty():
+			continue
+		if s.tall & (1 << LevelSurvey.side_of(_last_known - s.at)) and space.intersect_ray(PhysicsRayQueryParameters3D.create(threat, s.at + Vector3.UP * 1.6, Soldier.LAYER_WORLD)).is_empty():
+			continue
+		if game.soldiers.any(func(o: Soldier) -> bool: return o != me and o.state.alive and o.global_position.distance_to(s.at) < 1.2):
+			continue
+		_cover = s
+		_cover_time = 0.0
+		_exposed = 0.0
+		_go_to(s.at)
+		return
+
+
+## Runs to cover, then stays low behind it until healed and loaded.
+func _hide(c: PlayerCommand, delta: float) -> void:
+	_cover_time += delta
+	var st := me.state
+	var here := me.global_position
+	var left := Vector2(here.x - _cover.at.x, here.z - _cover.at.z).length()
+	if left > .5 and _path_i < _path.size():
+		if _cover_time > 4.0:
+			_leave_cover()
+		var ready := _visible and st.ammo > 0 and not st.reloading()
+		_follow(c, delta, not ready)
+		if ready and _seen_for > _reaction and here.distance_to(_target.global_position) < 15.0:
+			_shoot_moving(c, delta)
+		elif c.sprint and st.sprinting and left > 2.0 and left < 5.0:
+			c.slide = true
+		return
+	c.crouch = _cover.tall & (1 << LevelSurvey.side_of(_last_known - here)) == 0
+	if _visible:
+		# They have come round. Fire back if possible, and find a better place.
+		_exposed += delta
+		_shoot(c, delta)
+		if _exposed > .8:
+			_leave_cover()
+			_cover_wait = .3
+			return
+	else:
+		_slot = 0
+		_turn_to(_last_known + Vector3.UP * 1.3, delta)
+	c.reload = st.ammo < me.weapon.magazine * .7
+	var well := st.health > 75.0 and st.slot == 0 and not st.reloading() and st.ammo >= me.weapon.magazine * .7
+	if well or _cover_time > 7.0 or (_visible and here.distance_to(_target.global_position) < 6.0):
+		_leave_cover()
+
+
+func _leave_cover() -> void:
+	_cover = null
+	_cover_wait = 3.0
 	_path.clear()
+	_repath = 0.0
+	if _lost_for < 8.0:
+		_lost_for = minf(_lost_for, 2.0)  # they are likely still there
+
+
+## Fires at the enemy while the feet keep to their path.
+func _shoot_moving(c: PlayerCommand, delta: float) -> void:
+	var way := Basis(Vector3.UP, _yaw) * Vector3(c.move.x, 0, -c.move.y)
+	c.sprint = false
+	_shoot(c, delta)
+	var local := Basis(Vector3.UP, _yaw).inverse() * way
+	c.move = Vector2(local.x, -local.z)
 
 
 func _travel(c: PlayerCommand, delta: float) -> void:
 	_repath -= delta
 	if _path_i >= _path.size() or _repath <= 0.0:
 		_choose_destination()
-	if _path_i >= _path.size():
-		return
+	_follow(c, delta, true)
+
+
+## Walks, runs or sprints along the path, using what is on the way.
+func _follow(c: PlayerCommand, delta: float, may_sprint: bool) -> void:
 	var here := me.global_position
 	while _path_i < _path.size() and Vector2(_path[_path_i].x - here.x, _path[_path_i].z - here.z).length() < 0.45:
+		if _survey and _path_i + 1 < _path.size():
+			var w := _survey.way_between(_path[_path_i], _path[_path_i + 1])
+			if w:
+				_way = w
+				_way_time = 0.0
+				_path_i += 1
+				_use_way(c, delta)
+				return
 		_path_i += 1
 	if _path_i >= _path.size():
 		return
@@ -249,13 +395,18 @@ func _travel(c: PlayerCommand, delta: float) -> void:
 	to.y = 0
 	var dir := to.normalized()
 	var hunting := _lost_for < 6.0
-	if hunting and here.distance_to(_last_known) < 25.0 and _lost_for < 2.0:
+	var to_enemy := here.distance_to(_last_known)
+	if hunting and _cover == null and _flank == Vector3.INF and to_enemy < 25.0 and _lost_for < 2.0:
 		_turn_to(_last_known + Vector3.UP * 1.3, delta)
 	else:
 		_turn_to(me.eye() + dir * 4.0, delta)
 	var local := Basis(Vector3.UP, _yaw).inverse() * dir
 	c.move = Vector2(local.x, -local.z)
-	c.sprint = not hunting and here.distance_to(_path[_path.size() - 1]) > 9.0 and local.z < -0.9
+	var left := here.distance_to(_path[_path.size() - 1])
+	var hurry := _cover != null or _flank != Vector3.INF or not hunting or to_enemy > 22.0
+	c.sprint = may_sprint and hurry and left > (3.0 if _cover else 9.0) and local.z < -0.9
+	if c.sprint and me.state.sprinting and _trick <= 0.0 and _cover == null:
+		_try_trick(c, dir, to.length())
 
 	# If something is in the way, hop once, then try another route.
 	if Vector2(me.velocity.x, me.velocity.z).length() < 0.6:
@@ -264,19 +415,111 @@ func _travel(c: PlayerCommand, delta: float) -> void:
 			c.jump = true
 		if _stuck > 1.2:
 			_path.clear()
+			_cover = null
+			_flank = Vector3.INF
 			_stuck = 0.0
 	else:
 		_stuck = 0.0
 
 
+## On a long straight: run along a wall if there is one, or slide, or thrust over the ground.
+func _try_trick(c: PlayerCommand, dir: Vector3, straight: float) -> void:
+	_trick = .4
+	if not me.state.on_floor or straight < 6.0 or _rng.randf() > Tuning.rounds().bot_move_chance:
+		return
+	var right := dir.cross(Vector3.UP)
+	var thrust: bool = Tuning.movement().advanced_movement
+	if thrust and straight > 7.0:
+		for side: float in [-1.0, 1.0]:
+			if Mover.wall_beside(me, right * side, dir):
+				c.jump = true
+				_trick = 3.0
+				return
+	if _rng.randf() < .7 or not thrust:
+		c.slide = true
+	else:
+		c.jump = true
+		_hold_jump = .45
+	_trick = _rng.randf_range(2.0, 5.0)
+
+
+## Up, over or down at a place found by the survey.
+func _use_way(c: PlayerCommand, delta: float) -> void:
+	_way_time += delta
+	var here := me.global_position
+	var to := _way.to - here
+	var flat := Vector3(to.x, 0, to.z)
+	if flat.length() < .8 and absf(to.y) < .5 and me.state.move == PlayerState.Move.NORMAL:
+		_survey.report(_way, true)
+		_way = null
+		return
+	if _way_time > 2.2:
+		_survey.report(_way, false)
+		_way = null
+		_path.clear()
+		_repath = 0.0
+		return
+	_turn_to(me.eye() + flat.normalized() * 4.0, delta)
+	var local := Basis(Vector3.UP, _yaw).inverse() * flat.normalized()
+	c.move = Vector2(local.x, -local.z)
+	if _way.kind != LevelSurvey.Link.DROP and me.state.on_floor and local.z < -.9 and fmod(_way_time, .7) < delta * 1.5:
+		c.jump = true
+		_hold_jump = .6 if _way.kind == LevelSurvey.Link.THRUST else 0.0
+
+
 func _choose_destination() -> void:
 	_repath = _rng.randf_range(6.0, 12.0)
+	_survey = LevelSurvey.of(game.level)
+	if _survey:
+		_survey.allow_thrust(Tuning.movement().advanced_movement)
 	var goal: Vector3
+	if _flank != Vector3.INF and me.global_position.distance_to(_flank) < 3.0:
+		_flank = Vector3.INF  # round the side; now close in
+		_lost_for = minf(_lost_for, 3.0)
 	if _lost_for < 6.0:
 		goal = _last_known
+		if not _flank_considered:
+			_flank_considered = true
+			if _rng.randf() < Tuning.rounds().bot_flank_chance:
+				_flank = _way_round()
+		if _flank != Vector3.INF:
+			goal = _flank
+	elif _survey and _survey.roofs and _rng.randf() < .12:
+		_flank = Vector3.INF
+		goal = _survey.roofs[_rng.randi() % _survey.roofs.size()]
 	else:
+		_flank = Vector3.INF
 		var points := game.level.patrol_points
-		goal = points[_rng.randi() % points.size()]
+		for i in 8:
+			goal = points[_rng.randi() % points.size()]
+			if (goal.z > 12.0) == (_lane > 0) and (goal.z < -12.0) == (_lane < 0):
+				break
+	_go_to(goal)
+
+
+## A place to the side of the enemy, out of their sight, from which to close in.
+func _way_round() -> Vector3:
+	var line := me.global_position - _last_known
+	line.y = 0
+	if line.length() < 12.0 or line.length() > 45.0:
+		return Vector3.INF
+	var space := me.get_world_3d().direct_space_state
+	var best := Vector3.INF
+	var least := INF
+	for p: Vector3 in game.level.patrol_points:
+		var side := p - _last_known
+		var from_enemy := Vector2(side.x, side.z).length()
+		var angle := rad_to_deg(Vector3(side.x, 0, side.z).angle_to(line))
+		if from_enemy < 8.0 or from_enemy > 20.0 or angle < 55.0 or angle > 130.0:
+			continue
+		var cost := p.distance_to(me.global_position) + _rng.randf() * 8.0
+		if cost < least and not space.intersect_ray(PhysicsRayQueryParameters3D.create(_last_known + Vector3.UP * 1.6, p + Vector3.UP * 1.2, Soldier.LAYER_WORLD)).is_empty():
+			least = cost
+			best = p
+	return best
+
+
+func _go_to(goal: Vector3) -> void:
 	var map := me.get_world_3d().navigation_map
 	_path = NavigationServer3D.map_get_path(map, me.global_position, goal, true)
 	_path_i = 0

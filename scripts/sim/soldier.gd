@@ -10,14 +10,9 @@ signal landed(speed: float)
 signal reload_started(empty: bool)
 signal dry_fired
 signal struck(at: Vector3, normal: Vector3, kind: String)  ## a melee swing; kind "none" hit nothing
+signal moved(how: String)  ## jump, slide, thrust, wall or mantle begins
 signal action_started(act: PlayerState.Act)
 
-const SPRINT_SCALE := 1.42
-const CROUCH_SCALE := 0.48
-const JUMP := 4.9
-const GRAVITY := 15.0
-const GROUND_ACCEL := 48.0
-const AIR_ACCEL := 9.0
 const STAND_HEIGHT := 1.8
 const CROUCH_HEIGHT := 1.2
 const RADIUS := 0.35
@@ -52,6 +47,10 @@ var _was_firing := false
 var _click := 0.0
 var _burst_left := 0  ## shots still to come from one click
 var _melee_ask := 0.0
+var _had_sprint_down := false
+var _shown_eye := Vector3.ZERO  ## where the player saw this tick from
+var _height_before := 0.0  ## of the eye, a tick ago
+var _aim_step := 0.0  ## change in aim on the last tick
 var _had_grenade_down := false
 var _rng := RandomNumberGenerator.new()
 
@@ -123,7 +122,13 @@ func spawn(at: Vector3, yaw: float) -> void:
 	state.aim_amount = 0.0
 	state.crouch_amount = 0.0
 	state.bloom = 0.0
+	state.spray = 0
+	state.since_shot = 9.0
+	state.reload_loaded = false
+	_aim_step = 0.0
 	state.sprinting = false
+	state.sprint_wait = 0.0
+	state.reset_movement(at.y)
 	state.yaw = yaw
 	state.pitch = 0.0
 	velocity = Vector3.ZERO
@@ -131,6 +136,8 @@ func spawn(at: Vector3, yaw: float) -> void:
 	_collider.disabled = false
 	global_position = at
 	state.position = at
+	state.eye_before = eye()
+	_height_before = eye_height()
 	reset_physics_interpolation()
 
 
@@ -138,13 +145,25 @@ func step(cmd: PlayerCommand, delta: float) -> void:
 	if not state.alive:
 		return
 	seen_at = cmd.seen
+	var eye_now := eye()
+	_height_before = eye_height()
+	_shown_eye = state.eye_before.lerp(eye_now, cmd.lag)
+	# Pressing sprint drops a reload; holding it through one does not.
+	var run := cmd.sprint and cmd.move.y > 0.0
+	state.sprint_wait = Mover.down(state.sprint_wait, delta)
+	if run and not _had_sprint_down:
+		state.reload_left = 0.0
+		state.sprint_wait = 0.0
+		_click = 0.0
+	_had_sprint_down = run
 	state.yaw = cmd.yaw
 	state.pitch = clampf(cmd.pitch, -1.5, 1.5)
-	_step_movement(cmd, delta)
+	Mover.step(self, cmd, delta)
 	_step_action(cmd, delta)
 	if not state.alive:  # held a live grenade too long
 		return
 	_step_weapon(cmd, delta)
+	state.eye_before = eye_now
 	state.since_damage += delta
 	if state.since_damage > REGEN_DELAY:
 		state.health = minf(PlayerState.MAX_HEALTH, state.health + REGEN_RATE * delta)
@@ -152,42 +171,6 @@ func step(cmd: PlayerCommand, delta: float) -> void:
 			state.damaged_by.clear()
 	state.position = global_position
 	state.velocity = velocity
-
-
-func _step_movement(cmd: PlayerCommand, delta: float) -> void:
-	var move := cmd.move.limit_length(1.0)
-	var grounded := state.on_floor  # not is_on_floor(), which is out of date when a tick is played again
-
-	var want_crouch := cmd.crouch
-	if not want_crouch and state.crouch_amount > 0.0 and not _can_stand():
-		want_crouch = true
-	state.crouch_amount = move_toward(state.crouch_amount, 1.0 if want_crouch else 0.0, delta * 6.0)
-	_set_height(height())
-
-	state.sprinting = (cmd.sprint and move.y > 0.5 and state.crouch_amount < 0.3
-			and not cmd.aim and not cmd.fire
-			and state.action in [PlayerState.Act.NONE, PlayerState.Act.SWITCH] and (grounded or state.sprinting))
-	var speed := weapon.walk_speed * (SPRINT_SCALE if state.sprinting else lerpf(1.0, CROUCH_SCALE, state.crouch_amount))
-	speed *= lerpf(1.0, weapon.aim_walk_speed / weapon.walk_speed, state.aim_amount)
-	if move.y < 0.0:
-		speed *= 0.85
-
-	var wish := Basis(Vector3.UP, state.yaw) * Vector3(move.x, 0, -move.y) * speed
-	var flat := Vector3(velocity.x, 0, velocity.z)
-	flat = flat.move_toward(wish, (GROUND_ACCEL if grounded else AIR_ACCEL) * delta)
-	velocity.x = flat.x
-	velocity.z = flat.z
-
-	if grounded and cmd.jump and state.crouch_amount < 0.5:
-		velocity.y = JUMP
-	elif not grounded:
-		velocity.y -= GRAVITY * delta
-
-	var fall := -velocity.y
-	move_and_slide()
-	if is_on_floor() and not state.on_floor and fall > 2.5:
-		landed.emit(fall)
-	state.on_floor = is_on_floor()
 
 
 ## Switching guns, grenades and melee. Starting one drops any reload under way.
@@ -254,6 +237,7 @@ func _swap() -> void:
 	state.stowed_reserve = reserve
 	state.fire_cooldown = 0.0
 	state.bloom = 0.0
+	state.spray = 0
 	_click = 0.0
 
 
@@ -297,31 +281,43 @@ func _strike() -> void:
 
 
 func _step_weapon(cmd: PlayerCommand, delta: float) -> void:
-	state.fire_cooldown = maxf(0.0, state.fire_cooldown - delta)
-	state.bloom = move_toward(state.bloom, 0.0, delta * 6.0)
-	state.sprint_lock = weapon.sprint_to_fire if state.sprinting else maxf(0.0, state.sprint_lock - delta)
+	# Time left over from one shot counts towards the next, so the rate is right on average
+	# although shots only happen on ticks.
+	if state.fire_cooldown > 0.0:
+		state.fire_cooldown -= delta
+		if state.fire_cooldown < Mover.EPS:
+			state.fire_cooldown = minf(state.fire_cooldown, 0.0)
+	state.since_shot = minf(state.since_shot + delta, 9.0)
+	state.bloom = move_toward(state.bloom, 0.0, delta * Tuning.gunplay().bloom_recover)
+	state.sprint_lock = weapon.sprint_to_fire if state.sprinting else Mover.down(state.sprint_lock, delta)
 
 	var clicked := cmd.fire and not _was_firing
 	if state.reloading():
-		state.reload_left -= delta
+		state.reload_left = Mover.down(state.reload_left, delta)
+		if not state.reload_loaded and state.reload_total - state.reload_left >= weapon.loaded_at(state.reload_total, state.ammo == 0) - Mover.EPS:
+			_load()
 		if weapon.loads_singly and clicked and state.ammo > 0:
 			state.reload_left = 0.0
 		elif state.reload_left <= 0.0:
 			state.reload_left = 0.0
-			var take := mini(1 if weapon.loads_singly else weapon.magazine - state.ammo, mini(weapon.magazine - state.ammo, state.reserve))
-			state.ammo += take
-			state.reserve -= take
 			if weapon.loads_singly and state.ammo < weapon.magazine and state.reserve > 0:
 				_start_reload(weapon.reload_time)
-	elif not state.busy() and state.ammo < weapon.magazine and state.reserve > 0 and (cmd.reload or (state.ammo == 0 and state.fire_cooldown == 0.0)):
+	elif not state.busy() and state.ammo < weapon.magazine and state.reserve > 0 and (cmd.reload or (state.ammo == 0 and state.fire_cooldown <= 0.0 and not state.sprinting)):
 		_start_reload(weapon.reload_empty_time if state.ammo == 0 else weapon.reload_time)
 
 	var can_aim := cmd.aim and not state.sprinting and not state.reloading() and not state.busy()
-	state.aim_amount = move_toward(state.aim_amount, 1.0 if can_aim else 0.0, delta / weapon.aim_time)
+	var aimed := state.aim_amount
+	state.aim_amount = move_toward(aimed, 1.0 if can_aim else 0.0, delta / weapon.aim_time)
+	if absf(state.aim_amount - roundf(state.aim_amount)) < .001:
+		state.aim_amount = roundf(state.aim_amount)
+	_aim_step = state.aim_amount - aimed
 
-	_click = CLICK_MEMORY if clicked else maxf(0.0, _click - delta)
-	var wants_shot := cmd.fire if weapon.fire_mode == "auto" else _click > 0.0 or _burst_left > 0
-	if wants_shot and state.fire_cooldown == 0.0 and state.sprint_lock == 0.0 and not state.reloading() and not state.busy():
+	# A click in a sprint waits for the gun to come up, however short it was.
+	_click = state.sprint_lock + CLICK_MEMORY if clicked else maxf(0.0, _click - delta)
+	var wants_shot := _click > 0.0 or _burst_left > 0 or (cmd.fire and weapon.fire_mode == "auto")
+	if wants_shot and cmd.sprint:  # run, not sprint, until the shooting is over
+		state.sprint_wait = Tuning.movement().sprint_resume
+	if wants_shot and state.fire_cooldown <= 0.0 and state.sprint_lock == 0.0 and not state.reloading() and not state.busy():
 		if state.ammo > 0:
 			_click = 0.0
 			_shoot()
@@ -331,25 +327,57 @@ func _step_weapon(cmd: PlayerCommand, delta: float) -> void:
 					_burst_left = 0
 				if _burst_left == 0:
 					state.fire_cooldown = weapon.burst_gap
-		elif not _was_firing:
-			dry_fired.emit()
+		else:
+			_click = 0.0
+			if not _was_firing:
+				dry_fired.emit()
 	_was_firing = cmd.fire
+	if state.fire_cooldown < 0.0:  # not firing on, so there is nothing to make up for
+		state.fire_cooldown = 0.0
 
 
 func _start_reload(time: float) -> void:
 	state.reload_total = time
 	state.reload_left = time
+	state.reload_loaded = false
 	reload_started.emit(state.ammo == 0)
+
+
+## The rounds go into the gun, part-way through the movement.
+func _load() -> void:
+	state.reload_loaded = true
+	var take := mini(1 if weapon.loads_singly else weapon.magazine, mini(weapon.magazine - state.ammo, state.reserve))
+	state.ammo += take
+	state.reserve -= take
+
+
+## Whether a click now would fire on the next tick.
+func ready_to_shoot() -> bool:
+	return (state.alive and state.ammo > 0 and state.fire_cooldown <= 0.0 and state.sprint_lock == 0.0
+			and not state.sprinting and not state.reloading() and not state.busy())
+
+
+## Height of the eye between the last two ticks, as the position on screen is.
+func shown_eye_height() -> float:
+	return lerpf(_height_before, eye_height(), Engine.get_physics_interpolation_fraction())
+
+
+## Aim as it stands between ticks, so that zooming is smooth at any frame rate.
+func shown_aim() -> float:
+	return clampf(state.aim_amount + _aim_step * Engine.get_physics_interpolation_fraction(), 0.0, 1.0)
 
 
 func _shoot() -> void:
 	state.ammo -= 1
 	state.shots_fired += 1
-	state.fire_cooldown = 60.0 / weapon.rounds_per_minute
+	state.fire_cooldown += 60.0 / weapon.rounds_per_minute
+	if state.since_shot > Tuning.gunplay().recoil_reset:
+		state.spray = 0
+	state.since_shot = 0.0
 
 	# The same shot flies the same way on every computer in the match.
 	_rng.seed = hash([game.salt, state.id, state.shots_fired])
-	var from := eye()
+	var from := _shown_eye
 	var middle := view_basis() * _off_centre(current_spread())
 	var hits := []
 	var hurt := {}  ## victim -> [damage, headshot], so a shotgun's pellets land as one blow
@@ -360,12 +388,16 @@ func _shoot() -> void:
 		game.apply_damage(victim, self, hurt[victim][0], hurt[victim][1])
 	fired.emit(from, hits)
 
-	state.bloom = minf(state.bloom + weapon.bloom_per_shot, 2.0)
+	state.bloom = minf(state.bloom + weapon.bloom_per_shot, Tuning.gunplay().bloom_max_deg)
 	var brace := lerpf(1.0, 0.75, state.crouch_amount)
 	if state.crouch_amount == 1.0 and velocity.length() < 0.2:
 		brace *= weapon.braced_recoil
-	kicked.emit(deg_to_rad(weapon.recoil_up * _rng.randf_range(0.8, 1.2)) * brace,
-			deg_to_rad(weapon.recoil_side * _rng.randf_range(-1.0, 1.0)) * brace)
+	# The same path every time, give or take a little, so that it can be learnt.
+	var kick := weapon.recoil_for(state.spray)
+	state.spray += 1
+	var stray: float = Tuning.gunplay().recoil_random
+	kicked.emit(deg_to_rad(kick.x * _rng.randf_range(1.0 - stray, 1.0 + stray)) * brace,
+			-deg_to_rad(kick.y + weapon.recoil_side * _rng.randf_range(-stray, stray)) * brace)
 
 
 ## A random turn within a cone, evenly spread over its area.
@@ -445,10 +477,11 @@ func looks_through_scope() -> bool:
 ## Half angle of the shot cone, in degrees.
 func current_spread() -> float:
 	var moving := clampf(Vector2(velocity.x, velocity.z).length() / weapon.walk_speed, 0.0, 1.3)
-	var hip := weapon.hip_spread * (0.7 + 0.5 * moving) * lerpf(1.0, 0.75, state.crouch_amount) + state.bloom
+	var t := Tuning.gunplay()
+	var hip: float = weapon.hip_spread * (t.hip_still + t.hip_moving * moving) * lerpf(1.0, t.hip_crouched, state.crouch_amount) + state.bloom
 	if not state.on_floor:
-		hip += 2.0
-	return lerpf(hip, weapon.aim_spread * (1.0 + 3.0 * moving), state.aim_amount)
+		hip += t.hip_air_deg
+	return lerpf(hip, weapon.aim_spread, state.aim_amount)
 
 
 ## Called by the match. Returns true if this killed the soldier.
@@ -471,15 +504,24 @@ func take_damage(amount: float, from: Vector3) -> bool:
 	return true
 
 
-func _can_stand() -> bool:
+func can_stand() -> bool:
+	return fits(global_position, STAND_HEIGHT, LAYER_WORLD)
+
+
+## Whether a body this tall has room with its feet there.
+func fits(feet: Vector3, tall: float, mask := LAYER_WORLD | LAYER_BOUNDS) -> bool:
 	var probe := CapsuleShape3D.new()
 	probe.radius = RADIUS - 0.03
-	probe.height = STAND_HEIGHT - 0.1
+	probe.height = tall - 0.1
 	var q := PhysicsShapeQueryParameters3D.new()
 	q.shape = probe
-	q.transform = Transform3D(Basis.IDENTITY, global_position + Vector3.UP * (STAND_HEIGHT / 2 + 0.04))
-	q.collision_mask = LAYER_WORLD
+	q.transform = Transform3D(Basis.IDENTITY, feet + Vector3.UP * (tall / 2 + 0.04))
+	q.collision_mask = mask
 	return get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
+
+
+func fit_height() -> void:
+	_set_height(height())
 
 
 func _set_height(h: float) -> void:
@@ -494,7 +536,8 @@ func save() -> Array:
 	return [global_position, velocity, st.on_floor, st.crouch_amount, st.sprinting, st.slot, st.ammo, st.reserve,
 		st.stowed_ammo, st.stowed_reserve, st.grenades, st.action, st.action_left, st.action_total, st.fuse,
 		st.aim_amount, st.reload_left, st.reload_total, st.fire_cooldown, st.sprint_lock, st.bloom, st.shots_fired,
-		_was_firing, _click, _burst_left, _melee_ask, _had_grenade_down]
+		_was_firing, _click, _burst_left, _melee_ask, _had_grenade_down,
+		_had_sprint_down, st.reload_loaded, st.spray, st.since_shot, st.eye_before, st.sprint_wait] + st.movement()
 
 
 func load_save(d: Array) -> void:
@@ -528,6 +571,13 @@ func load_save(d: Array) -> void:
 	_burst_left = d[24]
 	_melee_ask = d[25]
 	_had_grenade_down = d[26]
+	_had_sprint_down = d[27]
+	st.reload_loaded = d[28]
+	st.spray = d[29]
+	st.since_shot = d[30]
+	st.eye_before = d[31]
+	st.sprint_wait = d[32]
+	st.load_movement(d.slice(33))
 	weapon = guns[st.slot]
 	_set_height(height())
 

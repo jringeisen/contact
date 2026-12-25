@@ -22,8 +22,38 @@ and `PLACES` in `scripts/view/rifle_model.gd` says where hands, sights and attac
 | `scripts/level` | The level, built from code. |
 | `scripts/view`, `scripts/ui` | Cameras, models, effects, sound, HUD and menus. These read the rules' state and never change it. |
 | `data/weapons.json` | Copy of the project's weapon table: stats, attachments, levels, prices and pay, plus the grenade and melee numbers under `equipment`. |
+| `data/tuning.json` | Every movement number, how aiming, spread and recoil behave for all guns, how loud and strong the feedback is, and how respawns and bots behave (`match`). |
 | `data/credits.json` | The artists shown on the Credits screen. |
 | `scripts/profile.gd` | The player's money, rifles, levels and fittings, saved to `user://profile.json`. |
+
+## Movement, gunplay and tuning
+
+`scripts/sim/mover.gd` holds sprinting, sliding, thrust jumps, wall runs and mantling. What it remembers between ticks is listed in `PlayerState.MOVEMENT`, so that a tick can be played again online.
+Everything runs 60 times a second whatever the frame rate.
+
+`Soldier._step_weapon` holds firing and reloading. Time left over from one shot counts towards the next, so guns keep their listed rate. Each gun's recoil follows its `recoil_pattern` in the weapon table, `[up, side]` per shot; the second half repeats. Fully aimed shots go exactly where the sight points, from where the player last saw it. For that, nothing in `FirstPersonView` may turn the camera away from `LocalInput`, and the aimed gun is held with its sight in the middle. `WeaponStats.LOADED_AT` must match the moment the magazine goes in on screen.
+
+- **F3** shows speed, movement state, frame time, late frames in the last ten seconds, spread, recoil, damage and how long the last kill took.
+- **F4** switches thrust jump and wall run on or off, when playing alone. `advanced_movement` in the tuning file is the same switch.
+- **F6** pauses, writes a copy of the numbers, each gun's included, to `user://tuning.json` and shows it in Finder. Saving that file changes a game you play alone at once. Delete it to go back; a copy from another version is ignored.
+- When playing together, everyone uses the host's numbers, fixed when the round starts. The `feedback` numbers stay each player's own.
+
+## Respawns and bots
+
+`LevelSurvey` measures the finished level in the first second of a round: cover and the sides it protects, ledges to climb, walls to vault, and places to come back at. It needs no hand-placed marks, so a changed level is measured again by itself.
+
+- `Match._pick_spawn` takes the best place that no living enemy can see. The first spawn of a round is always at the team's own end.
+- `BotBrain` uses the same commands as a player. It goes behind cover when hurt or reloading, sometimes goes round the side, and slides, thrusts, climbs and wall runs. The Settings slider moves it between the `easy` and `hard` numbers.
+
+## Frame rate
+
+- `Game._rehearse` draws every effect once behind the "Get ready" cover. Add a new effect to `Effects.rehearse`, or its first use will stutter.
+- `SteadyFrames` lowers the drawn resolution in steps, to 60% at the least, when frames take too long, and raises it again later. It undoes a step that gained nothing.
+- In `LevelBuilder`, set `casts` to false for flat trim, so that it is left out of the sun's shadow.
+
+## Sound
+
+`tools/make_audio.py` makes every sound. `Sfx.own_shot` layers the player's own shots: the shot, the action, a thump, and an echo that depends on a roof overhead. Everything else goes through `Sfx.play_at`, which dulls sounds from behind a wall. What a surface is made of comes from the `surface` mark on the level's bodies.
 
 ## Playing together
 
@@ -41,6 +71,17 @@ One player hosts and the others join; there is no server elsewhere. `Session` is
     godot --headless --import
     godot --headless --fixed-fps 60 --path . res://tests/rules.tscn
     godot --headless --fixed-fps 60 --path . res://tests/controls.tscn
+    godot --headless --fixed-fps 60 --path . res://tests/moves.tscn
+    godot --headless --fixed-fps 60 --path . res://tests/guns.tscn
+    godot --headless --fixed-fps 60 --path . res://tests/aim.tscn
+    godot --headless --fixed-fps 60 --path . res://tests/feedback.tscn
+    godot --headless --fixed-fps 60 --path . res://tests/enemies.tscn
+    godot --headless --fixed-fps 60 --path . res://tests/flow.tscn -- 200 1
+    godot --headless --path . res://tests/map.tscn
+
+`enemies` times duels, tries every climb and vault, and checks the use of cover. `flow` plays a round of bots (seconds, seed) and reports respawns, kills and moves used. `map` measures views, cover and walls.
+
+`aim` follows a click from the mouse to the screen and the bullet; run it at several rates. `feedback` checks that no pose jumps and that each kind of hit is marked; `res://tests/feedback.tscn -- ears`, without `--fixed-fps`, measures what reaches each ear. `moves` and `guns` measure every way of moving and every gun. Run them with `--fixed-fps 30` and `144` too: the fingerprint on the last line must be the same.
 
 Two copies of the game playing each other, here with 40 ms delay each way, 10 ms jitter and 1% of packets lost:
 
@@ -49,6 +90,11 @@ Two copies of the game playing each other, here with 40 ms delay each way, 10 ms
 Pictures of the menus for playing together:
 
     godot --path . --resolution 1600x900 res://tests/menus.tscn -- <folder>
+
+`perf` with `round` times the game's own work in a whole round, `steady` checks the sharpness control, and `firsts` (needs a screen) counts what the graphics card has to prepare at the first shot, hit, blast and spawn. That must be none:
+
+    godot --headless --fixed-fps 60 --path . res://tests/perf.tscn -- steady round
+    godot --path . --resolution 160x90 res://tests/perf.tscn -- firsts
 
 What a frame costs, for each graphics level (run it before and after any visual change):
 
@@ -72,7 +118,6 @@ Stills of the running game, named after the shots in `tests/shots.gd`. `SHOT_QUA
 
     SHOT_QUALITY=0 godot --path . --resolution 960x540 res://tests/shots.tscn -- <folder> [tags cook throw butt warn blast glock_hip ...]
 
-In the game, F3 shows the frame rate and drawing size.
 
 ## Build the Mac app
 
@@ -82,6 +127,6 @@ Install the 4.7.2 export templates in Godot, then:
 
 Then, on a Mac with the Developer ID certificate, sign it and have Apple scan it, so that it opens without a warning:
 
-    tools/sign-mac.sh Contact-mac.zip Contact-0.7.0.zip
+    tools/sign-mac.sh Contact-mac.zip Contact-0.13.0.zip
 
-The signed zip goes on this repository's Releases page, under a tag such as `v0.7.0`.
+The signed zip goes on this repository's Releases page, under a tag such as `v0.13.0`.

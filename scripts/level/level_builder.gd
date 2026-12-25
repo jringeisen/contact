@@ -6,7 +6,9 @@ extends RefCounted
 const SURFACE_KIND := {"paint": "metal", "metal": "metal", "wood": "wood", "gravel": "dirt", "rock": "dirt"}
 
 var root: Node3D
+var casts := true  ## whether the next pieces cast a shadow; turn off for flat trim on something that does
 var _tools := {}
+var _trim := {}  ## the same, for pieces that cast none
 var _bodies := {}
 var _axis := 0  ## world axis the current face looks along
 
@@ -16,12 +18,13 @@ func _init(p_root: Node3D) -> void:
 
 
 func _tool(mat: Material) -> SurfaceTool:
-	if not _tools.has(mat):
+	var tools := _tools if casts else _trim
+	if not tools.has(mat):
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		st.set_material(mat)
-		_tools[mat] = st
-	return _tools[mat]
+		tools[mat] = st
+	return tools[mat]
 
 
 func body(kind: String) -> StaticBody3D:
@@ -172,9 +175,15 @@ func bar(mat: Material, p: Vector3, q: Vector3, thick: float) -> void:
 
 
 func finish() -> void:
-	for mat: Material in _tools:
+	_emit(_tools, GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
+	_emit(_trim, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+
+
+func _emit(tools: Dictionary, shadow: GeometryInstance3D.ShadowCastingSetting) -> void:
+	for mat: Material in tools:
 		var mi := MeshInstance3D.new()
-		var st: SurfaceTool = _tools[mat]
+		mi.cast_shadow = shadow
+		var st: SurfaceTool = tools[mat]
 		st.index()
 		if mat is StandardMaterial3D and mat.uv1_triplanar:
 			mat = mat.duplicate()
@@ -183,4 +192,4 @@ func finish() -> void:
 		mi.mesh = st.commit()
 		mi.gi_mode = GeometryInstance3D.GI_MODE_STATIC
 		root.add_child(mi)
-	_tools.clear()
+	tools.clear()

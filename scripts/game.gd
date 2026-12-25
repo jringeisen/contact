@@ -19,6 +19,9 @@ var _round: Node3D
 var _earned := 0  ## money made this round
 var _menu_camera := Camera3D.new()
 var _menu_time := 0.0
+var _since_tune := 0.0
+var _steady := SteadyFrames.new()
+var _cover: Control  ## hides the first pictures of a round
 var _away := false  ## another app is in front
 var _ui := CanvasLayer.new()
 
@@ -92,7 +95,9 @@ func _scale_view() -> void:
 	# Apple's own upscaler costs less than FSR, but exists only with Metal.
 	var metal := RenderingServer.get_current_rendering_driver_name() == "metal"
 	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_METALFX_SPATIAL if metal else Viewport.SCALING_3D_MODE_FSR
-	vp.scaling_3d_scale = clampf(target / maxf(1.0, vp.size.y), .33, 1.0)
+	if not Settings.steady:
+		_steady.share = 1.0
+	vp.scaling_3d_scale = clampf(target / maxf(1.0, vp.size.y), .33, 1.0) * _steady.share
 
 
 ## Draws no more frames than the moment needs. Without a limit, a 120 Hz screen
@@ -127,6 +132,10 @@ func _begin(info: Dictionary) -> void:
 	get_tree().paused = false
 	paused = false
 	armory.hide()
+	if session.active() and not session.hosting:
+		Tuning.adopt(info.get("tuning"))
+	elif not session.active():
+		Tuning.reload()
 	_round = Node3D.new()
 	_round.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(_round)
@@ -164,7 +173,7 @@ func _begin(info: Dictionary) -> void:
 			else:
 				_give_to_bot(s)
 		var v := SoldierView.new()
-		v.setup(s, effects, current.sides[s.state.team])
+		v.setup(s, effects, current.sides[s.state.team], s.state.team != player.state.team)
 		_round.add_child(v)
 	for s in current.soldiers:
 		s.fired.connect(_on_fired.bind(s))
@@ -188,6 +197,7 @@ func _begin(info: Dictionary) -> void:
 			_earn("Assist", "assist"))
 	hud = Hud.new()
 	hud.setup(current, player, view.camera, input)
+	frame_info.watch(current, player, input, view)
 	_ui.add_child(hud)
 	_ui.move_child(hud, 0)
 	if following:
@@ -200,6 +210,44 @@ func _begin(info: Dictionary) -> void:
 	menu.hide()
 	input.enabled = true
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	_rehearse()
+
+
+## Draws everything a fight can show once, behind a cover. Whatever the graphics card
+## has to prepare for it then happens here, not at the first shot.
+func _rehearse() -> void:
+	if is_instance_valid(_cover):
+		_cover.queue_free()
+	var cover := ColorRect.new()
+	_cover = cover
+	cover.color = Color(.05, .06, .06)
+	cover.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cover.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var words := Label.new()
+	words.text = "Get ready"
+	words.add_theme_font_size_override("font_size", 40)
+	words.set_anchors_preset(Control.PRESET_FULL_RECT)
+	words.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	words.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	cover.add_child(words)
+	_ui.add_child(cover)
+	var shown := effects
+	await get_tree().process_frame
+	for i in 5:
+		if effects != shown or not is_instance_valid(shown):
+			break
+		if i < 2:
+			var eye := view.camera.global_transform
+			shown.rehearse(eye.origin - eye.basis.z * 2.5, eye.basis.x)
+		view.rehearse(true)
+		await get_tree().process_frame
+	if is_instance_valid(shown) and effects == shown and current:
+		view.rehearse(false)
+		shown.clear()
+	if is_instance_valid(cover):
+		var tw := cover.create_tween()
+		tw.tween_property(cover, "modulate:a", 0.0, .25)
+		tw.tween_callback(cover.queue_free)
 
 
 func _give_to_bot(s: Soldier) -> void:
@@ -241,13 +289,9 @@ func _on_fired(from: Vector3, hits: Array, s: Soldier) -> void:
 		effects.impact(h.point, h.normal, h.kind, true, h == hits[0])
 	var gun := s.weapon
 	var quiet := gun.heard_from < WeaponStats.HEARD_FROM
-	var sound: String = "shot_quiet" if quiet else {"m82": "shot_heavy", "deagle": "shot_heavy", "shotgun": "shot_shotgun", "glock": "shot_pistol", "mp5": "shot_pistol"}.get(gun.id, "shot_%d" % (randi() % 3))
-	var pitch: float = {"ak47": .86, "m16": 1.08, "m82": .85, "deagle": 1.35, "mp5": .88}.get(gun.id, 1.0)
-	if s == player:
-		Sfx.play_ui(sound, -7, pitch)
-	else:
+	if s != player:  # their own is played with the rest of the shot, in FirstPersonView
 		var d := from.distance_to(player.eye())
-		Sfx.play_at(sound, from, -4, 55, pitch)
+		Sfx.play_at(Sfx.shot_of(gun), from, -4, 55, Sfx.shot_pitch(gun))
 		if d > 25 and not quiet:
 			Sfx.play_at("shot_far", from, -8, 80)
 		if s.state.team != player.state.team:
@@ -279,8 +323,8 @@ func _near_miss(from: Vector3, to: Vector3) -> void:
 
 func _on_killed(victim: Soldier, killer: Soldier, headshot: bool, how: String) -> void:
 	if killer == player and victim != player:
-		var what: String = {"grenade": "Grenade kill", "melee": "Melee kill"}.get(how, "Headshot kill" if headshot else "Kill")
-		_earn(what, "kill", "headshot_bonus" if headshot else "", how == "shot")
+		var what: String = {"grenade": "Blew up %s", "melee": "Struck down %s"}.get(how, "Headshot on %s" if headshot else "Killed %s")
+		_earn(what % victim.state.name, "kill", "headshot_bonus" if headshot else "", how == "shot")
 
 
 ## Pays the player from the table and gives the same event's XP to the gun in hand,
@@ -356,18 +400,52 @@ func _drop_round() -> void:
 		_round.queue_free()
 		hud.queue_free()
 	_round = null
+	frame_info.watch(null, null, null, null)
 	hud = null
 	current = null
 
 
 func _process(delta: float) -> void:
+	_tune(delta)
+	if current and not menu.visible and not armory.visible and not _away and Settings.steady and _steady.count(delta, Engine.max_fps if Engine.max_fps > 0 else 60):
+		_scale_view()
 	if _menu_camera.current:
 		_menu_time += delta
 		var a := sin(_menu_time * .05) * .5 + .9
 		_menu_camera.look_at_from_position(Vector3(sin(a) * 40, 9 + sin(_menu_time * .07) * 2, cos(a) * 26), Vector3(0, 2.5, 0))
 
 
+## Picks up saved changes to the tuning file, but never in the middle of playing together.
+func _tune(delta: float) -> void:
+	_since_tune += delta
+	if _since_tune > .5 and not session.active():
+		_since_tune = 0.0
+		if Tuning.poll() and hud:
+			for s in current.soldiers:
+				for g in s.guns:
+					g.fill(g.id, g.build)
+			hud.notice("Settings reloaded")
+
+
+## Switches thrust jump and wall run, to compare with staying on the ground.
+func _switch_advanced() -> void:
+	if hud == null:
+		return
+	if session.active():
+		hud.notice("Movement can only be switched when playing alone")
+		return
+	var t := Tuning.movement()
+	t.advanced_movement = not t.advanced_movement
+	hud.notice("Thrust jump and wall run %s" % ("on" if t.advanced_movement else "off"))
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode == KEY_F4:
+			_switch_advanced()
+		elif event.physical_keycode == KEY_F6:
+			set_paused(true)
+			OS.shell_show_in_file_manager(Tuning.write_copy())
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F3:
 		frame_info.visible = not frame_info.visible
 	elif event.is_action_pressed("ui_cancel") and armory.visible:

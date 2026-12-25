@@ -2,7 +2,7 @@ extends Node3D
 ## Close-up pictures of a soldier in each pose, on a plain background.
 ## Run: godot --path . res://tests/lineup.tscn -- <folder> [us|russia] [close] [gun] [stand crouch run sprint reload dead ...]
 
-const POSES := ["stand", "crouch", "run", "sprint", "reload", "up", "dead", "pistol", "pistol_run", "cook", "butt"]
+const POSES := ["stand", "crouch", "run", "sprint", "reload", "up", "dead", "pistol", "pistol_run", "cook", "butt", "slide"]
 
 func _ready() -> void:
 	var args := Array(OS.get_cmdline_user_args())
@@ -54,10 +54,11 @@ func _ready() -> void:
 		var v := SoldierView.new()
 		v.setup(s, effects, side)
 		add_child(v)
-		st.crouch_amount = 1.0 if pose == "crouch" else 0.0
+		st.crouch_amount = 1.0 if pose in ["crouch", "slide"] else 0.0
 		st.sprinting = pose == "sprint"
+		st.move = PlayerState.Move.SLIDE if pose == "slide" else PlayerState.Move.NORMAL
 		st.pitch = .5 if pose == "up" else 0.0
-		s.velocity = {"run": Vector3(0, 0, -4.5), "pistol_run": Vector3(0, 0, -4.5), "sprint": Vector3(0, 0, -6.5)}.get(pose, Vector3.ZERO)
+		s.velocity = {"run": Vector3(0, 0, -4.5), "pistol_run": Vector3(0, 0, -4.5), "sprint": Vector3(0, 0, -6.5), "slide": Vector3(0, 0, -8)}.get(pose, Vector3.ZERO)
 		if pose == "reload":
 			st.reload_total = 2.0
 			st.reload_left = 1.0

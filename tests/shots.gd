@@ -71,6 +71,10 @@ func _ready() -> void:
 			place.call(Vector3(-11.5, .05, 1), -PI / 2 - .1, .05),
 		"rail": func() -> void: place.call(Vector3(-22, .05, -22), -PI / 2 + .1, .02),
 		"yard": func() -> void: place.call(Vector3(-24.5, .05, 14), -PI / 2 - .5, .02),
+		"north_wall": func() -> void: place.call(Vector3(-10.5, .05, -10.4), -PI / 2, .02),
+		"south_row": func() -> void: place.call(Vector3(-17.5, .05, 24.6), -PI / 2 - .1, .02),
+		"north_edge": func() -> void: place.call(Vector3(-34, .05, -29), -PI / 2 - .05, .02),
+		"divide": func() -> void: place.call(Vector3(-35.5, .05, 13), -PI / 2, .02),
 		"reload": func() -> void:
 			place.call(Vector3(-20, .05, 12), -PI / 2, 0.0)
 			p.state.ammo = 5
@@ -102,6 +106,34 @@ func _ready() -> void:
 			await frames(4)
 			await save(key)
 			get_tree().paused = false
+	for shot: String in ["slide", "wallrun", "boost", "figures"]:
+		if shot in only:
+			game.frame_info.visible = shot == "figures"
+			place.call(Vector3(-37.0, .05, 14.45), -PI / 2, 0.0)
+			_key(KEY_SHIFT, true)
+			_key(KEY_W, true)
+			await frames(26)
+			if shot in ["slide", "figures"]:
+				game.input._slide_queued = true
+				await frames(12)
+			else:
+				_key(KEY_SPACE, true)
+				await frames(24 if shot == "wallrun" else 16)
+			await save(shot)
+			for k: Key in [KEY_SHIFT, KEY_W, KEY_SPACE]:
+				_key(k, false)
+			await frames(40)
+	for i in 4:  # the mark for each kind of hit, and being hurt
+		if "marks" in only:
+			place.call(Vector3(-34, .05, 9.0), -PI / 2 - .1, -.02)
+			await frames(40)
+			var foe: Soldier = game.current.soldiers[-1]
+			foe.spawn(Vector3(-24, .05, 9.6), PI / 2)
+			game.current.apply_damage(foe, p, 30 if i < 2 else 500, i % 2 == 1)
+			if i == 3:
+				game.current.apply_damage(p, game.current.soldiers[-2], 72, false)
+			await frames(3)
+			await save("mark%d" % i)
 	if "blast" in only:
 		place.call(Vector3(-34, .05, 9.0), -PI / 2 - .1, -.02)
 		await frames(10)
@@ -192,6 +224,14 @@ class Turned:
 		return c
 	func reset() -> void:
 		pass
+
+
+func _key(code: Key, down: bool) -> void:
+	var e := InputEventKey.new()
+	e.physical_keycode = code
+	e.keycode = code
+	e.pressed = down
+	Input.parse_input_event(e)
 
 
 func frames(n: int) -> void:

@@ -105,6 +105,9 @@ func _ready() -> void:
 	look(Vector2(-200, 50))
 	await ticks(3)
 	check(wrapf(p.state.yaw - yaw, -PI, PI) > .3 and p.state.pitch < -.05, "mouse turns the view the right way")
+	for s in game.current.soldiers:
+		if s != p and s.state.team == p.state.team:
+			s.spawn(Vector3(40, .05, 20 + s.state.id), 0)  # out of the way
 	p.spawn(Vector3(-44, .05, 5), -PI / 2)
 	game.input.reset_view(-PI / 2)
 	from = p.global_position
@@ -126,6 +129,56 @@ func _ready() -> void:
 	await ticks(20)
 	check(p.state.crouch_amount == 1.0, "C crouches")
 	key(KEY_C, true); key(KEY_C, false)
+	await ticks(20)
+	p.spawn(Vector3(-44, .05, 28), 0)
+	game.input.reset_view(0)
+	key(KEY_SHIFT, true)
+	key(KEY_W, true)
+	await ticks(20)
+	key(KEY_C, true); key(KEY_C, false)
+	await ticks(3)
+	check(p.state.move == PlayerState.Move.SLIDE and p.velocity.length() > 8, "C slides while sprinting")
+	key(KEY_SPACE, true)
+	await ticks(20)
+	check(p.state.energy < 1.0 and p.global_position.y > 1.2, "holding Space boosts out of the slide")
+	key(KEY_SPACE, false)
+	key(KEY_SHIFT, false)
+	key(KEY_W, false)
+	await ticks(60)
+	check(p.state.crouch_amount == 0.0 and p.state.on_floor, "and lands standing")
+	key(KEY_F4, true); key(KEY_F4, false)
+	await ticks(3)
+	check(not Tuning.movement().advanced_movement and "off" in game.hud._notice, "F4 switches thrust jump and wall run off")
+	key(KEY_F4, true); key(KEY_F4, false)
+	await ticks(3)
+	check(Tuning.movement().advanced_movement, "and on again")
+	# A saved change to the tuning file counts at once.
+	DirAccess.remove_absolute(Tuning.OWN)
+	Tuning.write_copy()
+	var own := FileAccess.get_file_as_string(Tuning.OWN)
+	FileAccess.open(Tuning.OWN, FileAccess.WRITE).store_string(own.replace("\"sprint_speed\": 7.0", "\"sprint_speed\": 9.5").replace("\"rpm\": 750", "\"rpm\": 333"))
+	Tuning._stamp = 0  # the clock on files only counts whole seconds
+	await get_tree().create_timer(.7).timeout
+	check(Tuning.movement().sprint_speed == 9.5, "saving the tuning file changes the game")
+	check(p.weapon.id == "m4" and p.weapon.rounds_per_minute == 333, "and the gun in hand")
+	DirAccess.remove_absolute(Tuning.OWN)
+	Tuning._stamp = 0
+	await get_tree().create_timer(.7).timeout
+	check(p.weapon.rounds_per_minute == 750, "taking the file away puts it back")
+	key(KEY_W, true)
+	for sprint: bool in [false, true]:
+		key(KEY_SHIFT, sprint)
+		await ticks(25)
+		var sprinting := p.state.sprinting
+		var had := p.state.ammo
+		mouse(MOUSE_BUTTON_LEFT, true)
+		mouse(MOUSE_BUTTON_LEFT, false)
+		await ticks(20)
+		check(sprinting == sprint and p.state.ammo == had - 1, "a click fires while %s" % ("sprinting" if sprint else "running"))
+	key(KEY_SHIFT, false)
+	key(KEY_W, false)
+	p.state.ammo = 30
+	await ticks(30)
 	mouse(MOUSE_BUTTON_RIGHT, true)
 	await ticks(25)
 	check(p.state.aim_amount == 1.0, "right click aims")
