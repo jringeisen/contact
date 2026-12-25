@@ -25,6 +25,7 @@ var _hurts := []  ## [world position, age, damage]
 var _feed := []  ## [killer, victim, killer team, victim team, how, age]
 var _awards := []  ## [text, money, age]
 var _levels := []  ## [title, detail, age], shown one at a time
+var _alerts := []  ## [text, good for us, age]
 var _killer := ""
 var _notice := ""
 var _notice_age := 9.0
@@ -54,7 +55,28 @@ func setup(p_match: Match, s: Soldier, cam: Camera3D, p_input: LocalInput) -> vo
 		_feed.push_front([killer.state.name, victim.state.name, killer.state.team, victim.state.team, how if how != "shot" else ("headshot" if head else "shot"), 0.0])
 		_feed.resize(mini(_feed.size(), 5))
 		if victim == soldier:
-			_killer = "your own grenade" if killer == soldier else killer.state.name)
+			var cause: String = {"airstrike": "airstrike", "helicopter": "helicopter", "barrage": "barrage"}.get(how, "")
+			if killer == soldier:
+				_killer = "your own %s" % (cause if cause else "grenade")
+			else:
+				_killer = "%s's %s" % [killer.state.name, cause] if cause else killer.state.name)
+	game.reward_earned.connect(func(s: Soldier, kind: int) -> void:
+		if s == soldier:
+			var key: String = OS.get_keycode_string(LocalInput.REWARD_KEYS[kind])
+			_levels.append(["%s ready" % Support.NAMES[kind], ("Hold %s to aim, let go to call it in" if kind == Support.Kind.AIRSTRIKE else "Press %s to call it in") % key, 0.0, "reward"]))
+	game.support_called.connect(_on_support)
+	game.support_ended.connect(func(sup: Support, by: Soldier) -> void:
+		if by:
+			_alerts.push_front(["%s shot down the helicopter" % ("You" if by == soldier else by.state.name), by.state.team == soldier.state.team, 0.0]))
+	game.support_hit.connect(func(by: Soldier, down: bool) -> void:
+		if by == soldier:
+			_hit_lethal = down
+			_hit_head = false
+			_hit = 1.0
+			_hit_age = 0.0
+			Sfx.play_ui("killmarker" if down else "hitmarker", -8))
+	input.nothing_to_call.connect(func(kind: int) -> void:
+		notice("%s: %d kills in a row earns one" % [Support.NAMES[kind], Support.kills_for(kind)]))
 	var map := Minimap.new()
 	map.setup(p_match, s, p_input)
 	map.position = Vector2(48, 44)
@@ -68,6 +90,15 @@ func setup(p_match: Match, s: Soldier, cam: Camera3D, p_input: LocalInput) -> vo
 				h[2] = minf(100.0, h[2] + amount)
 				return
 		_hurts.append([from, 0.0, amount]))
+
+
+func _on_support(sup: Support) -> void:
+	var ours := sup.owner.state.team == soldier.state.team
+	var what: String = Support.NAMES[sup.kind]
+	var who := "Your" if sup.owner == soldier else sup.owner.state.name + "'s"
+	_alerts.push_front(["%s %s" % [who, what.to_lower()] if ours else "Enemy %s" % what.to_lower(), ours, 0.0])
+	_alerts.resize(mini(_alerts.size(), 3))
+	Sfx.play_ui("radio" if ours else "alarm", -8 if ours else -5)
 
 
 ## A line about the game itself, near the top.
@@ -117,10 +148,13 @@ func _process(delta: float) -> void:
 	_awards = _awards.filter(func(a: Array) -> bool: return a[2] < t.popup_s)
 	if _levels:
 		if _levels[0][2] == 0.0:
-			Sfx.play_ui("level_up", -8)
+			Sfx.play_ui(_levels[0][3] if _levels[0].size() > 3 else "level_up", -8)
 		_levels[0][2] += delta
 		if _levels[0][2] > 4.5:
 			_levels.pop_front()
+	for a: Array in _alerts:
+		a[2] += delta
+	_alerts = _alerts.filter(func(a: Array) -> bool: return a[2] < 3.5)
 	queue_redraw()
 
 
@@ -182,6 +216,9 @@ func _draw() -> void:
 		_draw_grenades(c)
 		_draw_ammo(st)
 		_draw_energy(c, st)
+		_draw_falling(c)
+		if input.choosing_strike:
+			_text(c + Vector2(0, 104), "Let go to call in the airstrike.  Right click cancels" if input.strike_ok else "Point at the ground", 20, INK if input.strike_ok else ENEMY, HORIZONTAL_ALIGNMENT_CENTER)
 	else:
 		_text(c + Vector2(0, -30), "Killed by %s" % _killer, 34, INK, HORIZONTAL_ALIGNMENT_CENTER, true)
 		_text(c + Vector2(0, 8), "Back in %d" % ceili(st.respawn_in), 22, INK, HORIZONTAL_ALIGNMENT_CENTER)
@@ -197,8 +234,13 @@ func _draw() -> void:
 		var out := Vector2.UP.rotated(-a)
 		var side := out.orthogonal() * 9
 		draw_colored_polygon(PackedVector2Array([c + out * 138, c + out * 124 + side, c + out * 124 - side]), Color(.90, .18, .12, fade))
+	_draw_rewards(st)
 	_draw_score()
 	_draw_feed()
+	var line := 262.0
+	for a: Array in _alerts:
+		_text(Vector2(c.x, line), a[0], 24, Color(ALLY if a[1] else ENEMY, clampf((3.5 - a[2]) * 2, 0, 1)), HORIZONTAL_ALIGNMENT_CENTER, true)
+		line += 32
 	if _notice_age < 2.5:
 		_text(Vector2(c.x, 230), _notice, 20, Color(INK, clampf((2.5 - _notice_age) * 2, 0, 1)), HORIZONTAL_ALIGNMENT_CENTER)
 
@@ -265,6 +307,67 @@ func _draw_grenades(c: Vector2) -> void:
 		var side := out.orthogonal()
 		draw_colored_polygon(PackedVector2Array([at + out * 44, at + out * 31 + side * 9, at + out * 31 - side * 9]), col)
 		_grenade_icon(at + Vector2(0, 2), 9.5, col)
+
+
+## Points at any bomb or shell about to land close by.
+func _draw_falling(c: Vector2) -> void:
+	for f: Support.Falling in game.falling:
+		if f.by.state.team == soldier.state.team and (f.by != soldier or f.kind == Support.Kind.BARRAGE):
+			continue
+		var to: Vector3 = f.at - soldier.global_position
+		if Vector2(to.x, to.z).length() > 13.0:
+			continue
+		var out := Vector2.UP.rotated(input.yaw - atan2(-to.x, -to.z))
+		var side := out.orthogonal()
+		var col := ENEMY.lerp(Color(1, .85, .6), .5 + .5 * sin(_time * 22))
+		draw_colored_polygon(PackedVector2Array([c + out * 196, c + out * 172 + side * 15, c + out * 172 - side * 15]), col)
+
+
+## What kills in a row earn: a box each, lit once it can be called in, over a bar that fills.
+func _draw_rewards(st: PlayerState) -> void:
+	var wide := 58.0
+	var gap := 8.0
+	var x := size.x - 56 - 4 * wide - 3 * gap
+	var y := size.y - 262
+	for kind in 4:
+		var box := Rect2(x + kind * (wide + gap), y, wide, wide)
+		var held: int = st.rewards[kind]
+		var need := Support.kills_for(kind)
+		var ink := GOLD if held else Color(INK, .45)
+		draw_rect(box, Color(0, 0, 0, .55 if held else .35))
+		draw_rect(box, Color(ink, .9 if held else .25), false, 2.0 if held else 1.0)
+		_reward_icon(kind, box.get_center() + Vector2(0, -3), ink)
+		_text(box.position + Vector2(6, 17), OS.get_keycode_string(LocalInput.REWARD_KEYS[kind]), 14, ink, HORIZONTAL_ALIGNMENT_LEFT, true)
+		_text(box.end - Vector2(6, 6), "x%d" % held if held > 1 else ("" if held else str(need)), 14, ink, HORIZONTAL_ALIGNMENT_RIGHT, true)
+		var before := Support.kills_for(kind - 1) if kind else 0
+		var full := clampf((st.streak - before) / float(maxi(1, need - before)), 0, 1)
+		draw_rect(Rect2(box.position + Vector2(0, wide + 4), Vector2(wide, 4)), SHADE)
+		draw_rect(Rect2(box.position + Vector2(0, wide + 4), Vector2(wide * full, 4)), GOLD)
+	if st.streak > 1:
+		_text(Vector2(size.x - 56, y - 10), "%d in a row" % st.streak, 17, INK, HORIZONTAL_ALIGNMENT_RIGHT, true)
+
+
+func _reward_icon(kind: int, at: Vector2, ink: Color) -> void:
+	var poly := func(points: Array) -> void:
+		draw_colored_polygon(PackedVector2Array(points.map(func(p: Array) -> Vector2: return at + Vector2(p[0], p[1]))), ink)
+	match kind:
+		Support.Kind.RECON:
+			for r: float in [5.0, 10.0, 15.0]:
+				draw_arc(at + Vector2(0, 9), r, -PI * .85, -PI * .15, 20, ink, 2.0, true)
+			draw_circle(at + Vector2(0, 9), 2.6, ink, true, -1, true)
+		Support.Kind.AIRSTRIKE:
+			poly.call([[0, -16], [3, -6], [16, 5], [16, 9], [3, 5], [2, 11], [7, 15], [-7, 15], [-2, 11], [-3, 5], [-16, 9], [-16, 5], [-3, -6]])
+		Support.Kind.HELICOPTER:
+			draw_line(at + Vector2(-17, -8), at + Vector2(13, -8), ink, 2.0, true)
+			draw_line(at + Vector2(-3, -8), at + Vector2(-3, -3), ink, 2.0)
+			poly.call([[-14, 4], [-10, -3], [3, -3], [6, 1], [17, 0], [18, -5], [20, -5], [19, 4], [6, 6], [2, 9], [-10, 9]])
+			draw_line(at + Vector2(-13, 13), at + Vector2(4, 13), ink, 2.0, true)
+		Support.Kind.BARRAGE:
+			for p: Vector2 in [Vector2(-10, 2), Vector2(0, -5), Vector2(10, 4)]:
+				draw_circle(at + p + Vector2(0, 5), 3.6, ink, true, -1, true)
+				draw_rect(Rect2(at + p + Vector2(-3.6, -4), Vector2(7.2, 9)), ink)
+				poly.call([[p.x - 3.6, p.y + 6], [p.x + 3.6, p.y + 6], [p.x, p.y + 14]])
+				draw_line(at + p + Vector2(0, -7), at + p + Vector2(0, -13), Color(ink, ink.a * .6), 1.5)
 
 
 func _grenade_icon(at: Vector2, r: float, color: Color) -> void:

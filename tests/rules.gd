@@ -268,7 +268,7 @@ func grenades() -> void:
 	var cmd: PlayerCommand = r[2].cmd
 	var booms := []
 	var deaths := []
-	game.exploded.connect(func(at: Vector3) -> void: booms.append(at))
+	game.exploded.connect(func(at: Vector3, _size: float) -> void: booms.append(at))
 	game.killed.connect(func(v: Soldier, k: Soldier, _h: bool, how: String) -> void: deaths.append([v, k, how]))
 	cmd.aim = false
 	cmd.pitch = .0
@@ -391,7 +391,7 @@ func bot_kit() -> void:
 		brain._lost_for = 1.0
 		brain._throwing = .7
 		var landed := []
-		game.exploded.connect(func(at: Vector3) -> void: landed.append(at), CONNECT_ONE_SHOT)
+		game.exploded.connect(func(at: Vector3, _size: float) -> void: landed.append(at), CONNECT_ONE_SHOT)
 		for i in 330:
 			if landed.is_empty():
 				await ticks(1)
@@ -532,7 +532,7 @@ func bot_round() -> void:
 	game.killed.connect(func(_v: Soldier, _k: Soldier, _h: bool, how: String) -> void: ways[how] = ways.get(how, 0) + 1)
 	var drawn := [0]
 	var blasts := [0]
-	game.exploded.connect(func(_at: Vector3) -> void: blasts[0] += 1)
+	game.exploded.connect(func(_at: Vector3, _size: float) -> void: blasts[0] += 1)
 	for i in 10:
 		var s := game.add_soldier("Bot%d" % i, i % 2, true)
 		var b := BotBrain.new(s, game, .4)

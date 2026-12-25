@@ -17,6 +17,7 @@ var reload := false
 var slot := 0  ## which gun to hold: 0 rifle, 1 pistol
 var grenade := false  ## held down: pin out. Let go: thrown
 var melee := false
+var reward := 0  ## calls in a reward just now: 1 + its Support.Kind
 var lag := 1.0  ## how far the picture was from the tick before last to the last one, 0 to 1; down to -1 if ticks have passed since
 var seen := -1.0  ## the match tick this player was looking at, when they play from elsewhere
 var life := 0  ## which of their lives this was meant for
@@ -24,4 +25,4 @@ var life := 0  ## which of their lives this was meant for
 
 func to_dict() -> Dictionary:
 	return {"m": move, "y": yaw, "p": pitch, "f": fire, "a": aim, "s": sprint, "c": crouch, "j": jump, "h": jump_held, "l": slide, "r": reload,
-		"w": slot, "g": grenade, "k": melee}
+		"w": slot, "g": grenade, "k": melee, "o": reward}

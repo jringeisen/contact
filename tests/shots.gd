@@ -106,6 +106,62 @@ func _ready() -> void:
 			await frames(4)
 			await save(key)
 			get_tree().paused = false
+	if "streaks" in only:  # what kills in a row earn, and each reward at work
+		p.state.rewards = [1, 1, 0, 0]
+		p.state.streak = 6
+		place.call(Vector3(-40, .05, -29), -PI / 2 - .02, -.075)
+		for i in 3:
+			game.current.soldiers[-1 - i].spawn(Vector3(-19 + i * 2, .05, -29.5 + i * 1.3), PI / 2)
+		game.current.reward_earned.emit(p, 1)
+		_key(KEY_4, true)
+		await frames(24)
+		await save("streaks_aim")
+		_key(KEY_4, false)
+		await frames(3)
+		game.input.pitch = .5
+		await frames(76)
+		await save("streaks_jet")
+		game.input.pitch = .1
+		await frames(52)
+		await save("streaks_bombs")
+		await frames(14)
+		await save("streaks_blast")
+		game.effects.clear()
+		p.state.rewards = [1, 0, 1, 1]
+		game.current.use_reward(p, 0)
+		game.current.use_reward(p, 2)
+		for i in 3:
+			game.current.soldiers[-1 - i].spawn(Vector3(-19 + i * 2, .05, -29.5 + i * 1.3), PI / 2)
+		var sup: Support = game.current.supports[-1]
+		place.call(Vector3(-44.5, .05, 25), -PI / 2 + .5, .3)
+		for i in 3:
+			await frames([110, 170, 60][i])
+			var to := sup.place(game.current.tick) - p.eye()
+			game.input.yaw = atan2(-to.x, -to.z)
+			game.input.pitch = atan2(to.y, Vector2(to.x, to.z).length()) - .06
+			await frames(2)
+			await save("streaks_heli%d" % i)
+		cam.make_current()
+		cam.fov = 40
+		game.hud.hide()
+		for i in 2:
+			var at := sup.pose(game.current.tick)
+			cam.look_at_from_position(at * [Vector3(-9, 1.5, -9), Vector3(8, 4, 9)][i], at * Vector3(0, .3, 1))
+			await save("streaks_heli_near%d" % i)
+		var jet := AirModels.jet()
+		add_child(jet)
+		jet.position = Vector3(0, 40, 0)
+		cam.look_at_from_position(Vector3(-13, 45, -14), Vector3(0, 40, 0))
+		await save("streaks_jet_near")
+		jet.queue_free()
+		game.hud.show()
+		game.view.camera.make_current()
+		place.call(Vector3(-40, .05, -29), -PI / 2 - .02, .05)
+		game.current.hurt_support(sup, 5000, p)
+		game.current.use_reward(p, 3)
+		for i in 3:
+			await frames([124, 24, 45][i])
+			await save("streaks_shells%d" % i)
 	if "deaths" in only:  # one shot, one blown up, one hit while running
 		place.call(Vector3(-34, .05, 9.0), -PI / 2 - .1, -.02)
 		var foes := game.current.soldiers.filter(func(s: Soldier) -> bool: return s.state.team == 1)

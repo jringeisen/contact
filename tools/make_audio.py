@@ -175,3 +175,18 @@ d = .6; a = t(d)
 save("slide", nz(d, 250, 3200) * (1 - np.exp(-a * 50)) * np.exp(-a * 4.5), .55, .1)
 d = .4; a = t(d)
 save("thrust", (nz(d, 500, 6000) + .8 * nz(d, 60, 400)) * (1 - np.exp(-a * 90)) * np.exp(-a * 9), .7, .05)
+# support earned by kills in a row
+a = t(.9)
+save("reward", sum(np.sin(2 * np.pi * f * np.maximum(a - s, 0)) * np.exp(-np.maximum(a - s, 0) * 7) * (a >= s) for f, s in ((523, 0), (784, .10), (1046, .20))), .45)
+a = t(.5)
+save("radar", np.sin(2 * np.pi * 1320 * a) * np.exp(-a * 13), .5, .05)
+a = t(.55)
+save("radio", (nz(.55, 500, 3000) * .5 + np.sin(2 * np.pi * 900 * a) * (a < .12)) * np.exp(-a * 5), .45)
+a = t(1.2)
+save("alarm", np.tanh(3 * np.sin(2 * np.pi * np.where((a * 5).astype(int) % 2, 620, 820) * a)) * np.exp(-a * 1.2), .4, .1)
+d = 1.5; a = t(d); f = 1500 - 850 * a / d
+save("incoming", (np.sin(2 * np.pi * np.cumsum(f) / SR) + .35 * nz(d, 600, 3500)) * (a / d) ** 1.6, .7, .02)
+d = 5.2; a = t(d); near = np.exp(-((a - 1.9) / .55) ** 2) + .55 * np.exp(-np.maximum(a - 1.9, 0) * 1.1) * (a > 1.9)
+save("jet", np.tanh(1.5 * (nz(d, 70, 900) + .5 * nz(d, 900, 6000) * np.exp(-((a - 1.85) / .5) ** 2)) * near), .95, .4)
+d = 1.0; a = t(d); beat = (a * 18) % 1  # eighteen blades pass in a second, so it loops without a seam
+save("rotor", (nz(d, 40, 420) * np.exp(-beat * 5) * 1.3 + .22 * nz(d, 900, 4000) * np.exp(-beat * 3) + .12 * np.sin(2 * np.pi * 410 * a)), .8, 0)

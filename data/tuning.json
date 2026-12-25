@@ -64,6 +64,46 @@
   "bot_flank_chance": 0.45,
   "bot_move_chance": 0.35
  },
+ "streaks": {
+  "recon_kills": 3,
+  "airstrike_kills": 5,
+  "helicopter_kills": 7,
+  "barrage_kills": 10,
+  "support_kills_count": false,
+  "bots_earn": true,
+  "spare_after_spawn": 2.5,
+
+  "recon_time": 20.0,
+  "recon_sweep": 2.0,
+
+  "airstrike_delay": 2.4,
+  "airstrike_bombs": 6,
+  "airstrike_spacing": 4.5,
+  "airstrike_gap": 0.12,
+  "airstrike_damage": 200.0,
+  "airstrike_edge_damage": 30.0,
+  "airstrike_full_m": 3.0,
+  "airstrike_radius_m": 9.0,
+
+  "helicopter_time": 22.0,
+  "helicopter_health": 1000.0,
+  "helicopter_reaction": 0.9,
+  "helicopter_rounds_s": 10.0,
+  "helicopter_burst": 10,
+  "helicopter_pause": 1.6,
+  "helicopter_damage": 21.0,
+  "helicopter_spread_deg": 1.2,
+
+  "barrage_delay": 2.4,
+  "barrage_shells": 11,
+  "barrage_gap": 0.8,
+  "barrage_fall": 1.4,
+  "barrage_scatter": 2.2,
+  "barrage_damage": 200.0,
+  "barrage_edge_damage": 30.0,
+  "barrage_full_m": 3.0,
+  "barrage_radius_m": 9.0
+ },
  "gunplay": {
   "aim_sensitivity": 0.84,
   "hip_still": 0.7,

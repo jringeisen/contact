@@ -25,7 +25,9 @@ var _later: Array = []  ## [tick, Callable], events waiting until they are seen 
 # Only the host may do these.
 func respawn(_s: Soldier) -> void: pass
 func throw_grenade(_by: Soldier, _from: Vector3, _speed: Vector3, _fuse: float) -> void: pass
-func explode(_at: Vector3, _by: Soldier) -> void: pass
+func explode(_at: Vector3, _by: Soldier, _rule := {}, _how := "grenade", _spare := false) -> void: pass
+func use_reward(_s: Soldier, _kind: int) -> void: pass
+func hurt_support(_sup: Support, _amount: float, _by: Soldier) -> void: pass
 func apply_damage(_victim: Soldier, _attacker: Soldier, _amount: float, _headshot: bool, _how := "shot", _from := Vector3.INF) -> void: pass
 
 
@@ -40,7 +42,11 @@ func hear_state(data: PackedByteArray) -> void:
 	for i in soldiers.size():
 		soldiers[i].state.kills = news.soldiers[i].kills
 		soldiers[i].state.deaths = news.soldiers[i].deaths
-	if news.me is Array and news.me.size() == 5 and news.me[0] == me.life and me.state.alive:
+	if not news.me is Array or news.me.size() != 7:
+		return
+	me.state.streak = news.me[5]
+	me.state.rewards = news.me[6]
+	if news.me[0] == me.life and me.state.alive:
 		me.state.health = news.me[1]
 		me.state.since_damage = news.me[2]
 		_check_guess(news.done, news.me[4])
@@ -106,12 +112,47 @@ func show_grenade(by: Soldier, from: Vector3, speed: Vector3, fuse: float) -> vo
 	super.throw_grenade(by, from, speed, fuse)
 
 
-func show_blast(at: Vector3) -> void:
+## What everyone else is shown at, and so whatever is in the air too.
+func now() -> float:
+	return _view
+
+
+func show_support(id: int, kind: int, by: Soldier, start: int, at: Vector3, along: Vector3) -> void:
+	var sup := Support.new()
+	sup.id = id
+	sup.kind = kind
+	sup.owner = by
+	sup.began = start
+	sup.at = at
+	sup.along = along
+	supports.append(sup)
+	support_called.emit(sup)
+
+
+func end_support(id: int, by: Soldier) -> void:
+	for sup in supports:
+		if sup.id == id:
+			supports.erase(sup)
+			support_ended.emit(sup, by)
+			return
+
+
+func show_falling(at: Vector3, lands: int, by: Soldier, kind: int) -> void:
+	var f := Support.Falling.new()
+	f.at = at
+	f.lands = lands
+	f.by = by
+	f.kind = kind
+	falling.append(f)
+	incoming.emit(f)
+
+
+func show_blast(at: Vector3, size: float) -> void:
 	for g in grenades:
 		if g.fuse < .5 and g.global_position.distance_to(at) < 4.0:
 			_remove(g)
 			break
-	exploded.emit(at)
+	exploded.emit(at, size)
 
 
 func _remove(g: Grenade) -> void:
@@ -131,6 +172,7 @@ func _physics_process(delta: float) -> void:
 			g.fuse -= delta
 			if g.fuse < -1.0:
 				_remove(g)
+	falling = falling.filter(func(f: Support.Falling) -> bool: return f.lands > _view)
 	if over:
 		return
 	me.state.respawn_in = maxf(0.0, me.state.respawn_in - delta)
