@@ -8,7 +8,7 @@ const LOW := .7  ## height at which cover hides someone crouching
 const TALL := 1.5  ## and standing
 const CLIMB := 2.75  ## the highest ledge a thrust jump and mantle reach
 
-enum Link {VAULT, CLIMB, THRUST, DROP}
+enum Link {VAULT, CLIMB, THRUST, DROP, LADDER}
 
 ## A place against something solid. `low` and `tall` have a bit for each of eight directions.
 class Spot:
@@ -21,6 +21,7 @@ class Way:
 	var from: Vector3
 	var to: Vector3
 	var kind: Link
+	var ladder: Ladder  ## for that kind
 	var failed := 0
 	var rid: RID
 
@@ -49,7 +50,7 @@ static func make(level: Level) -> void:
 	while NavigationServer3D.map_get_path(map, Vector3(-44, 0, 5), Vector3(44, 0, 5), true).is_empty():
 		await tree.physics_frame
 	var made := LevelSurvey.new()
-	await made._measure(tree, world.direct_space_state, map)
+	await made._measure(level, tree, world.direct_space_state, map)
 	if is_instance_valid(level):
 		level.survey = made
 
@@ -62,7 +63,7 @@ static func side_of(to: Vector3) -> int:
 	return posmod(roundi(atan2(-to.x, -to.z) / TAU * 8.0), 8)
 
 
-func _measure(tree: SceneTree, space: PhysicsDirectSpaceState3D, map: RID) -> void:
+func _measure(level: Level, tree: SceneTree, space: PhysicsDirectSpaceState3D, map: RID) -> void:
 	_space = space
 	var capsule := CapsuleShape3D.new()
 	capsule.radius = Soldier.RADIUS
@@ -103,6 +104,7 @@ func _measure(tree: SceneTree, space: PhysicsDirectSpaceState3D, map: RID) -> vo
 		x += STEP
 		await tree.physics_frame
 	await _pick_spawns(tree, cast)
+	_find_ladders(level, map)
 	for w in ways:
 		var key := Vector2i(floori(w.from.x), floori(w.from.z))
 		if not _starts.has(key):
@@ -113,7 +115,7 @@ func _measure(tree: SceneTree, space: PhysicsDirectSpaceState3D, map: RID) -> vo
 		NavigationServer3D.link_set_bidirectional(w.rid, false)
 		NavigationServer3D.link_set_start_position(w.rid, w.from)
 		NavigationServer3D.link_set_end_position(w.rid, w.to)
-		NavigationServer3D.link_set_enter_cost(w.rid, [1.5, 3.0, 4.0, 1.0][w.kind])
+		NavigationServer3D.link_set_enter_cost(w.rid, [1.5, 3.0, 4.0, 1.0, 6.0][w.kind])
 		NavigationServer3D.link_set_enabled(w.rid, true)
 
 
@@ -141,6 +143,22 @@ func _find_way(map: RID, cast: Callable, at: Vector3, dir: Vector3, gap: float) 
 		var far := NavigationServer3D.map_get_closest_point(map, at + dir * (gap + 1.3))
 		if far.y < .4 and (far - at).dot(dir) > gap + .6 and absf((far - at).cross(dir).y) < .5:
 			_add_way(at, Vector3(far.x, .05, far.z), Link.VAULT)
+
+
+func _find_ladders(level: Level, map: RID) -> void:
+	for l in level.ladders:
+		var foot := NavigationServer3D.map_get_closest_point(map, l.at + l.out * .2)
+		var head := NavigationServer3D.map_get_closest_point(map, l.landing())
+		if foot.distance_to(l.at) > 1.2 or head.distance_to(l.landing()) > 1.0:
+			push_warning("ladder at %s leads nowhere a bot can walk" % l.at)
+			continue
+		for up: bool in [true, false]:
+			var w := Way.new()
+			w.from = foot if up else head
+			w.to = head if up else foot
+			w.kind = Link.LADDER
+			w.ladder = l
+			ways.append(w)
 
 
 func _add_way(from: Vector3, to: Vector3, kind: Link) -> bool:
@@ -216,6 +234,8 @@ func allow_thrust(on: bool) -> void:
 
 ## Ways that keep failing are not tried again.
 func report(w: Way, worked: bool) -> void:
+	if w.kind == Link.LADDER:  # someone else was on it
+		return
 	w.failed = 0 if worked else w.failed + 1
 	if w.failed >= 3:
 		NavigationServer3D.link_set_enabled(w.rid, false)

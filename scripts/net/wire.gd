@@ -110,7 +110,7 @@ static func unpack_match(data: PackedByteArray, round_id: int, count: int) -> Di
 		row.aim_amount = b.get_u8() / 255.0
 		row.kills = b.get_u8()
 		row.deaths = b.get_u8()
-		row.move = mini(b.get_u8(), PlayerState.Move.MANTLE)
+		row.move = mini(b.get_u8(), PlayerState.Move.LADDER)
 		out.soldiers.append(row)
 	out.done = b.get_u32()
 	out.me = b.get_var()

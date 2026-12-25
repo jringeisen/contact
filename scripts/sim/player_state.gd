@@ -9,7 +9,7 @@ const MAX_HEALTH := 100.0
 enum Act { NONE, SWITCH, COOK, THROW, MELEE }
 
 ## Ways of getting about that take over from running and jumping.
-enum Move { NORMAL, SLIDE, WALL, MANTLE }
+enum Move { NORMAL, SLIDE, WALL, MANTLE, LADDER }
 
 var id := 0
 var name := ""
@@ -43,9 +43,11 @@ var wall_runs := 0  ## since last on the ground
 var mantle_y := 0.0  ## height of the ledge
 var mantle_go := Vector3.ZERO  ## speed on reaching it
 var low_left := 0.0  ## time to stay crouched to get through a gap
+var ladder := 0  ## which of the level's ladders, while on one
+var ladder_wait := 0.0  ## time until one can be taken hold of again
 
 const MOVEMENT := ["move", "move_time", "air_time", "coyote", "jump_ask", "slide_ask", "slide_wait", "energy", "energy_wait",
-	"thrusting", "thrust_used", "origin_y", "wall_normal", "wall_place", "wall_runs", "mantle_y", "mantle_go", "low_left"]
+	"thrusting", "thrust_used", "origin_y", "wall_normal", "wall_place", "wall_runs", "mantle_y", "mantle_go", "low_left", "ladder", "ladder_wait"]
 
 var health := MAX_HEALTH
 var alive := true
@@ -93,7 +95,7 @@ func load_movement(d: Array) -> void:
 
 
 func reset_movement(floor_y: float) -> void:
-	load_movement([Move.NORMAL, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, false, false, floor_y, Vector3.ZERO, 0.0, 0, 0.0, Vector3.ZERO, 0.0])
+	load_movement([Move.NORMAL, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, false, false, floor_y, Vector3.ZERO, 0.0, 0, 0.0, Vector3.ZERO, 0.0, 0, 0.0])
 
 
 func reloading() -> bool:

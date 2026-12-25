@@ -38,6 +38,9 @@ var _gait := 0.0
 var _lean := Vector2.ZERO
 var _recoil := 0.0
 var _slid := 0.0  ## 1 while sliding
+var _climb := 0.0  ## 1 while on a ladder
+var _rung_y := 0.0  ## height at the last step heard on it
+var _ladder: Ladder
 var _fallen: Ragdoll  ## what moves the body once dead
 var _fallen_gun: RigidBody3D
 var _blow := []  ## what killed them, see Ragdoll.blow
@@ -220,7 +223,11 @@ func _process(delta: float) -> void:
 	var vel := soldier.velocity
 	var flat := Vector3(vel.x, 0, vel.z)
 	var speed := flat.length()
-	_body_yaw = lerp_angle(_body_yaw, st.yaw, 1 - exp(-delta * 16))
+	var climbing := st.move == PlayerState.Move.LADDER
+	if climbing and _climb < .01:
+		_ladder = Ladder.nearest(soldier.game.level.ladders, global_position)
+	_climb = move_toward(_climb, 1.0 if climbing and _ladder else 0.0, delta / .18)
+	_body_yaw = lerp_angle(_body_yaw, atan2(_ladder.out.x, _ladder.out.z) if climbing and _ladder else st.yaw, 1 - exp(-delta * 16))
 	_root.basis = Basis(Vector3.UP, _body_yaw)
 	_root.position = Vector3.ZERO
 	_swing_arm(delta)
@@ -237,14 +244,20 @@ func _process(delta: float) -> void:
 	if (st.on_floor and st.move != PlayerState.Move.SLIDE or st.move == PlayerState.Move.WALL) and speed > 2.6 and signf(before) != signf(sin(_gait)):
 		var on := "metal" if st.move == PlayerState.Move.WALL else Sfx.underfoot(global_position, get_world_3d())
 		Sfx.play_at(Sfx.step_on(on), global_position, (-4 if st.sprinting else -9) + _loudness(), 26)
+	if absf(global_position.y - _rung_y) > Ladder.RUNG * 2:
+		if climbing:
+			Sfx.play_at(Sfx.step_on("metal"), global_position, -7 + _loudness(), 26)
+		_rung_y = global_position.y
 	_listen(st)
 
 	var hip := lerpf(SoldierBody.HIP_Y, .50, st.crouch_amount) - .085 * pace + absf(sin(_gait)) * .035 * pace
+	hip = lerpf(hip, .90, _climb)
 	hip = lerpf(hip, .34, _slid) - absf(back.y) * .06
 	_pelvis.position = Vector3(0, hip, back.x * .25 * (1 - _slid))
 	_pelvis.rotation = Vector3(_lean.y * .018, sin(_gait) * .10 * pace + back.y * .4, -_lean.x * .015)
 	var pitch := st.pitch
-	_torso.rotation = Vector3(-.10 - st.crouch_amount * .28 + _lean.y * .022 - (.22 if st.sprinting else 0.0) + pitch * .35 + _recoil * .03 + _slid * .50 + back.x, -.25 - sin(_gait) * .10 * pace + back.y * .6, back.z)
+	var upright := 1 - _climb
+	_torso.rotation = Vector3(-.10 - st.crouch_amount * .28 + _lean.y * .022 - (.22 if st.sprinting else 0.0) + pitch * .35 + _recoil * .03 + _slid * .50 + back.x, -.25 - sin(_gait) * .10 * pace + back.y * .6, back.z) * upright
 	_head.rotation = Vector3(pitch * .6 + .10 + st.crouch_amount * .28 - back.x * .6, .25 - back.y * .85, -back.z)
 
 	var heading := Vector3(_lean.x, 0, _lean.y)
@@ -262,6 +275,11 @@ func _process(delta: float) -> void:
 		foot = foot.lerp(Vector3(side * .13, .10 if i else .02, -.62 if i else -.30), _slid)  # one leg out in front
 		_feet[i].position = foot
 		_feet[i].rotation = Vector3(-minf(.7, foot.y * 2.2), -side * .12, 0)
+		if _climb > 0.0:
+			var rung := Vector3(side * .13, _ladder.grip(2 + i, global_position.y) - global_position.y + .02, -Ladder.GAP + .16 + .10 * _ladder.reaching(2 + i, global_position.y))
+			foot = foot.lerp(rung, _climb)
+			_feet[i].position = foot
+			_feet[i].rotation *= upright
 		_reach(_limbs[i], _pelvis.position + _pelvis.basis * (SoldierBody.HIP * Vector3(side, 1, 1)), foot + SoldierBody.ANKLE, Vector3(side * .12, 0, -1), SoldierBody.THIGH, SoldierBody.SHIN)
 		# A long stride lifts the boot rather than leaving it behind.
 		var ankle: Vector3 = _limbs[i][1].transform * Vector3(0, -SoldierBody.SHIN, 0)
@@ -284,6 +302,11 @@ func _process(delta: float) -> void:
 		shoulder = chest * (Vector3(.03, .40, -.12) if st.sprinting else Vector3(.03, .47, -.12))
 	rifle.position = shoulder + rifle.basis * Vector3(0, 0, -.34 + _recoil * .025)
 	rifle.position += chest.basis * Vector3(.03, -.13, .02) * _smooth(_toss)
+	if _climb > 0.0:  # slung across the back
+		rifle.position = rifle.position.lerp(chest * Vector3(.02, .22, .27), _smooth(_climb))
+		# Muzzle down past the left hip, its side flat against the pack.
+		var slung := chest.basis.orthonormalized() * Basis.looking_at(Vector3(-.45, -.89, 0), Vector3.LEFT)
+		rifle.basis = rifle.basis.orthonormalized().slerp(slung, _smooth(_climb))
 	if st.action == PlayerState.Act.MELEE:
 		var t := st.action_time()
 		var blow := smoothstep(.05, .18, t) * (1 - smoothstep(.26, .68, t))
@@ -340,6 +363,13 @@ func _hold(left: Vector3, right: Vector3, chest: Transform3D) -> void:
 		hands[0].transform = on_gun.interpolate_with(at * hands[0].transform, share)
 		elbow = elbow.lerp(_toss_pose[2], share)
 		_grenade.transform = hands[0].transform.orthonormalized() * HandModel.place(grip, true).affine_inverse()
+	elif _climb > 0.0:
+		for i in 2:
+			var y := _ladder.grip(i, global_position.y) - global_position.y
+			var away := _ladder.reaching(i, global_position.y)
+			var rung := HandModel.on_rung(Vector3(-.17 if i == 0 else .17, y, -Ladder.GAP + .07 * away), i == 0)
+			hands[i].transform = hands[i].transform.interpolate_with(rung.scaled_local(Vector3.ONE * HandModel.SIZE), _smooth(_climb))
+			hands[i].bend(HandModel.opened(HandModel.FIST, away * .8))
 	else:
 		# The player's hand is further out along the gun than this shorter arm can reach.
 		var reach := SoldierBody.UPPER_ARM + SoldierBody.FOREARM - .035

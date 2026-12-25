@@ -50,6 +50,10 @@ var _throw_from := []
 var _throw_act := PlayerState.Act.NONE
 var _heave := 0.0  ## the body's part in a throw: back, then forward
 var _grenade := GrenadeModel.new()
+var _climbers := []  ## two more hands, for ladders: [hand, sleeve]
+var _climb := 0.0  ## 1 while on a ladder
+var _ladder: Ladder
+var _rung_y := 0.0  ## feet, for the sound of each rung
 var _tilt := 0.0  ## camera roll from walls and slides, radians
 var _slid := 0.0
 var _low := 0.0  ## gun out of the way while the left hand throws
@@ -111,7 +115,7 @@ func setup(s: Soldier, p_input: LocalInput, p_effects: Effects, side: String) ->
 		elif act == PlayerState.Act.MELEE:
 			Sfx.play_ui("swing", -6))
 	s.moved.connect(func(how: String) -> void:
-		var cue: Array = {"thrust": ["thrust", -9], "slide": ["slide", -8], "wall": ["step_metal_0", -10]}.get(how, ["jump", -12])
+		var cue: Array = {"thrust": ["thrust", -9], "slide": ["slide", -8], "wall": ["step_metal_0", -10], "ladder": ["step_metal_1", -12]}.get(how, ["jump", -12])
 		Sfx.play_ui(cue[0], cue[1])
 		_lift_v -= {"thrust": .7, "jump": .4, "mantle": .8}.get(how, 0.0) * Tuning.feedback().poses)
 	s.struck.connect(func(_at: Vector3, _n: Vector3, kind: String) -> void:
@@ -203,6 +207,16 @@ func _hands() -> void:
 	_throw_arm.add_child(hand)
 	_throw_sleeve = _arm()
 	_throw_arm.add_child(_throw_sleeve)
+	for i in 2:
+		var other := HandModel.new(i == 0, _side, true)
+		var sleeve := _arm()
+		camera.add_child(other)
+		camera.add_child(sleeve)
+		_set_layer(other)
+		_set_layer(sleeve)
+		other.hide()
+		sleeve.hide()
+		_climbers.append([other, sleeve])
 	_grenade.first_person = true
 	_throw_arm.add_child(_grenade)
 	_set_layer(_throw_arm)
@@ -360,6 +374,7 @@ func _pose_gun(delta: float, view: Vector2, speed: float, aim: float) -> void:
 		_kick += _kick_v * h
 	_twist = lerpf(_twist, 0, 1 - exp(-delta * 14))
 
+	_pose_climb(delta)
 	var loose := 1.0 - aim * .88
 	var pistol := rifle.pistol
 	var pos := (PISTOL_HIP if pistol else HIP).lerp(Vector3(0, -rifle.sight_y, PISTOL_AIM_AT if pistol else AIM_AT - rifle.ahead), aim)
@@ -404,6 +419,8 @@ func _pose_gun(delta: float, view: Vector2, speed: float, aim: float) -> void:
 		pos += Vector3(.03, 0, .07) * draw_back + Vector3(-.13, .05, -.17 if pistol else -.10) * blow
 		rot += Vector3(.05, -.15, 0) * draw_back + (Vector3(.35, .35, .9) if pistol else Vector3(.10, 1.25, .35)) * blow
 	_pose_throw(act, since_start, delta)
+	pos += Vector3(.06, -.42, .10) * _smooth(_climb)
+	rot += Vector3(-.7, .2, .2) * _smooth(_climb)
 
 	# The action: driven back by each shot, or worked by the left hand on a pump.
 	rifle.magazine.position = rifle.mag_rest
@@ -566,6 +583,34 @@ func _pose_throw(act: PlayerState.Act, t: float, delta: float) -> void:
 		_reach(_throw_sleeve, _throw_hand, _throw_pose[2])
 	_throw_act = act
 	_heave = lerpf(_heave, lean, 1 - exp(-delta * 16))
+
+
+## Hand over hand on the rungs, where they really are, so they stay put as the view goes past.
+func _pose_climb(delta: float) -> void:
+	var on := soldier.state.alive and soldier.state.move == PlayerState.Move.LADDER
+	if on and _climb < .01:
+		_ladder = Ladder.nearest(soldier.game.level.ladders, soldier.global_position)
+	_climb = move_toward(_climb, 1.0 if on else 0.0, delta / .2)
+	for c: Array in _climbers:
+		c[0].visible = _climb > .02
+		c[1].visible = _climb > .02
+	if _climb <= .02:
+		return
+	var feet := soldier.get_global_transform_interpolated().origin
+	if absf(feet.y - _rung_y) > Ladder.RUNG * 2:
+		if on:
+			Sfx.play_ui(Sfx.step_on("metal"), -17)
+		_rung_y = feet.y
+	var frame := Transform3D(Basis.looking_at(-_ladder.out), Vector3(_ladder.at.x, 0, _ladder.at.z))
+	for i in 2:
+		var hand: HandModel = _climbers[i][0]
+		var away := _ladder.reaching(i, feet.y)
+		var out := (1 - _smooth(_climb)) * .5
+		var grip := HandModel.on_rung(Vector3(-.17 if i == 0 else .17, _ladder.grip(i, feet.y) - out, -Ladder.GAP + .06 * away), i == 0)
+		hand.transform = (camera.global_transform.affine_inverse() * frame * grip).scaled_local(Vector3.ONE * HandModel.SIZE)
+		hand.bend(HandModel.opened(HandModel.FIST, away * .8))
+		var elbow := frame * Vector3(-.34 if i == 0 else .34, feet.y + 1.12, .05)
+		_reach(_climbers[i][1], hand, camera.global_transform.affine_inverse() * elbow)
 
 
 ## Time since the last tick, so that hands move on every picture of a fast screen.

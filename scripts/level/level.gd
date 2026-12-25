@@ -11,6 +11,8 @@ const PLAY_AREA := AABB(Vector3(-HALF_X, -1, -HALF_Z), Vector3(HALF_X * 2, 40, H
 
 var spawns := [[], []]
 var patrol_points: PackedVector3Array = []
+var ladders: Array[Ladder] = []
+var lookouts: PackedVector3Array = []  ## high places that a bot sometimes goes up to and watches from
 var sun: DirectionalLight3D
 var environment: Environment
 var survey: LevelSurvey  ## null for the first second

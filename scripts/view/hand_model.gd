@@ -12,6 +12,9 @@ const PARTS := ["Proximal", "Intermediate", "Distal"]
 const RELAXED := [0, 0, 0, 0, 0, 0,
 		.0, .30, .25, .15, .0, .40, .35, .20, .0, .48, .40, .22, .0, .55, .40, .22, .0, .0, .10, .15, .15]
 
+const FIST := [0, 0, 0, 0, 0, 0,
+		.0, 1.05, 1.15, .7, .0, 1.1, 1.2, .7, .0, 1.15, 1.2, .7, .0, 1.2, 1.2, .7, -.2, -.3, .1, .3, .6]
+
 static var _holds := {}
 static var _materials := {}
 
@@ -101,6 +104,14 @@ static func place(a: Array, left: bool) -> Transform3D:
 		q = Quaternion(q.x, -q.y, -q.z, q.w)
 		at.x = -at.x
 	return Transform3D(Basis(q), at)
+
+
+## A hand closed round a rung, palm towards the ladder. In a space where the ladder is
+## straight ahead (-z); `rung` is where on it.
+static func on_rung(rung: Vector3, left: bool) -> Transform3D:
+	var inward := 1.0 if left else -1.0
+	var turned := Basis(Vector3(0, 0, -inward), Vector3(inward, 0, 0), Vector3(0, -1, 0)) * Basis(Vector3.UP, inward * -.45)
+	return Transform3D(turned, rung + turned * Vector3(-inward * .035, 0, .085))
 
 
 ## Moves the hand and bends its fingers.

@@ -47,7 +47,12 @@
   "mantle_reach": 1.45,
   "mantle_low": 0.05,
   "mantle_up_speed": 7.0,
-  "mantle_exit_speed": 5.0
+  "mantle_exit_speed": 5.0,
+
+  "ladder_up": 2.8,
+  "ladder_down": 4.0,
+  "ladder_slide": 8.0,
+  "ladder_jump_out": 4.0
  },
  "match": {
   "respawn_time": 2.5,
@@ -62,7 +67,10 @@
   "bot_cover_health": 50.0,
   "bot_cover_reach": 14.0,
   "bot_flank_chance": 0.45,
-  "bot_move_chance": 0.35
+  "bot_move_chance": 0.35,
+  "bot_lookout_chance": 0.06,
+  "bot_lookout_time": 9.0,
+  "bot_storm_chance": 0.45
  },
  "streaks": {
   "recon_kills": 3,
