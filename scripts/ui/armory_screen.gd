@@ -357,14 +357,14 @@ func _show_model(build: Dictionary) -> void:
 
 ## Each stat: [name, value text, bar length 0 to 1, number where higher is better].
 func _measure(w: WeaponStats) -> Array:
-	var spread := w.aim_spread + w.pellet_spread
+	var far := w.damage_at(50) * w.pellets
 	var kick := w.recoil_up + w.recoil_side * .5
 	var blow := w.damage_at(0) * w.pellets
 	var hits := ceili(PlayerState.MAX_HEALTH / blow)
 	return [
 		["Damage", "%d (%d %s)" % [blow, hits, "hit" if hits == 1 else "hits"], blow / 145.0],
-		["Fire rate", "%d / min" % w.rounds_per_minute, w.rounds_per_minute / 800.0],
-		["Accuracy", "%d" % roundi(100 / (1 + spread * 2)), 1 / (1 + spread * 2)],
+		["Fire rate", "%d / min" % w.rounds_per_minute, w.rounds_per_minute / 900.0],
+		["Damage at 50 m", "%d (%d hits)" % [far, ceili(PlayerState.MAX_HEALTH / far)], far / 145.0],
 		["Recoil control", "%d" % roundi(100 / (1 + kick)), 1 / (1 + kick)],
 		["Full damage to", "%d m" % roundi(w.damage_steps[0].to_m), w.damage_steps[0].to_m / 100.0],
 		["Aim time", "%.2f s" % w.aim_time, 1 - w.aim_time / .6],

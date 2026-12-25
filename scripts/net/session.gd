@@ -145,7 +145,7 @@ func start_round() -> void:
 		for i in mini(bots, TEAM_SIZE - here):
 			var side: Dictionary = Sides.ALL[sides[team]]
 			roster.append({"name": side.names[i], "team": team, "bot": true, "guns": [[side.rifle, {}], ["glock", {}]]})
-	_info = {"round": _round, "salt": randi(), "sides": sides, "limit": 30, "roster": roster, "you": 0, "tuning": Tuning.movement()}
+	_info = {"round": _round, "salt": randi(), "sides": sides, "limit": 30, "roster": roster, "you": 0, "tuning": Tuning.shared()}
 	for peer: ENetPacketPeer in _people:
 		if _people[peer].known:
 			_send_round(peer)

@@ -7,6 +7,12 @@ const HEARD_FROM := 32.0  ## metres at which bots notice normal gunfire
 const HEARD_SUPPRESSED := 10.0  # GUESS
 const PING_RADIUS := 40.0  # GUESS
 
+# Share of a reload after which the rounds are in the gun. These are the moments the
+# magazine or shell goes home in FirstPersonView._pose_reload and _pose_shells.
+const LOADED_AT := .61
+const LOADED_AT_EMPTY := .474
+const LOADED_AT_SHELL := .62
+
 @export var id := ""
 @export var slot := "primary"
 @export var display_name := ""
@@ -33,6 +39,7 @@ const PING_RADIUS := 40.0  # GUESS
 @export var aim_spread := 0.06  ## degrees, half angle
 @export var recoil_up := 0.42  ## degrees per shot
 @export var recoil_side := 0.16
+@export var recoil_pattern: Array = [[1.0, 0.0]]  ## [up, side] for each shot held, as shares of those two; the second half repeats
 @export var zoom := 1.0
 @export var heard_from := HEARD_FROM
 @export var ping_radius := PING_RADIUS  ## metres at which firing shows on the enemy minimap; 0 is never
@@ -42,15 +49,26 @@ const PING_RADIUS := 40.0  # GUESS
 
 # GUESS: not in the design table yet, so tuned here by feel.
 @export var bloom_per_shot := 0.28  ## degrees added per shot from the hip
-@export var recoil_recovery := 0.55  ## share of the climb that settles back
 
 
 static func from_table(p_id: String, p_build := {}) -> WeaponStats:
-	var row := Armory.weapon(p_id)
 	var w := WeaponStats.new()
+	w.fill(p_id, p_build)
+	return w
+
+
+## Works out every number afresh, so a change to the table reaches a gun already in hand.
+func fill(p_id: String, p_build := {}) -> void:
+	var w := self
+	var row := Tuning.gun(Armory.weapon(p_id))
 	if row.is_empty():
 		push_error("No weapon '%s' in %s" % [p_id, Armory.PATH])
-		return w
+		return
+	w.damage_steps = []
+	w.heard_from = HEARD_FROM
+	w.ping_radius = PING_RADIUS
+	w.shows_flash = true
+	w.recoil_pattern = row.get("recoil_pattern", [[1.0, 0.0]])
 	var sum := Armory.modifiers(p_build)
 	var final := func(key: String) -> float: return row[key] * Armory.scale(sum, key)
 	w.id = p_id
@@ -95,7 +113,19 @@ static func from_table(p_id: String, p_build := {}) -> WeaponStats:
 		w.shows_flash = w.shows_flash and special.get("muzzle_flash", true) and not special.has("hidden_on_minimap_when_firing")
 		w.braced_recoil = special.get("braced_recoil_multiplier", w.braced_recoil)
 		w.glint_beyond = special.get("glint_beyond_m", w.glint_beyond)
-	return w
+
+
+## [up, side] in degrees for the nth shot held down, from 0.
+func recoil_for(n: int) -> Vector2:
+	var size := recoil_pattern.size()
+	var half := size / 2
+	var step: Array = recoil_pattern[n if n < size else half + (n - size) % (size - half)]
+	return Vector2(step[0] * recoil_up, step[1] * recoil_side)
+
+
+## Time into a reload at which the rounds count.
+func loaded_at(total: float, empty: bool) -> float:
+	return total * (LOADED_AT_SHELL if loads_singly else (LOADED_AT_EMPTY if empty else LOADED_AT))
 
 
 func damage_at(distance: float) -> float:

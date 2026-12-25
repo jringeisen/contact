@@ -1,5 +1,5 @@
 {
- "version": 4,
+ "version": 5,
  "status": "first pass, not playtested",
  "units": "metres, seconds, milliseconds, degrees; modifiers are percentages",
  "rules": {
@@ -86,7 +86,7 @@
    "name": "M4",
    "slot": "primary",
    "fire_mode": "auto",
-   "rpm": 720,
+   "rpm": 750,
    "damage_steps": [
     {
      "to_m": 28,
@@ -119,27 +119,28 @@
    "bullet_velocity_mps": 820,
    "default_zoom": 1.0,
    "class": "Assault rifle",
-   "ads_spread_deg": 0.12,
-   "blurb": "Steady all-rounder. Easy to control and quick to raise, but it needs four hits to kill."
+   "ads_spread_deg": 0.0,
+   "blurb": "Steady all-rounder. Easy to control and quick to raise, but it needs four hits to kill.",
+   "recoil_pattern": [[1.3, 0], [1.2, 0.3], [1.1, 0.6], [1, 0.9], [0.8, 1], [0.7, 0.3], [0.6, -0.6], [0.55, -1], [0.5, -0.9], [0.5, -0.2], [0.5, 0.6], [0.5, 0.9]]
   },
   {
    "id": "ak47",
    "name": "AK-47",
    "slot": "primary",
    "fire_mode": "auto",
-   "rpm": 520,
+   "rpm": 600,
    "damage_steps": [
     {
      "to_m": 35,
-     "damage": 36
+     "damage": 33
     },
     {
      "to_m": 58,
-     "damage": 34
+     "damage": 28
     },
     {
      "to_m": null,
-     "damage": 28
+     "damage": 25
     }
    ],
    "head_mult": 1.4,
@@ -150,7 +151,7 @@
    "reserve": 90,
    "reload_tactical_s": 2.4,
    "reload_empty_s": 3.0,
-   "ads_ms": 300,
+   "ads_ms": 270,
    "sprint_to_fire_ms": 240,
    "move_mps": 4.6,
    "ads_move_mps": 2.7,
@@ -160,18 +161,19 @@
    "bullet_velocity_mps": 760,
    "default_zoom": 1.0,
    "class": "Assault rifle",
-   "ads_spread_deg": 0.36,
-   "blurb": "Kills in three hits. Fires slower, kicks harder and scatters more at long range."
+   "ads_spread_deg": 0.0,
+   "blurb": "Four hits kill at any range, three inside 35 m if one is to the head. Fires slower and kicks hard to the right, then left.",
+   "recoil_pattern": [[1.5, 0.2], [1.3, 0.6], [1.1, 1.2], [1, 1.6], [0.9, 1.2], [0.7, -0.4], [0.6, -1.4], [0.6, -1.8], [0.6, -1.2], [0.6, 0.2], [0.6, 1.2], [0.6, 1.2]]
   },
   {
    "id": "mp5",
    "name": "MP5",
    "slot": "primary",
    "fire_mode": "auto",
-   "rpm": 800,
+   "rpm": 850,
    "damage_steps": [
     {
-     "to_m": 12,
+     "to_m": 14,
      "damage": 26
     },
     {
@@ -191,7 +193,7 @@
    "reserve": 150,
    "reload_tactical_s": 1.8,
    "reload_empty_s": 2.3,
-   "ads_ms": 195,
+   "ads_ms": 200,
    "sprint_to_fire_ms": 150,
    "move_mps": 5.2,
    "ads_move_mps": 3.6,
@@ -201,8 +203,9 @@
    "bullet_velocity_mps": 480,
    "default_zoom": 1.0,
    "class": "Submachine gun",
-   "ads_spread_deg": 0.4,
-   "blurb": "The quickest to raise and run with, and it barely kicks. Weak past 20 m."
+   "ads_spread_deg": 0.0,
+   "blurb": "The quickest to raise and run with, and it barely kicks. Weak past 20 m.",
+   "recoil_pattern": [[1, 0], [1, -0.4], [0.9, -0.8], [0.8, -0.8], [0.7, 0.2], [0.6, 0.9], [0.6, 1], [0.5, 0.4], [0.5, -0.5], [0.5, -0.9]]
   },
   {
    "id": "shotgun",
@@ -243,8 +246,9 @@
    "default_zoom": 1.0,
    "reload_style": "per_shell",
    "class": "Shotgun",
-   "ads_spread_deg": 0.1,
-   "blurb": "One close hit can kill. Hopeless past 17 m, slow between shots and loaded shell by shell."
+   "ads_spread_deg": 0.0,
+   "blurb": "One close hit can kill. Hopeless past 17 m, slow between shots and loaded shell by shell.",
+   "recoil_pattern": [[1, 0.4], [1, -0.4]]
   },
   {
    "id": "m16",
@@ -255,11 +259,11 @@
    "damage_steps": [
     {
      "to_m": 38,
-     "damage": 34
+     "damage": 30
     },
     {
      "to_m": 60,
-     "damage": 30
+     "damage": 28
     },
     {
      "to_m": null,
@@ -274,7 +278,7 @@
    "reserve": 120,
    "reload_tactical_s": 2.2,
    "reload_empty_s": 2.8,
-   "ads_ms": 290,
+   "ads_ms": 260,
    "sprint_to_fire_ms": 240,
    "move_mps": 4.6,
    "ads_move_mps": 2.6,
@@ -284,10 +288,11 @@
    "bullet_velocity_mps": 950,
    "default_zoom": 1.0,
    "class": "Assault rifle",
-   "ads_spread_deg": 0.06,
+   "ads_spread_deg": 0.0,
    "burst": 3,
-   "burst_gap_s": 0.22,
-   "blurb": "Three-round bursts that stay tight at long range. One burst kills if every round lands; a miss costs you the pause."
+   "burst_gap_s": 0.16,
+   "blurb": "Three-round bursts that stay tight at long range. Two bursts kill, or one inside 38 m if a round hits the head.",
+   "recoil_pattern": [[1.2, 0], [0.9, 0.4], [0.6, 0.2]]
   },
   {
    "id": "m82",
@@ -313,7 +318,7 @@
    "reserve": 30,
    "reload_tactical_s": 3.4,
    "reload_empty_s": 4.2,
-   "ads_ms": 520,
+   "ads_ms": 400,
    "sprint_to_fire_ms": 400,
    "move_mps": 4.0,
    "ads_move_mps": 1.7,
@@ -323,8 +328,9 @@
    "bullet_velocity_mps": 850,
    "default_zoom": 6.0,
    "class": "Sniper rifle",
-   "ads_spread_deg": 0.02,
-   "blurb": "One body hit kills at any range on these maps. Heavy, loud, hard to aim quickly and it kicks like nothing else."
+   "ads_spread_deg": 0.0,
+   "blurb": "One body hit kills at any range on these maps. Heavy, loud, hard to aim quickly and it kicks like nothing else.",
+   "recoil_pattern": [[1, 0.3], [1, -0.3]]
   },
   {
    "id": "glock",
@@ -364,9 +370,10 @@
    "bullet_velocity_mps": 370,
    "default_zoom": 1.0,
    "class": "Sidearm",
-   "ads_spread_deg": 0.5,
+   "ads_spread_deg": 0.0,
    "bloom_per_shot_deg": 0.45,
-   "blurb": "Light pistol that comes up fast when the rifle runs dry. Plenty of rounds, but it fades past 12 m."
+   "blurb": "Light pistol that comes up fast when the rifle runs dry. Plenty of rounds, but it fades past 12 m.",
+   "recoil_pattern": [[1, 0], [1, 0.6], [1, -0.6]]
   },
   {
    "id": "deagle",
@@ -406,9 +413,10 @@
    "bullet_velocity_mps": 420,
    "default_zoom": 1.0,
    "class": "Sidearm",
-   "ads_spread_deg": 0.4,
+   "ads_spread_deg": 0.0,
    "bloom_per_shot_deg": 1.1,
-   "blurb": "Two hits kill up close, or one to the head. It kicks hard and holds seven."
+   "blurb": "Two hits kill up close, or one to the head. It kicks hard and holds seven.",
+   "recoil_pattern": [[1, 0.4], [1, -0.5]]
   }
  ],
  "attachments": [

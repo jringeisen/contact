@@ -229,7 +229,7 @@ func _draw_crosshair(c: Vector2, st: PlayerState) -> void:
 	if st.sprinting or alpha <= 0 or st.busy():
 		return
 	# The gap shows the real shot cone.
-	var gap := tan(deg_to_rad(soldier.current_spread())) / tan(deg_to_rad(camera.fov) / 2) * size.y / 2
+	var gap := tan(deg_to_rad(soldier.current_spread() + (soldier.weapon.pellet_spread if soldier.weapon.pellets > 1 else 0.0))) / tan(deg_to_rad(camera.fov) / 2) * size.y / 2
 	gap = maxf(gap, 5)
 	var ink := INK
 	if _pointed and _pointed.state.alive:

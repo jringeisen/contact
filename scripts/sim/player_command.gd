@@ -17,6 +17,7 @@ var reload := false
 var slot := 0  ## which gun to hold: 0 rifle, 1 pistol
 var grenade := false  ## held down: pin out. Let go: thrown
 var melee := false
+var lag := 1.0  ## how far the picture was from the tick before last to the last one, 0 to 1; down to -1 if ticks have passed since
 var seen := -1.0  ## the match tick this player was looking at, when they play from elsewhere
 var life := 0  ## which of their lives this was meant for
 

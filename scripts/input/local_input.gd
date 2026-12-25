@@ -9,7 +9,12 @@ var enabled := false
 var yaw := 0.0
 var pitch := 0.0
 
-var _settle := 0.0  ## recoil climb still to settle back, radians
+var _settle := Vector2.ZERO  ## recoil still to settle back, radians: side, up
+var _rise := Vector2.ZERO  ## recoil on its way into the view
+var _since_kick := 99.0
+var _lag := 1.0
+var _fire_queued := false  ## clicked since the last tick
+var _click_view := Vector2.ZERO  ## where the view pointed at that moment
 var _aim_toggle := false
 var _crouch_toggle := false
 var _jump_queued := false
@@ -28,7 +33,9 @@ func attach(s: Soldier) -> void:
 func reset_view(p_yaw: float) -> void:
 	yaw = p_yaw
 	pitch = 0.0
-	_settle = 0.0
+	_settle = Vector2.ZERO
+	_rise = Vector2.ZERO
+	_fire_queued = false
 	_aim_toggle = false
 	_crouch_toggle = false
 	_slot = 0
@@ -38,13 +45,16 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not enabled:
 		return
 	if event is InputEventMouseMotion:
-		var zoom := lerpf(1.0, 0.84 / soldier.weapon.aim_zoom(), soldier.state.aim_amount)
+		var aim := soldier.shown_aim()
+		var zoom := lerpf(1.0, Tuning.gunplay().aim_sensitivity / soldier.weapon.aim_zoom(), aim * aim * (3 - 2 * aim))  # eased like the zoom itself
 		var k: float = BASE_SENSITIVITY * Settings.sensitivity * zoom
-		yaw = wrapf(yaw - event.screen_relative.x * k, -PI, PI)
+		var dx: float = -event.screen_relative.x * k
+		yaw = wrapf(yaw + dx, -PI, PI)
 		var dy: float = -event.screen_relative.y * k
 		pitch = clampf(pitch + dy, -1.5, 1.5)
-		if dy < 0.0:  # the player is already pulling the recoil down, so do not settle it twice
-			_settle = maxf(0.0, _settle + dy)
+		# What the player pulls back themselves must not settle a second time.
+		_settle.y = _less(_settle.y, dy)
+		_settle.x = _less(_settle.x, dx)
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
 			KEY_SPACE:
@@ -61,6 +71,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_V: _melee_queued = true
 			KEY_1: _slot = 0
 			KEY_2: _slot = 1
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		_fire_queued = true
+		_click_view = Vector2(yaw, pitch)
 	elif event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		# One flick of a wheel can send many steps; count them as one.
 		if Time.get_ticks_msec() - _wheel_at > 250:
@@ -68,11 +81,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		_wheel_at = Time.get_ticks_msec()
 
 
-func command(delta: float) -> PlayerCommand:
+func command(_delta: float) -> PlayerCommand:
 	var c := PlayerCommand.new()
 	if enabled:
 		c.move = Vector2(_axis(KEY_A, KEY_D), _axis(KEY_S, KEY_W))
-		c.fire = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+		c.fire = _fire_queued or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
 		c.sprint = Input.is_physical_key_pressed(KEY_SHIFT)
 		if c.sprint and c.move.y > 0.0:
 			_crouch_toggle = false
@@ -89,13 +102,49 @@ func command(delta: float) -> PlayerCommand:
 	_slide_queued = false
 	_reload_queued = false
 	_melee_queued = false
-	if not c.fire and _settle > 0.0:
-		var back := minf(_settle, _settle * 9.0 * delta + 0.0004)
-		_settle -= back
-		pitch -= back
-	c.yaw = yaw
-	c.pitch = pitch
+	c.yaw = _click_view.x if _fire_queued else yaw
+	c.pitch = _click_view.y if _fire_queued else pitch
+	_fire_queued = false
+	# What was on the screen: this and everyone else's place, a little behind the rules.
+	c.lag = maxf(_lag, -1.0)
+	c.seen = soldier.game.tick - 2 + _lag
+	_lag -= 1.0  # a slow screen can have several ticks to a picture
 	return c
+
+
+## A click the rules have not got to yet.
+func click_waiting() -> bool:
+	return _fire_queued and enabled and not soldier.game.over
+
+
+func recoil_left() -> float:
+	return _settle.length()
+
+
+func _less(left: float, by: float) -> float:
+	return left if left * by >= 0.0 else (maxf(0.0, left + by) if left > 0.0 else minf(0.0, left + by))
+
+
+## Recoil moves the view, never the other way round: mouse movement is added directly above.
+func _process(delta: float) -> void:
+	_lag = Engine.get_physics_interpolation_fraction()
+	if soldier == null:
+		return
+	var t := Tuning.gunplay()
+	_since_kick += delta
+	if _rise != Vector2.ZERO:
+		var go: Vector2 = _rise * (1 - exp(-delta * t.recoil_rise_rate)) if _rise.length() > .00002 else _rise
+		_rise -= go
+		_turn(go)
+	if _settle != Vector2.ZERO and _since_kick > t.recoil_settle_after:
+		var back: Vector2 = _settle * (1 - exp(-delta * t.recoil_settle_rate)) if _settle.length() > .0002 else _settle
+		_settle -= back
+		_turn(-back)
+
+
+func _turn(by: Vector2) -> void:
+	yaw = wrapf(yaw + by.x, -PI, PI)
+	pitch = clampf(pitch + by.y, -1.5, 1.5)
 
 
 func _axis(neg: Key, pos: Key) -> float:
@@ -103,6 +152,6 @@ func _axis(neg: Key, pos: Key) -> float:
 
 
 func _on_kick(up: float, side: float) -> void:
-	pitch = clampf(pitch + up, -1.5, 1.5)
-	yaw = wrapf(yaw + side, -PI, PI)
-	_settle += up * soldier.weapon.recoil_recovery
+	_rise += Vector2(side, up)
+	_settle += Vector2(side, up) * Tuning.gunplay().recoil_settle_share
+	_since_kick = 0.0

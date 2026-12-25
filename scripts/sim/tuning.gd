@@ -1,13 +1,18 @@
 class_name Tuning
 extends RefCounted
-## The movement numbers, from data/tuning.json. A copy in the user folder wins over
-## the built-in one, and is read again whenever it is saved. When playing together,
-## everyone uses the host's numbers.
+## The movement and gunplay numbers, from data/tuning.json. A copy in the user folder
+## wins over the built-in one, lists each gun's own numbers as well, and is read again
+## whenever it is saved. When playing together, everyone uses the host's numbers.
 
 const BUILT_IN := "res://data/tuning.json"
 const OWN := "user://tuning.json"
+## What may be changed about a gun. The rest of its row says what it is.
+const GUN_KEYS := ["rpm", "head_mult", "limb_mult", "burst_gap_s", "reload_tactical_s", "reload_empty_s", "ads_ms", "sprint_to_fire_ms",
+	"move_mps", "ads_move_mps", "recoil_vertical_deg", "recoil_horizontal_deg", "hip_spread_deg", "ads_spread_deg", "bloom_per_shot_deg", "pellet_spread_deg"]
 
 static var move := {}
+static var guns := {}  ## gun id -> its changed numbers, in the weapon table's own words
+static var _gunplay := {}
 static var _stamp := -1  ## when the files were last changed
 
 
@@ -18,13 +23,21 @@ static func movement() -> Dictionary:
 	return move
 
 
+static func gunplay() -> Dictionary:
+	if _gunplay.is_empty():
+		reload()
+	return _gunplay
+
+
 static func reload() -> void:
 	var base := _read(BUILT_IN)
 	var own := _read(OWN)
 	move = base.get("movement", {}).duplicate()
+	_gunplay = base.get("gunplay", {}).duplicate()
+	guns = {}
 	# A copy kept from another version would hide new numbers.
 	if own.get("version", "") == _version():
-		_apply(own.get("movement"))
+		_apply_all(own)
 	_stamp = _changed()
 
 
@@ -36,10 +49,34 @@ static func poll() -> bool:
 	return true
 
 
+## Everything another computer needs to play by the same numbers.
+static func shared() -> Dictionary:
+	return {"movement": movement(), "gunplay": gunplay(), "guns": guns}
+
+
 ## Takes numbers from another computer. Only known ones of the right kind count.
 static func adopt(from: Variant) -> void:
+	var ours := [_read(OWN).get("version", "")]
 	reload()
-	_apply(from)
+	if ours[0] == _version():  # start from the built-in numbers, not our own copy
+		var base := _read(BUILT_IN)
+		move = base.movement.duplicate()
+		_gunplay = base.gunplay.duplicate()
+		guns = {}
+	_apply_all(from)
+
+
+## A gun's row with any changed numbers in it.
+static func gun(row: Dictionary) -> Dictionary:
+	movement()  # loads them
+	if row.is_empty() or not guns.has(row.id):
+		return row
+	var out := row.duplicate(true)
+	out.merge(guns[row.id], true)
+	if out.has("damage"):
+		for i in mini(out.damage_steps.size(), out.damage.size()):
+			out.damage_steps[i].damage = out.damage[i]
+	return out
 
 
 ## Writes a copy to edit and returns where it is.
@@ -48,7 +85,14 @@ static func write_copy() -> String:
 		var f := FileAccess.open(OWN, FileAccess.WRITE)
 		if f == null:
 			return ""
-		f.store_string(JSON.stringify({"version": _version(), "movement": movement()}, " ", false))
+		var all := {}
+		for row: Dictionary in Armory.table().weapons:
+			var mine := {"damage": row.damage_steps.map(func(d: Dictionary) -> float: return d.damage)}
+			for key: String in GUN_KEYS:
+				if row.has(key):
+					mine[key] = row[key]
+			all[row.id] = mine
+		f.store_string(JSON.stringify({"version": _version(), "movement": movement(), "gunplay": gunplay(), "guns": all}, " ", false))
 		f.close()
 		_stamp = _changed()
 	return ProjectSettings.globalize_path(OWN)
@@ -58,16 +102,43 @@ static func _version() -> String:
 	return ProjectSettings.get_setting("application/config/version")
 
 
-static func _apply(from: Variant) -> void:
+static func _number(v: Variant) -> bool:
+	return (v is float or v is int) and is_finite(v)
+
+
+static func _apply_all(from: Variant) -> void:
 	if not from is Dictionary:
 		return
-	for key: String in move:
+	_apply(move, from.get("movement"))
+	_apply(_gunplay, from.get("gunplay"))
+	var theirs: Variant = from.get("guns")
+	if not theirs is Dictionary:
+		return
+	for row: Dictionary in Armory.table().weapons:
+		var mine: Variant = theirs.get(row.id)
+		if not mine is Dictionary:
+			continue
+		var kept := {}
+		for key: String in GUN_KEYS:
+			if row.has(key) and _number(mine.get(key)):
+				var least := 1.0 if key == "rpm" or key.ends_with("_ms") else (.05 if key.begins_with("reload") or key.ends_with("_mps") else 0.0)
+				kept[key] = clampf(mine[key], least, 5000.0)
+		var hurt: Variant = mine.get("damage")
+		if hurt is Array and hurt.size() == row.damage_steps.size() and hurt.all(_number):
+			kept.damage = hurt.map(func(d: float) -> float: return clampf(d, 0.0, 1000.0))
+		guns[row.id] = kept
+
+
+static func _apply(to: Dictionary, from: Variant) -> void:
+	if not from is Dictionary:
+		return
+	for key: String in to:
 		var v: Variant = from.get(key)
-		if move[key] is bool:
+		if to[key] is bool:
 			if v is bool:
-				move[key] = v
-		elif (v is float or v is int) and is_finite(v):
-			move[key] = clampf(v, 0.0, 200.0)
+				to[key] = v
+		elif _number(v):
+			to[key] = clampf(v, 0.0, 200.0)
 
 
 static func _read(path: String) -> Dictionary:

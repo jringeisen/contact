@@ -60,9 +60,13 @@ var reserve := 0
 var aim_amount := 0.0  ## 0 hip, 1 fully aimed
 var reload_left := 0.0
 var reload_total := 0.0
+var reload_loaded := false  ## the rounds are in, and only the last of the movement is left
 var fire_cooldown := 0.0
 var sprint_lock := 0.0  ## time until the gun is up after sprinting
 var bloom := 0.0
+var spray := 0  ## shots since the recoil pattern last began again
+var since_shot := 9.0
+var eye_before := Vector3.ZERO  ## where the eye was a tick ago
 var shots_fired := 0
 
 var slot := 0  ## gun in hand: 0 rifle, 1 pistol

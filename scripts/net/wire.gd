@@ -26,12 +26,13 @@ static func pack_commands(round_id: int, commands: Array) -> PackedByteArray:
 		b.put_float(cmd.yaw)
 		b.put_float(cmd.pitch)
 		b.put_float(cmd.seen)
+		b.put_u8(roundi((clampf(cmd.lag, -1, 1) + 1) * 127.5))
 	return b.data_array
 
 
 ## The commands in a packet, or none if anything about it is wrong.
 static func unpack_commands(data: PackedByteArray, round_id: int) -> Array:
-	if data.size() < 6 or data[0] != round_id or data[1] > SEND_AGAIN or data.size() != 6 + data[1] * 20:
+	if data.size() < 6 or data[0] != round_id or data[1] > SEND_AGAIN or data.size() != 6 + data[1] * 21:
 		return []
 	var b := StreamPeerBuffer.new()
 	b.data_array = data
@@ -49,6 +50,7 @@ static func unpack_commands(data: PackedByteArray, round_id: int) -> Array:
 		cmd.yaw = b.get_float()
 		cmd.pitch = b.get_float()
 		cmd.seen = b.get_float()
+		cmd.lag = b.get_u8() / 127.5 - 1
 		if not (cmd.move.is_finite() and is_finite(cmd.yaw) and is_finite(cmd.pitch) and is_finite(cmd.seen)):
 			return []
 		out.append([first + n, cmd])

@@ -1,5 +1,5 @@
 {
- "note": "Every number for how movement feels. Metres, seconds, degrees. Saved changes apply at once in a game you play alone. Speeds are multiplied by the gun's own speed divided by run_speed.",
+ "note": "Every number for how movement and gunplay feel. Each gun has its own numbers in weapons.json; a copy made in the game lists those too. Metres, seconds, degrees. Saved changes apply at once in a game you play alone. Speeds are multiplied by the gun's own speed divided by run_speed.",
  "movement": {
   "advanced_movement": true,
   "run_speed": 4.8,
@@ -47,5 +47,21 @@
   "mantle_low": 0.05,
   "mantle_up_speed": 7.0,
   "mantle_exit_speed": 5.0
+ },
+ "gunplay": {
+  "aim_sensitivity": 0.84,
+  "hip_still": 0.7,
+  "hip_moving": 0.5,
+  "hip_crouched": 0.75,
+  "hip_air_deg": 2.0,
+  "bloom_max_deg": 2.0,
+  "bloom_recover": 6.0,
+  "recoil_random": 0.1,
+  "recoil_reset": 0.3,
+  "recoil_rise_rate": 45.0,
+  "recoil_settle_after": 0.12,
+  "recoil_settle_share": 0.9,
+  "recoil_settle_rate": 12.0,
+  "view_kick": 1.0
  }
 }

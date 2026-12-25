@@ -94,4 +94,4 @@ func _process(delta: float) -> void:
 	text += "\n\n%.1f m/s (top %.1f), up %.1f\n%s%s, %.2f m above ground level\nenergy %d%%, advanced movement %s (F4)" % [speed, _top, st.velocity.y,
 			movement_name(st), ", aiming" if st.aim_amount > .5 else "", st.position.y, st.energy * 100, "on" if Tuning.movement().advanced_movement else "off"]
 	text += "\nspread %.2f°\nrecoil: aim %.2f°, gun %.3f\ndamage dealt %s, taken %s\nlast kill %s" % [_player.current_spread(),
-			rad_to_deg(_input._settle), _view._kick, _dealt, _taken, _kill]
+			rad_to_deg(_input.recoil_left()), _view._kick, _dealt, _taken, _kill]

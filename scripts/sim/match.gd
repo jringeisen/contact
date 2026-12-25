@@ -26,7 +26,7 @@ var score_limit := 30
 var over := false
 var tick := 0
 var salt := randi()  ## makes the scatter of shots differ between rounds
-var past := {}  ## Soldier -> their last [feet, height], newest last; kept only when someone plays from elsewhere
+var past := {}  ## Soldier -> their last [feet, height], newest last
 var rescues := 0  ## times the out-of-bounds safety net was needed (should stay 0)
 
 
@@ -36,6 +36,7 @@ func add_soldier(p_name: String, team: int, bot: bool, weapon: WeaponStats = nul
 			sidearm if sidearm else WeaponStats.from_table("glock"))
 	s.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
 	soldiers.append(s)
+	past[s] = []
 	add_child(s)
 	return s
 
