@@ -66,6 +66,7 @@ func _ready() -> void:
 	add_child(level)
 	game = Yard.new()
 	game.level = level
+	game.salt = 7  # the same scatter on every run
 	add_child(game)
 	var floor_body := StaticBody3D.new()
 	floor_body.collision_layer = Soldier.LAYER_WORLD
