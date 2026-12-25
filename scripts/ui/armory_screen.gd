@@ -363,7 +363,7 @@ func _measure(w: WeaponStats) -> Array:
 	var hits := ceili(PlayerState.MAX_HEALTH / blow)
 	return [
 		["Damage", "%d (%d %s)" % [blow, hits, "hit" if hits == 1 else "hits"], blow / 145.0],
-		["Fire rate", "%d / min" % w.rounds_per_minute, w.rounds_per_minute / 900.0],
+		["Fire rate", "%d / min" % w.rounds_per_minute, w.rounds_per_minute / 1100.0],
 		["Damage at 50 m", "%d (%d hits)" % [far, ceili(PlayerState.MAX_HEALTH / far)], far / 145.0],
 		["Recoil control", "%d" % roundi(100 / (1 + kick)), 1 / (1 + kick)],
 		["Full damage to", "%d m" % roundi(w.damage_steps[0].to_m), w.damage_steps[0].to_m / 100.0],
@@ -442,7 +442,7 @@ func _show_options() -> void:
 				_refresh(), _with("marks", mark, "" if on else m.id))
 		return
 	var fitted: String = Profile.build(_gun).attachments.get(_slot, "")
-	var plain: String = "Factory 6x scope" if _slot == "optic" and _gun == "m82" else STANDARD[_slot]
+	var plain: String = "Factory %dx scope" % Armory.weapon(_gun).default_zoom if _slot == "optic" and Armory.weapon(_gun).default_zoom > 1 else STANDARD[_slot]
 	_option({"name": plain, "mods": {}}, "", fitted == "", 1, func() -> void:
 		Profile.unfit(_gun, _slot)
 		_refresh(), _with("attachments", _slot, ""))

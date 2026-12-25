@@ -47,11 +47,13 @@ func _ready() -> void:
 func shot_of(gun: WeaponStats) -> String:
 	if gun.heard_from < WeaponStats.HEARD_FROM:
 		return "shot_quiet"
-	return {"m82": "shot_heavy", "deagle": "shot_heavy", "shotgun": "shot_shotgun", "glock": "shot_pistol", "mp5": "shot_pistol"}.get(gun.id, "shot_%d" % (randi() % 3))
+	return {"m82": "shot_heavy", "deagle": "shot_heavy", "shotgun": "shot_shotgun", "glock": "shot_pistol", "mp5": "shot_pistol",
+			"m24": "shot_heavy", "svd": "shot_heavy", "m1014": "shot_shotgun", "scorpion": "shot_pistol", "glock18": "shot_pistol"}.get(gun.id, "shot_%d" % (randi() % 3))
 
 
 func shot_pitch(gun: WeaponStats) -> float:
-	return {"ak47": .86, "m16": 1.08, "m82": .85, "deagle": 1.35, "mp5": .88}.get(gun.id, 1.0)
+	return {"ak47": .86, "m16": 1.08, "m82": .85, "deagle": 1.35, "mp5": .88,
+			"m24": 1.05, "svd": 1.18, "m1014": 1.08, "scorpion": 1.16, "glock18": 1.06, "scar": .80, "famas": 1.14, "m249": .93}.get(gun.id, 1.0)
 
 
 func _stream(sound: String) -> AudioStream:
@@ -85,7 +87,7 @@ func own_shot(gun: WeaponStats, indoors: bool) -> void:
 	var t := Tuning.feedback()
 	var quiet := gun.heard_from < WeaponStats.HEARD_FROM
 	var heavy := gun.recoil_up > 1.5
-	var small := gun.id in ["glock", "mp5"]
+	var small := gun.id in ["glock", "mp5", "scorpion", "glock18"]
 	play_ui(shot_of(gun), t.shot_db, shot_pitch(gun))
 	play_ui("action_heavy" if heavy else "action", t.action_db + (4 if quiet else 0), 1.15 if small else 1.0)
 	if quiet:

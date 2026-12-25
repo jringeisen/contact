@@ -156,7 +156,7 @@ func rifles() -> void:
 		var want := ceili(100.0 / w.damage_at(10) / w.pellets)
 		check(not r[1].state.alive and a.state.shots_fired == want, "%s kills in %d hits, %.2f s" % [id, a.state.shots_fired, t / 60.0])
 	# Holding the trigger only repeats on automatic rifles.
-	for id: String in ["m16", "m82", "shotgun", "glock"]:
+	for id: String in ["m16", "m82", "shotgun", "glock", "scar", "svd", "m24", "m1014"]:
 		var r: Array = await _range(WeaponStats.from_table(id), 10.0)
 		r[1].spawn(Vector3(40, .05, 20), 0)
 		r[2].cmd.fire = true
@@ -185,6 +185,13 @@ func rifles() -> void:
 	b[0].state.ammo = 0
 	await ticks(320)
 	check(b[0].state.ammo == 6 and b[0].state.reserve == 22 and not b[0].state.reloading(), "loads until full (%d, %d left)" % [b[0].state.ammo, b[0].state.reserve])
+	# Working the bolt limits clicks as the pump does.
+	var c: Array = await _range(WeaponStats.from_table("m24"), 10.0)
+	c[1].spawn(Vector3(40, .05, 20), 0)
+	for i in 144:
+		c[2].cmd.fire = i % 6 < 3
+		await ticks(1)
+	check(c[0].state.shots_fired == 2, "bolt: %d shots in 2.4 s of fast clicking" % c[0].state.shots_fired)
 	# Stat maths, from the design's own formula.
 	var base := WeaponStats.from_table("m4")
 	var built := WeaponStats.from_table("m4", {"attachments": {"magazine": "ext", "muzzle": "supp", "barrel": "long"}, "marks": {"1": "1a"}})
