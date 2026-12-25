@@ -27,9 +27,16 @@ var _slid := 0.0  ## 1 while sliding
 var _fall := 0.0
 var _fall_dir := 1.0
 var _body_yaw := 0.0
+var _enemy := false
+var _was_alive := false
+var _was_on_floor := true
+var _was_move := PlayerState.Move.NORMAL
+var _fell := 0.0  ## downward speed on the last frame
+var _pushing := false
 
 
-func setup(s: Soldier, p_effects: Effects, side: String) -> void:
+func setup(s: Soldier, p_effects: Effects, side: String, enemy := false) -> void:
+	_enemy = enemy
 	soldier = s
 	effects = p_effects
 	add_child(_root)
@@ -45,6 +52,33 @@ func setup(s: Soldier, p_effects: Effects, side: String) -> void:
 			effects.muzzle_flash(rifle.muzzle, false)
 		for h: Dictionary in hits:
 			effects.tracer(rifle.muzzle.global_position, h.point))
+
+
+## Enemies are louder than friends, so that steps nearby mean something.
+func _loudness() -> float:
+	var t := Tuning.feedback()
+	return t.enemy_step_db if _enemy else t.friend_step_db
+
+
+## Landing, sliding and thrusting are heard too. Read from how they move, since those played
+## on another computer send no more than that.
+func _listen(st: PlayerState) -> void:
+	if st.alive and _was_alive:
+		if st.on_floor and not _was_on_floor and _fell > 2.5:
+			Sfx.play_at("land", global_position, -7 + _loudness(), 24)
+		if st.move == PlayerState.Move.SLIDE and _was_move != PlayerState.Move.SLIDE:
+			Sfx.play_at("slide", global_position, -5 + _loudness(), 26)
+		# Going up faster in the air can only be a push.
+		if not st.on_floor and not _was_on_floor and st.velocity.y > .01 - _fell:
+			if not _pushing:
+				Sfx.play_at("thrust", global_position, -5 + _loudness(), 26)
+			_pushing = true
+		elif st.on_floor or st.velocity.y < -_fell - .01:
+			_pushing = false
+	_was_alive = st.alive
+	_was_on_floor = st.on_floor
+	_was_move = st.move
+	_fell = -st.velocity.y
 
 
 ## Empty nodes that carry the pose over to the model's bones.
@@ -129,7 +163,9 @@ func _process(delta: float) -> void:
 	var before := sin(_gait)
 	_gait += delta * (speed / stride * .52 if speed > .3 else 0.0)
 	if st.alive and (st.on_floor and st.move != PlayerState.Move.SLIDE or st.move == PlayerState.Move.WALL) and speed > 2.6 and signf(before) != signf(sin(_gait)):
-		Sfx.play_at("step_%d" % (randi() % 4), global_position, -7 if st.sprinting else -13, 26)
+		var on := "metal" if st.move == PlayerState.Move.WALL else Sfx.underfoot(global_position, get_world_3d())
+		Sfx.play_at(Sfx.step_on(on), global_position, (-4 if st.sprinting else -9) + _loudness(), 26)
+	_listen(st)
 
 	var hip := lerpf(SoldierBody.HIP_Y, .50, st.crouch_amount) - .085 * pace + absf(sin(_gait)) * .035 * pace
 	hip = lerpf(lerpf(hip, .34, _slid), .90, drop)

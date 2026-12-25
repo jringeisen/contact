@@ -13,6 +13,7 @@ const GUN_KEYS := ["rpm", "head_mult", "limb_mult", "burst_gap_s", "reload_tacti
 static var move := {}
 static var guns := {}  ## gun id -> its changed numbers, in the weapon table's own words
 static var _gunplay := {}
+static var _feedback := {}
 static var _stamp := -1  ## when the files were last changed
 
 
@@ -29,15 +30,24 @@ static func gunplay() -> Dictionary:
 	return _gunplay
 
 
+## How shots, hits and movement look and sound. Each player keeps their own.
+static func feedback() -> Dictionary:
+	if _feedback.is_empty():
+		reload()
+	return _feedback
+
+
 static func reload() -> void:
 	var base := _read(BUILT_IN)
 	var own := _read(OWN)
 	move = base.get("movement", {}).duplicate()
 	_gunplay = base.get("gunplay", {}).duplicate()
+	_feedback = base.get("feedback", {}).duplicate()
 	guns = {}
 	# A copy kept from another version would hide new numbers.
 	if own.get("version", "") == _version():
 		_apply_all(own)
+		_apply(_feedback, own.get("feedback"))
 	_stamp = _changed()
 
 
@@ -92,7 +102,7 @@ static func write_copy() -> String:
 				if row.has(key):
 					mine[key] = row[key]
 			all[row.id] = mine
-		f.store_string(JSON.stringify({"version": _version(), "movement": movement(), "gunplay": gunplay(), "guns": all}, " ", false))
+		f.store_string(JSON.stringify({"version": _version(), "movement": movement(), "gunplay": gunplay(), "feedback": feedback(), "guns": all}, " ", false))
 		f.close()
 		_stamp = _changed()
 	return ProjectSettings.globalize_path(OWN)
@@ -138,7 +148,7 @@ static func _apply(to: Dictionary, from: Variant) -> void:
 			if v is bool:
 				to[key] = v
 		elif _number(v):
-			to[key] = clampf(v, 0.0, 200.0)
+			to[key] = clampf(v, -80.0 if key.ends_with("_db") else 0.0, 200.0)
 
 
 static func _read(path: String) -> Dictionary:

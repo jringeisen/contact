@@ -49,6 +49,7 @@ var _burst_left := 0  ## shots still to come from one click
 var _melee_ask := 0.0
 var _had_sprint_down := false
 var _shown_eye := Vector3.ZERO  ## where the player saw this tick from
+var _height_before := 0.0  ## of the eye, a tick ago
 var _aim_step := 0.0  ## change in aim on the last tick
 var _had_grenade_down := false
 var _rng := RandomNumberGenerator.new()
@@ -136,6 +137,7 @@ func spawn(at: Vector3, yaw: float) -> void:
 	global_position = at
 	state.position = at
 	state.eye_before = eye()
+	_height_before = eye_height()
 	reset_physics_interpolation()
 
 
@@ -144,6 +146,7 @@ func step(cmd: PlayerCommand, delta: float) -> void:
 		return
 	seen_at = cmd.seen
 	var eye_now := eye()
+	_height_before = eye_height()
 	_shown_eye = state.eye_before.lerp(eye_now, cmd.lag)
 	# Pressing sprint drops a reload; holding it through one does not.
 	var run := cmd.sprint and cmd.move.y > 0.0
@@ -352,6 +355,11 @@ func _load() -> void:
 func ready_to_shoot() -> bool:
 	return (state.alive and state.ammo > 0 and state.fire_cooldown <= 0.0 and state.sprint_lock == 0.0
 			and not state.sprinting and not state.reloading() and not state.busy())
+
+
+## Height of the eye between the last two ticks, as the position on screen is.
+func shown_eye_height() -> float:
+	return lerpf(_height_before, eye_height(), Engine.get_physics_interpolation_fraction())
 
 
 ## Aim as it stands between ticks, so that zooming is smooth at any frame rate.

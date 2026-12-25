@@ -3,6 +3,7 @@ extends Node3D
 ## Short-lived visuals: tracers, flashes, impact dust, bullet marks, shell cases.
 
 const MAX_MARKS := 80
+const SHELL_LIFE := 2.5
 
 var _marks: Array[Decal] = []
 var _mark_texture: Texture2D
@@ -11,7 +12,7 @@ var _tracer_mat := StandardMaterial3D.new()
 var _flash_mat := StandardMaterial3D.new()
 var _blast_mat: StandardMaterial3D
 var _puffs := {}
-var _shells: Array = []  ## [node, velocity, spin, age]
+var _shells: Array = []  ## [node, velocity, spin, age, height of the ground, bounces]
 var _shell_mesh := CylinderMesh.new()
 var _shell_mat: Material
 
@@ -101,12 +102,19 @@ func impact(point: Vector3, normal: Vector3, kind: String, bullet := true, heard
 	_puff(point, normal, tint, 5 if kind == "body" else 12, .5 if kind == "body" else .9)
 	if not bullet:
 		return
-	if kind == "metal":
-		_sparks(point, normal)
+	match kind:
+		"metal":
+			_sparks(point, normal)
+		"dirt":  # clods thrown up
+			_puff(point, normal, Color(.34, .29, .22, .9), 6, .5, 4.5, .45)
+		"wood":  # splinters
+			_chips(point, normal, Color(.62, .47, .30))
+		"hard":
+			_chips(point, normal, Color(.60, .58, .54))
 	if kind != "body":
 		_mark(point, normal)
 	if heard:
-		Sfx.play_at({"body": "impact_body", "metal": "impact_metal"}.get(kind, "impact_hard"), point, -9, 32)
+		Sfx.play_at("impact_" + (kind if kind in ["body", "metal", "wood", "dirt"] else "hard"), point, -9, 32)
 
 
 ## Gives a live grenade a body, and a sound when it bounces.
@@ -195,6 +203,33 @@ func _puff_material() -> StandardMaterial3D:
 	return _puffs["m"]
 
 
+func _chips(point: Vector3, normal: Vector3, color: Color) -> void:
+	var p := CPUParticles3D.new()
+	p.local_coords = true
+	p.one_shot = true
+	p.explosiveness = 1
+	p.amount = 6
+	p.lifetime = .45
+	p.direction = normal
+	p.spread = 40
+	p.initial_velocity_min = 1.5
+	p.initial_velocity_max = 4.5
+	p.angle_max = 360
+	var m := BoxMesh.new()
+	m.size = Vector3(.018, .006, .010)
+	if not _puffs.has(color):
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = color
+		_puffs[color] = mat
+	m.material = _puffs[color]
+	p.mesh = m
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(p)
+	p.global_position = point + normal * .02
+	p.emitting = true
+	get_tree().create_timer(.8).timeout.connect(p.queue_free)
+
+
 func _sparks(point: Vector3, normal: Vector3, amount := 9, speed := 8.0) -> void:
 	var p := CPUParticles3D.new()
 	p.local_coords = true  # otherwise they come out at the middle of the level
@@ -241,7 +276,8 @@ func eject_shell(at: Transform3D) -> void:
 	mi.global_transform = at
 	mi.rotate_object_local(Vector3.RIGHT, PI / 2)
 	var v := at.basis * Vector3(randf_range(1.6, 2.4), randf_range(1.0, 1.7), randf_range(.1, .6))
-	_shells.append([mi, v, Vector3(randf(), randf(), randf()) * 18, 0.0])
+	var down := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(at.origin + v * .25, at.origin + v * .25 + Vector3.DOWN * 5, Soldier.LAYER_WORLD))
+	_shells.append([mi, v, Vector3(randf(), randf(), randf()) * 18, 0.0, down.position.y + .006 if down else -INF, 0])
 
 
 func _process(delta: float) -> void:
@@ -251,6 +287,13 @@ func _process(delta: float) -> void:
 		s[0].global_position += s[1] * delta
 		s[0].rotate_x(s[2].x * delta)
 		s[0].rotate_z(s[2].z * delta)
-		if s[3] > .8:
+		if s[0].global_position.y < s[4] and s[1].y < 0.0:
+			s[0].global_position.y = s[4]
+			if s[5] == 0:
+				Sfx.play_at("shell_%d" % (randi() % 2), s[0].global_position, -16, 9)
+			s[5] += 1
+			s[1] = Vector3(s[1].x * .45, -s[1].y * .32 if s[5] < 3 else 0.0, s[1].z * .45)
+			s[2] = s[2] * .5 if s[5] < 3 else Vector3.ZERO
+		if s[3] > SHELL_LIFE:
 			s[0].queue_free()
-	_shells = _shells.filter(func(s: Array) -> bool: return s[3] <= .8)
+	_shells = _shells.filter(func(s: Array) -> bool: return s[3] <= SHELL_LIFE)

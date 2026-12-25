@@ -169,7 +169,7 @@ func _begin(info: Dictionary) -> void:
 			else:
 				_give_to_bot(s)
 		var v := SoldierView.new()
-		v.setup(s, effects, current.sides[s.state.team])
+		v.setup(s, effects, current.sides[s.state.team], s.state.team != player.state.team)
 		_round.add_child(v)
 	for s in current.soldiers:
 		s.fired.connect(_on_fired.bind(s))
@@ -281,8 +281,8 @@ func _near_miss(from: Vector3, to: Vector3) -> void:
 
 func _on_killed(victim: Soldier, killer: Soldier, headshot: bool, how: String) -> void:
 	if killer == player and victim != player:
-		var what: String = {"grenade": "Grenade kill", "melee": "Melee kill"}.get(how, "Headshot kill" if headshot else "Kill")
-		_earn(what, "kill", "headshot_bonus" if headshot else "", how == "shot")
+		var what: String = {"grenade": "Blew up %s", "melee": "Struck down %s"}.get(how, "Headshot on %s" if headshot else "Killed %s")
+		_earn(what % victim.state.name, "kill", "headshot_bonus" if headshot else "", how == "shot")
 
 
 ## Pays the player from the table and gives the same event's XP to the gun in hand,

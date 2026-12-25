@@ -37,7 +37,18 @@ var _kick := 0.0
 var _kick_v := 0.0
 var _twist := 0.0
 var _early := 0.0  ## time left for the tick to catch up with a shot already shown
-var _dip := 0.0
+var _dip := 0.0  ## the head's give on landing, a spring
+var _dip_v := 0.0
+var _lift := 0.0  ## the gun's own lag behind jumps and landings, a spring
+var _lift_v := 0.0
+var _rise := 0.0  ## 1 going up fast, -1 coming down fast
+var _roll := 0.0  ## the camera's jolt with each shot, a spring
+var _roll_v := 0.0
+var _free := 0.0  ## 1 while busy hands take the sight off the bullet's line
+var _doing := []  ## what the hands are at; when it changes, the old pose fades into the new one
+var _fade := 0.0
+var _last_pose := []  ## [position, rotation, left hand's hold, magazine] as last shown
+var _fade_from := []
 var _shake := 0.0
 var _dead := 0.0
 var _step_side := 1.0
@@ -45,6 +56,8 @@ var _time := 0.0
 var _shown: WeaponStats
 var _side := "us"
 var _tipped := 0.0  ## shotgun rolled over for loading
+var _reload_left := 0.0
+var _fresh := true  ## another gun has just come up, so there is no pose to fade from
 var _reload_at := 0.0  ## progress on the last frame, to time the sounds
 
 
@@ -55,7 +68,8 @@ func setup(s: Soldier, p_input: LocalInput, p_effects: Effects, side: String) ->
 	effects = p_effects
 	s.fired.connect(_on_fired)
 	s.landed.connect(func(speed: float) -> void:
-		_dip = minf(.12, speed * .016)
+		_dip_v += minf(3.0, speed * .4) * Tuning.feedback().landing_dip
+		_lift_v -= minf(1.3, speed * .17) * Tuning.feedback().poses
 		Sfx.play_ui("land", -10))
 	s.damaged.connect(func(amount: float, _from: Vector3) -> void:
 		_shake = minf(1.0, _shake + amount / 45.0)
@@ -68,9 +82,10 @@ func setup(s: Soldier, p_input: LocalInput, p_effects: Effects, side: String) ->
 			Sfx.play_ui("pin", -6)
 		elif act == PlayerState.Act.MELEE:
 			Sfx.play_ui("swing", -6))
-	s.moved.connect(func(how: String) -> void:  # stand-ins until movement has sounds of its own
-		var cue: Array = {"thrust": ["swing", -7, .7], "slide": ["land", -9, 1.2], "jump": ["step_0", -16, 1.0]}.get(how, ["step_1", -12, 1.0])
-		Sfx.play_ui(cue[0], cue[1], cue[2]))
+	s.moved.connect(func(how: String) -> void:
+		var cue: Array = {"thrust": ["thrust", -9], "slide": ["slide", -8], "wall": ["step_metal_0", -10]}.get(how, ["jump", -12])
+		Sfx.play_ui(cue[0], cue[1])
+		_lift_v -= {"thrust": .7, "jump": .4, "mantle": .8}.get(how, 0.0) * Tuning.feedback().poses)
 	s.struck.connect(func(_at: Vector3, _n: Vector3, kind: String) -> void:
 		if kind != "none":
 			_shake = minf(1.0, _shake + .45))
@@ -89,6 +104,8 @@ func _ready() -> void:
 ## Shows the gun in hand. Both are built at the spawn, so switching never stutters.
 func _show_weapon() -> void:
 	_shown = soldier.weapon
+	_fresh = true
+	_fade = 0.0
 	for old: WeaponStats in _models.keys():
 		if old not in soldier.guns:
 			_models[old].queue_free()
@@ -169,10 +186,12 @@ func _on_fired(_from: Vector3, hits: Array) -> void:
 ## Everything about a shot that does not depend on what it hits. On a fast screen this
 ## can come a frame or two before the tick that fires, so that a click never waits.
 func _show_shot() -> void:
-	Sfx.play_ui(Sfx.shot_of(_shown), -7, Sfx.shot_pitch(_shown))
+	var up := PhysicsRayQueryParameters3D.create(camera.global_position, camera.global_position + Vector3.UP * 9, Soldier.LAYER_WORLD)
+	Sfx.own_shot(_shown, not get_world_3d().direct_space_state.intersect_ray(up).is_empty())
 	var strength := sqrt(_shown.recoil_up / .42)
 	_kick_v += 1.35 * strength * Tuning.gunplay().view_kick
 	_twist = randf_range(-1, 1)
+	_roll_v += deg_to_rad(Tuning.feedback().camera_roll_deg) * 38.0 * strength * (1.0 if _twist > 0 else -1.0)
 	_shake = minf(1.0, _shake + .05 * strength)
 	if _shown.shows_flash and not _through_scope():
 		effects.muzzle_flash(rifle.muzzle, true)
@@ -214,7 +233,7 @@ func _process(delta: float) -> void:
 	_bob += delta * (3.6 + speed * 1.05) * (1.0 if speed > .5 else 0.0)
 	_bob_amount = lerpf(_bob_amount, clampf(speed / 5.0, 0, 1.4), 1 - exp(-delta * 9))
 	if speed > 1.0 and signf(sin(_bob)) != signf(before):
-		Sfx.play_ui("step_%d" % (randi() % 4), -23 + speed * 1.3 - st.crouch_amount * 6)
+		Sfx.play_ui(Sfx.step_on("metal" if st.move == PlayerState.Move.WALL else Sfx.underfoot(feet, get_world_3d())), -23 + speed * 1.3 - st.crouch_amount * 6)
 
 	_dead = move_toward(_dead, 0.0 if st.alive else 1.0, delta * (2.2 if not st.alive else 99.0))
 	# Lean away from a wall being run along, and slightly into a slide.
@@ -225,16 +244,25 @@ func _process(delta: float) -> void:
 		lean = -.035
 	_tilt = lerpf(_tilt, lean, 1 - exp(-delta * 12))
 	_slid = lerpf(_slid, 1.0 if st.move == PlayerState.Move.SLIDE else 0.0, 1 - exp(-delta * 12))
-	_dip = lerpf(_dip, 0, 1 - exp(-delta * 9))
+	_rise = lerpf(_rise, 0.0 if st.on_floor or not st.alive else clampf(soldier.velocity.y / 6.0, -1, 1), 1 - exp(-delta * 12))
+	var steps := maxi(1, ceili(delta / .008))
+	for i in steps:
+		var h := delta / steps
+		_dip_v += (-_dip * 180 - _dip_v * 21) * h
+		_dip += _dip_v * h
+		_lift_v += (-_lift * 150 - _lift_v * 15) * h
+		_lift += _lift_v * h
+		_roll_v += (-_roll * 300 - _roll_v * 24) * h
+		_roll += _roll_v * h
 	_shake = move_toward(_shake, 0, delta * 3.2)
 	var ease_dead := _dead * _dead * (3 - 2 * _dead)
-	var bob_y := absf(sin(_bob)) * .028 * _bob_amount
-	global_position = feet + Vector3.UP * (lerpf(soldier.eye_height(), .28, ease_dead) + (bob_y - _dip) * (1 - aim))
+	var bob_y: float = absf(sin(_bob)) * .028 * _bob_amount * Tuning.feedback().bob
+	global_position = feet + Vector3.UP * (lerpf(soldier.shown_eye_height(), .28, ease_dead) + (bob_y - _dip) * (1 - aim))
 	var view := Vector2(input.yaw, input.pitch)
 	global_rotation = Vector3(view.y, view.x, 0)
-	# Shaking only rolls and shifts the camera. If it turned, shots would miss the crosshair.
+	# Shaking and shots only roll and shift the camera. If they turned it, shots would miss the crosshair.
 	camera.position = Vector3(sin(_time * 39 + 1), sin(_time * 47), 0) * .008 * _shake * (1 - aim)
-	camera.rotation = Vector3(0, 0, sin(_bob) * .0035 * _bob_amount + _tilt + ease_dead * .9 + sin(_time * 31) * .008 * _shake)
+	camera.rotation = Vector3(0, 0, sin(_bob) * .0035 * _bob_amount + _tilt + ease_dead * .9 + sin(_time * 31) * .008 * _shake + _roll)
 
 	var zoom := lerpf(1.0, _shown.aim_zoom(), aim) * lerpf(1.0, .94, maxf(_sprint, _slid * (1 - aim))) * (1 - _kick * .25)
 	camera.fov = rad_to_deg(2 * atan(tan(deg_to_rad(Settings.fov) / 2) * 9.0 / 16.0 / zoom))
@@ -262,14 +290,17 @@ func _pose_gun(delta: float, view: Vector2, speed: float, aim: float) -> void:
 	var pos := (PISTOL_HIP if pistol else HIP).lerp(Vector3(0, -rifle.sight_y, PISTOL_AIM_AT if pistol else (AIM_AT - .12 if rifle.pumped else AIM_AT)), aim)
 	pos += Vector3(0, -.018, .015) * st.crouch_amount * (1 - aim)
 	var rot := Vector3(-rifle.sight_tilt * aim, .035 * (1 - aim), 0)
-	pos += Vector3(sin(_bob) * .011, -absf(cos(_bob)) * .010, 0) * _bob_amount * loose
+	var t := Tuning.feedback()
+	pos += Vector3(sin(_bob) * .011, -absf(cos(_bob)) * .010, 0) * _bob_amount * loose * t.bob
 	pos += Vector3(sin(_time * .9) * .0016, sin(_time * 1.7) * .0022, 0) * loose
-	pos += Vector3(_sway.x * .28, -_sway.y * .28, 0) * loose
-	rot += Vector3(_sway.y * .9, _sway.x * .9, _sway.x * 1.2) * (1 - aim)
+	pos += Vector3(_sway.x * .28, -_sway.y * .28, 0) * loose * t.sway
+	rot += Vector3(_sway.y * .9, _sway.x * .9, _sway.x * 1.2) * (1 - aim) * t.sway
 	pos = pos.lerp((PISTOL_LOWERED if pistol else LOWERED) + Vector3(sin(_bob) * .03, absf(sin(_bob)) * .018, 0), _sprint)
 	rot = rot.lerp(Vector3(-.45, .25, .10 + sin(_bob) * .05) if pistol else Vector3(-.28, .85, .12 + sin(_bob) * .05), _sprint)
-	if not st.on_floor:
-		pos.y -= clampf(soldier.velocity.y * .004, -.03, .03) * loose
+	# In the air the gun trails behind, in a slide it is held canted, along a wall it leans out.
+	var still: float = (1 - aim) * t.poses
+	pos += Vector3(0, _lift - _rise * .026, 0) * still + Vector3(-.030, .012, .020) * _slid * still
+	rot += Vector3(_lift * 1.2 - _rise * .07, 0, absf(_rise) * .05 + _tilt * .8) * still + Vector3(.04, .10, .36) * _slid * still
 	pos.z += _kick * lerpf(1.0, .75, aim)
 	pos.y += _kick * .05
 	rot.x += _kick * .75 * (1 - aim)
@@ -277,7 +308,7 @@ func _pose_gun(delta: float, view: Vector2, speed: float, aim: float) -> void:
 
 	# Putting one gun away and drawing the other; clearing the way for a throw; a blow with the gun.
 	var act := st.action
-	var since_start := st.action_time()
+	var since_start := minf(st.action_total, st.action_time() + _ahead())
 	if act == PlayerState.Act.SWITCH:
 		var k := since_start / st.action_total
 		var away := smoothstep(0, Soldier.SWITCH_AT, k) * (1 - smoothstep(Soldier.SWITCH_AT, 1, k))
@@ -321,13 +352,31 @@ func _pose_gun(delta: float, view: Vector2, speed: float, aim: float) -> void:
 	elif rifle.pumped:
 		hold = HandModel.moved(hold, Vector3(0, 0, rifle.bolt_travel * pulled_back))
 	rifle.bolt.position.z = rifle.bolt_travel * pulled_back
+	# Reloads and blows can stop at any point; the hands then travel back rather than jump.
+	var doing := [act in [PlayerState.Act.SWITCH, PlayerState.Act.MELEE], st.reloading()]
+	var again := st.reloading() and st.reload_left > _reload_left + .05
+	_reload_left = st.reload_left
+	if _last_pose and (doing != _doing or again) and not _fresh:
+		_fade = 1.0
+		_fade_from = [_last_pose[0] - pos, _last_pose[1] - rot, _last_pose[2], _last_pose[3]]
+	_doing = doing
+	_fresh = false
+	if _fade > 0.0:
+		_fade = maxf(0.0, _fade - delta / .14)
+		hold = HandModel.between(hold, _fade_from[2], _smooth(_fade))
+		rifle.magazine.position = rifle.magazine.position.lerp(_fade_from[3], _smooth(_fade))
 	_left_hand.take(hold)
 	_left_hand.visible = _low < .15
 	_left_arm.visible = _left_hand.visible
-	if act == PlayerState.Act.NONE and not st.reloading():
-		# However the gun moves, its sight stays on the line the bullet takes.
-		var sight := pos + Basis.from_euler(rot) * Vector3(0, rifle.sight_y, 0)
-		pos -= Vector3(sight.x, sight.y, 0) * aim * (1 - _sprint)
+	# However the gun moves, its sight stays on the line the bullet takes.
+	var busy := act != PlayerState.Act.NONE or st.reloading()
+	_free = move_toward(_free, 1.0 if busy else 0.0, delta / .1)
+	var sight := pos + Basis.from_euler(rot) * Vector3(0, rifle.sight_y, 0)
+	pos -= Vector3(sight.x, sight.y, 0) * aim * (1 - _sprint) * (1 - _free)
+	if _fade > 0.0:
+		pos += _fade_from[0] * _smooth(_fade) * (1 - aim)
+		rot += _fade_from[1] * _smooth(_fade) * (1 - aim)
+	_last_pose = [pos, rot, hold, rifle.magazine.position]
 	_gun.position = pos
 	_gun.rotation = rot
 	var back := _gun.transform.affine_inverse()
@@ -343,7 +392,7 @@ func _pose_reload(st: PlayerState, pulled_back: float) -> Array:
 	# Motion is laid out for the M4's timing and stretched to fit the others.
 	var empty := absf(st.reload_total - _shown.reload_empty_time) < .001
 	var total := 2.7 if empty else 2.1
-	var t := (st.reload_total - st.reload_left) / st.reload_total * total
+	var t := minf(1.0, (st.reload_total - st.reload_left + _ahead()) / st.reload_total) * total
 	for cue: Array in [[.32, "mag_out"], [1.28, "mag_in"], [2.10, "rack"]]:
 		if _reload_at < cue[0] and t >= cue[0]:
 			Sfx.play_ui(cue[1], -6)
@@ -369,7 +418,7 @@ func _pose_reload(st: PlayerState, pulled_back: float) -> Array:
 
 ## Loading a shotgun: roll it over and thumb one shell after another into the tube.
 func _pose_shells(st: PlayerState) -> Array:
-	var t := (st.reload_total - st.reload_left) / st.reload_total
+	var t := minf(1.0, (st.reload_total - st.reload_left + _ahead()) / st.reload_total)
 	if _reload_at < .62 and t >= .62:
 		Sfx.play_ui("shell_in", -7)
 	_reload_at = t
@@ -397,6 +446,11 @@ func _pose_throw(act: PlayerState.Act, t: float) -> void:
 		var down := smoothstep(.12, .42, t)
 		_throw_arm.position = held.lerp(Vector3(-.09, -.10, -.60), out).lerp(Vector3(-.16, -.50, -.45), down)
 		_throw_arm.rotation = Vector3(-.40 * out, .1, -.15 * out)
+
+
+## Time since the last tick, so that hands move on every picture of a fast screen.
+func _ahead() -> float:
+	return Engine.get_physics_interpolation_fraction() / Engine.physics_ticks_per_second
 
 
 func _smooth(x: float) -> float:

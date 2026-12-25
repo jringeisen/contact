@@ -1,6 +1,8 @@
 extends Node
 ## Plays sounds from small pools. Sounds are made by tools/make_audio.py.
 
+const WALLED := "Behind walls"
+
 var _world: Array[AudioStreamPlayer3D] = []
 var _ui: Array[AudioStreamPlayer] = []
 var _next_world := 0
@@ -9,16 +11,28 @@ var _streams := {}
 
 
 func _ready() -> void:
-	for i in 32:
+	# Sounds from behind a wall lose their top end. A limiter keeps many at once from crackling.
+	AudioServer.add_bus()
+	AudioServer.set_bus_name(1, WALLED)
+	var dull := AudioEffectLowPassFilter.new()
+	dull.cutoff_hz = 1300
+	AudioServer.add_bus_effect(1, dull)
+	AudioServer.add_bus_effect(0, AudioEffectHardLimiter.new())
+	for i in 48:
 		var p := AudioStreamPlayer3D.new()
 		p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+		p.panning_strength = 1.8  # times the project setting of .5
 		p.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 		add_child(p)
 		_world.append(p)
-	for i in 12:
+	for i in 20:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		_ui.append(p)
+	# Loaded now, so that no sound is late the first time.
+	for file in ResourceLoader.list_directory("res://audio"):
+		if file.ends_with(".wav"):
+			_stream(file.get_basename())
 	var wind := AudioStreamPlayer.new()
 	var loop: AudioStreamWAV = _stream("ambience").duplicate()
 	loop.loop_mode = AudioStreamWAV.LOOP_FORWARD
@@ -46,12 +60,48 @@ func _stream(sound: String) -> AudioStream:
 	return _streams[sound]
 
 
+## Whether something solid stands between the listener and a place.
+func behind_wall(at: Vector3) -> bool:
+	var ear := get_viewport().get_camera_3d()
+	if ear == null or ear.global_position.distance_to(at) < 1.0:
+		return false
+	var to := ear.global_position
+	var from := at.move_toward(to, .25) + Vector3.UP * .15  # clear of the surface it is on
+	return not ear.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, to, Soldier.LAYER_WORLD)).is_empty()
+
+
+## What the ground here is made of: hard, metal, wood or dirt.
+func underfoot(feet: Vector3, world: World3D) -> String:
+	var hit := world.direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(feet + Vector3.UP * .3, feet + Vector3.DOWN * .5, Soldier.LAYER_WORLD))
+	return hit.collider.get_meta("surface", "hard") if hit else "hard"
+
+
+func step_on(kind: String) -> String:
+	return "step_%d" % (randi() % 4) if kind == "hard" else "step_%s_%d" % [kind, randi() % 2]
+
+
+## The player's own gun, in layers: the shot, the action, a thump and the echo.
+func own_shot(gun: WeaponStats, indoors: bool) -> void:
+	var t := Tuning.feedback()
+	var quiet := gun.heard_from < WeaponStats.HEARD_FROM
+	var heavy := gun.recoil_up > 1.5
+	var small := gun.id in ["glock", "mp5"]
+	play_ui(shot_of(gun), t.shot_db, shot_pitch(gun))
+	play_ui("action_heavy" if heavy else "action", t.action_db + (4 if quiet else 0), 1.15 if small else 1.0)
+	if quiet:
+		return
+	play_ui("thump", t.thump_db + (4 if heavy else (-5 if small else 0)), .8 if heavy else (1.25 if small else 1.0))
+	play_ui("echo_in" if indoors else "echo_out", t.echo_db + (4 if heavy else 0), .85 if heavy else 1.0)
+
+
 func play_at(sound: String, at: Vector3, db := 0.0, reach := 60.0, pitch := 1.0) -> void:
 	var p := _world[_next_world]
 	_next_world = (_next_world + 1) % _world.size()
 	p.stream = _stream(sound)
 	p.global_position = at
-	p.volume_db = db
+	var walled := behind_wall(at)
+	p.bus = WALLED if walled else "Master"
+	p.volume_db = db + (Tuning.feedback().wall_db if walled else 0.0)
 	p.unit_size = reach / 5.0
 	p.max_distance = reach * 2.5
 	p.pitch_scale = pitch * randf_range(.94, 1.06)

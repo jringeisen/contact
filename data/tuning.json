@@ -64,5 +64,24 @@
   "recoil_settle_share": 0.9,
   "recoil_settle_rate": 12.0,
   "view_kick": 1.0
+ },
+ "feedback": {
+  "shot_db": -7.0,
+  "action_db": -13.0,
+  "thump_db": -8.0,
+  "echo_db": -15.0,
+  "camera_roll_deg": 0.35,
+  "sway": 1.0,
+  "bob": 1.0,
+  "poses": 1.0,
+  "landing_dip": 1.0,
+  "hit_marker_s": 0.25,
+  "kill_marker_s": 0.45,
+  "popup_s": 2.4,
+  "hurt_flash": 0.35,
+  "heartbeat_below": 35.0,
+  "enemy_step_db": 0.0,
+  "friend_step_db": -9.0,
+  "wall_db": -5.0
  }
 }
