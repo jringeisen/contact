@@ -41,7 +41,7 @@ func _init(p_side: String) -> void:
 		_bones[_skeleton.get_bone_name(i)] = i
 	var mesh: MeshInstance3D = scene.find_children("*", "MeshInstance3D", true, false)[0]
 	if not _materials.has(model):
-		_materials[model] = [_baked(model)] if ResourceLoader.exists("res://models/%s_color.png" % model) else [_cloth(), _smooth(), _patches(model)]
+		_materials[model] = [_baked(model)] if ResourceLoader.exists("res://models/%s_color.png" % model) else [Materials.file_colours(_cloth()), Materials.file_colours(_smooth()), _patches(model)]
 	for i in mesh.mesh.get_surface_count():
 		mesh.set_surface_override_material(i, _materials[model][i])
 	mesh.custom_aabb = AABB(Vector3(-1.2, -.3, -1.2), Vector3(2.4, 2.6, 2.4))  # the pose moves well outside the modelled box

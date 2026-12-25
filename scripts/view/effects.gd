@@ -5,8 +5,9 @@ extends Node3D
 const MAX_MARKS := 80
 const SHELL_LIFE := 2.5
 
-var _marks: Array[Decal] = []
+var _marks: Array[Node3D] = []
 var _mark_texture: Texture2D
+var _mark_flat: StandardMaterial3D  ## for marks without decals
 var _tracer_mesh := BoxMesh.new()
 var _tracer_mat := StandardMaterial3D.new()
 var _flash_mat := StandardMaterial3D.new()
@@ -40,6 +41,10 @@ func _ready() -> void:
 	_blast_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	_blast_mat.billboard_keep_scale = true
 	_mark_texture = _spot([0, .28, .42, 1], [Color(.02, .02, .02, 1), Color(.04, .04, .04, .95), Color(.25, .24, .22, .5), Color(.3, .3, .3, 0)])
+	_mark_flat = StandardMaterial3D.new()
+	_mark_flat.albedo_texture = _mark_texture
+	_mark_flat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_mark_flat.roughness = 1
 	_shell_mesh.top_radius = .0035
 	_shell_mesh.bottom_radius = .0045
 	_shell_mesh.height = .036
@@ -207,6 +212,7 @@ func _puff(point: Vector3, normal: Vector3, tint: Color, amount: int, size: floa
 	curve.add_point(Vector2(0, .25 if size < 2 else .5))
 	curve.add_point(Vector2(1, 1))
 	p.scale_amount_curve = curve
+	tint = Materials.vertex(tint)
 	var fade := Gradient.new()
 	fade.set_color(0, tint)
 	fade.set_color(1, Color(tint, 0))
@@ -284,17 +290,22 @@ func _sparks(point: Vector3, normal: Vector3, amount := 9, speed := 8.0) -> void
 
 
 func _mark(point: Vector3, normal: Vector3, width := .11) -> void:
-	var d: Decal
+	var flat := Materials.simple()
+	var d: Node3D
 	if _marks.size() >= MAX_MARKS:
 		d = _marks.pop_front()
 	else:
-		d = Decal.new()
-		d.texture_albedo = _mark_texture
-		d.distance_fade_enabled = true
+		d = _flat_mark() if flat else _decal()
 		add_child(d)
 	_marks.append(d)
-	d.size = Vector3(width, .12, width)
-	d.distance_fade_begin = 28 if width < 1 else 70
+	var seen_to := 28.0 if width < 1 else 70.0
+	if flat:
+		((d as MeshInstance3D).mesh as PlaneMesh).size = Vector2(width, width)
+		d.visibility_range_end = seen_to + 10
+		point += normal * .004  # clear of the wall, or the two flicker
+	else:
+		d.size = Vector3(width, .12, width)
+		d.distance_fade_begin = seen_to
 	var side := normal.cross(Vector3.UP if absf(normal.y) < .9 else Vector3.RIGHT).normalized()
 	d.global_transform = Transform3D(Basis(side, normal, side.cross(normal)), point).rotated_local(Vector3.UP, randf() * TAU)
 
@@ -306,6 +317,22 @@ func _spring_lever(g: Grenade) -> void:
 	s[0].mesh = _lever_mesh
 	s[0].material_override = _lever_mat
 	s[1] = g.velocity * .35 + Vector3(randf_range(-1, 1), randf_range(1, 2), randf_range(-1, 1))
+
+
+func _decal() -> Decal:
+	var d := Decal.new()
+	d.texture_albedo = _mark_texture
+	d.distance_fade_enabled = true
+	return d
+
+
+## Lies on the surface, where a decal is painted onto it.
+func _flat_mark() -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = PlaneMesh.new()
+	mi.material_override = _mark_flat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
 
 
 func eject_shell(at: Transform3D) -> void:

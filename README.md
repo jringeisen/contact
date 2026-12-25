@@ -1,6 +1,6 @@
 # Contact
 
-**To play:** download the newest zip from the Releases page of this repository, open it, and move Contact to your Applications folder. It needs a Mac.
+**To play:** download the newest zip from the Releases page of this repository, open it, and move Contact to your Applications folder. It needs a Mac, Apple or Intel.
 
 A first-person shooter for the Mac, built with [Godot 4.7.2](https://godotengine.org) and GDScript.
 This version has one level (Kestrel Yard), six long guns and two pistols to buy and upgrade, grenades, melee, bots, and play together over a network.
@@ -56,6 +56,15 @@ Everything runs 60 times a second whatever the frame rate.
 - `Game._rehearse` draws every effect once behind the "Get ready" cover. Add a new effect to `Effects.rehearse`, or its first use will stutter.
 - `SteadyFrames` lowers the drawn resolution in steps, to 60% at the least, when frames take too long, and raises it again later. It undoes a step that gained nothing.
 - In `LevelBuilder`, set `casts` to false for flat trim, so that it is left out of the sun's shadow.
+
+## Intel Macs
+
+Godot 4.7.2 draws through MoltenVK 1.4.1 on Intel Macs, which crashes or shows a black screen on some of them (godotengine/godot issues 120897 and 123421).
+So `rendering_method.x86_64` in `project.godot` makes them use OpenGL instead. Apple Macs keep Metal and look as before.
+
+- `Materials.simple()` is true with OpenGL. It has no decals, so `Effects` lays marks flat on the surface. It also reads vertex and particle colours as sRGB, so pass them through `Materials.vertex`, and models with colours in the file through `Materials.file_colours`. Check any new effect with it.
+- The setting also covers Intel and AMD computers running Linux or Windows. Add `--rendering-method forward_plus` to the picture, `bench` and `firsts` commands there to see what an Apple Mac draws.
+- On an Apple Mac, `--rendering-method gl_compatibility` shows what an Intel Mac draws.
 
 ## Sound
 
@@ -138,6 +147,6 @@ Install the 4.7.2 export templates in Godot, then:
 
 Then, on a Mac with the Developer ID certificate, sign it and have Apple scan it, so that it opens without a warning:
 
-    tools/sign-mac.sh Contact-mac.zip Contact-0.14.1.zip
+    tools/sign-mac.sh Contact-mac.zip Contact-0.15.0.zip
 
-The signed zip goes on this repository's Releases page, under a tag such as `v0.14.1`.
+The signed zip goes on this repository's Releases page, under a tag such as `v0.15.0`.
