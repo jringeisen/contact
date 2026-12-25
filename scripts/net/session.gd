@@ -1,0 +1,500 @@
+class_name Session
+extends Node
+## The connection between computers playing together: finding each other, the
+## lobby, and carrying a round. One player hosts; there is no server elsewhere.
+## Everything received is checked, because anyone could be sending it.
+
+signal lobby_changed
+signal joined  ## the host let us in
+signal round_ready(info: Dictionary)  ## see plan_round
+signal ended(why: String)  ## no longer connected; "" if we chose to leave
+signal seat_left(id: int)  ## host: whoever played this soldier is gone
+signal seat_taken(id: int, person: Dictionary)  ## host: someone takes over a bot
+signal seat_named(id: int, to: String)
+
+enum { TALK, STATE, SHOTS }  ## channels
+const RELIABLE := ENetPacketPeer.FLAG_RELIABLE
+const LOOSE := ENetPacketPeer.FLAG_UNRELIABLE_FRAGMENT
+const TEAM_SIZE := 6
+const PATIENCE := 8.0  ## seconds to wait for an answer when joining
+const BIGGEST := 8192  ## bytes taken from someone who joins
+
+var hosting := false
+var lobby := {}  ## {people: [{name, team}], together, side, playing}: what every player sees
+var code := ""  ## invites from the same network
+var far_code := ""  ## invites from anywhere, once the router agrees
+var far_state := ""  ## what to tell the host about that
+var finder := Finder.new()
+var router := Router.new()
+
+var _net: ENetConnection
+var _port := 0
+var _key := 0
+var _people := {}  ## host: peer -> {name, team, loadout, seat, brain, age, known}
+var _my_team := 0
+var _host: ENetPacketPeer  ## for someone who joined
+var _hello := []
+var _waited := 0.0
+var _round := 0
+var _info := {}
+var _match: Match
+var _replica: Replica
+
+
+static func version() -> String:
+	return ProjectSettings.get_setting("application/config/version")
+
+
+static func clean_name(text: Variant) -> String:
+	var out := ""
+	if text is String:
+		for c: String in text.left(64).strip_edges():
+			if c.unicode_at(0) >= 32 and c.unicode_at(0) != 127 and out.length() < 16:
+				out += c
+	return out if out else "Player"
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	process_physics_priority = -10  # hear the news before the match moves
+	add_child(finder)
+	add_child(router)
+	router.done.connect(func(address: String, problem: String) -> void:
+		far_code = Invite.encode(address, _port, _key) if address else ""
+		far_state = "" if address else problem
+		lobby_changed.emit())
+
+
+func _exit_tree() -> void:
+	_hang_up(true)
+
+
+# --- Hosting ------------------------------------------------------------------
+
+## Opens a lobby. Returns what went wrong, or "".
+func host() -> String:
+	_net = ENetConnection.new()
+	_port = 0
+	for p in range(Invite.PORT, Invite.PORT + Invite.PORTS):
+		if _net.create_host_bound("*", p, TEAM_SIZE * 2 - 1, 3) == OK:
+			_port = p
+			break
+	if _port == 0:
+		_net = null
+		return "Could not open a game on this computer. Close other copies of Contact and try again."
+	hosting = true
+	_key = Crypto.new().generate_random_bytes(2).decode_u16(0) & 0x7fff
+	var home := Invite.home_address()
+	code = Invite.encode(home, _port, _key) if home else ""
+	finder.answer(clean_name(Settings.player_name), _port, _key)
+	_my_team = 0
+	share_lobby()
+	return ""
+
+
+## Lets friends on other networks join, by asking the router for a way in.
+func open_to_internet() -> void:
+	far_state = "Asking your router…"
+	router.open(_port)
+	lobby_changed.emit()
+
+
+## Tells everyone who is here and what the host has chosen.
+func share_lobby() -> void:
+	var people := [{"name": clean_name(Settings.player_name), "team": _team(_my_team)}]
+	for p: Dictionary in _known():
+		people.append({"name": p.name, "team": _team(p.team)})
+	lobby = {"people": people, "together": Settings.together, "side": Settings.side, "playing": _match != null and not _match.over}
+	_tell_all(["lobby", lobby])
+	lobby_changed.emit()
+
+
+## Moves someone to the other team. 0 is the host, then the others in order.
+func switch_team(i: int) -> void:
+	if i == 0:
+		_my_team = 1 - _my_team
+	else:
+		_known()[i - 1].team = 1 - _known()[i - 1].team
+	share_lobby()
+
+
+func _team(chosen: int) -> int:
+	return 0 if Settings.together else chosen
+
+
+func _known() -> Array:
+	return _people.values().filter(func(p: Dictionary) -> bool: return p.known)
+
+
+## Works out who plays in the next round, and sends it to everyone.
+## {round, salt, sides, limit, roster: [{name, team, bot, guns}], you}
+func start_round() -> void:
+	_round = (_round + 1) & 255
+	var sides := [Settings.side, Sides.other(Settings.side)]
+	var roster := [{"name": clean_name(Settings.player_name), "team": _team(_my_team), "bot": false, "guns": Profile.loadout()}]
+	for p: Dictionary in _known():
+		var team := _team(p.team)
+		if roster.filter(func(r: Dictionary) -> bool: return r.team == team).size() >= TEAM_SIZE:
+			team = 1 - team
+		p.seat = roster.size()
+		p.brain = RemoteBrain.new()
+		roster.append({"name": p.name, "team": team, "bot": false, "guns": p.loadout})
+	for team in 2:
+		var here := roster.filter(func(r: Dictionary) -> bool: return r.team == team).size()
+		var bots: int = [Settings.teammates, Settings.enemies][team] if Settings.together else Settings.bots_each
+		for i in mini(bots, TEAM_SIZE - here):
+			var side: Dictionary = Sides.ALL[sides[team]]
+			roster.append({"name": side.names[i], "team": team, "bot": true, "guns": [[side.rifle, {}], ["glock", {}]]})
+	_info = {"round": _round, "salt": randi(), "sides": sides, "limit": 30, "roster": roster, "you": 0}
+	for peer: ENetPacketPeer in _people:
+		if _people[peer].known:
+			_send_round(peer)
+	round_ready.emit(_info)
+	share_lobby()
+
+
+func _send_round(peer: ENetPacketPeer) -> void:
+	var theirs := _info.duplicate()
+	theirs.you = _people[peer].seat
+	_tell(peer, ["round", theirs])
+
+
+## The commands of whoever plays a soldier from elsewhere, or null.
+func brain_for(id: int) -> RemoteBrain:
+	for p: Dictionary in _people.values():
+		if p.seat == id:
+			return p.brain
+	return null
+
+
+## Host: passes on everything that happens in a round.
+func carry(m: Match) -> void:
+	_match = m
+	for s in m.soldiers:
+		m.past[s] = []
+		s.fired.connect(func(from: Vector3, hits: Array) -> void:
+			_event(["fired", s.state.id, from, hits], func(p: Dictionary) -> bool: return p.seat != s.state.id, SHOTS))
+		s.struck.connect(func(at: Vector3, normal: Vector3, kind: String) -> void:
+			_event(["struck", s.state.id, at, normal, kind], func(p: Dictionary) -> bool: return p.seat != s.state.id, SHOTS))
+		s.damaged.connect(func(amount: float, from: Vector3) -> void:
+			_event(["hurt", amount, from], func(p: Dictionary) -> bool: return p.seat == s.state.id))
+	m.spawned.connect(func(s: Soldier) -> void:
+		_event(["spawn", s.state.id, s.life, s.global_position, s.state.yaw, s.loadout()]))
+	m.hit_landed.connect(func(by: Soldier, victim: Soldier, head: bool, lethal: bool) -> void:
+		_event(["hit", victim.state.id, head, lethal], func(p: Dictionary) -> bool: return p.seat == by.state.id))
+	m.killed.connect(func(victim: Soldier, killer: Soldier, head: bool, how: String) -> void:
+		_event(["killed", victim.state.id, killer.state.id, head, how]))
+	m.assisted.connect(func(helper: Soldier, victim: Soldier) -> void:
+		_event(["assisted", helper.state.id, victim.state.id]))
+	m.grenade_thrown.connect(func(g: Grenade) -> void:
+		_event(["grenade", g.thrower.state.id, g.global_position, g.velocity, g.fuse]))
+	m.exploded.connect(func(at: Vector3) -> void: _event(["exploded", at]))
+	m.finished.connect(func(winner: int) -> void:
+		_event(["finished", winner, m.score])
+		share_lobby.call_deferred())
+	m.ticked.connect(_send_state)
+
+
+func _send_state() -> void:
+	if _match.tick % 2:
+		return
+	for peer: ENetPacketPeer in _people:
+		var p: Dictionary = _people[peer]
+		if p.seat >= 0:
+			peer.send(STATE, Wire.pack_match(_round, _match, _match.soldiers[p.seat], p.brain.done), LOOSE)
+
+
+## Sends something that happened to everyone in the round, or those `who` picks.
+func _event(what: Array, who := Callable(), channel := TALK) -> void:
+	for peer: ENetPacketPeer in _people:
+		var p: Dictionary = _people[peer]
+		if p.seat >= 0 and (who.is_null() or who.call(p)):
+			_tell(peer, ["event", _round, _match.tick, what], channel)
+
+
+## Host: the round is over or abandoned.
+func drop_round() -> void:
+	_match = null
+	_replica = null
+	for p: Dictionary in _people.values():
+		p.seat = -1
+
+
+func close_round() -> void:
+	drop_round()
+	if hosting:
+		_tell_all(["closed"])
+		share_lobby()
+
+
+# --- Joining ------------------------------------------------------------------
+
+func join(address: String, port: int, key: int) -> void:
+	_net = ENetConnection.new()
+	_net.create_host(1, 3)
+	_host = _net.connect_to_host(address, port, 3)
+	_hello = ["hello", version(), key, clean_name(Settings.player_name), Profile.loadout()]
+	_waited = 0.0
+	if _host == null:
+		_give_up("That address does not work.")
+
+
+func in_lobby() -> bool:
+	return hosting or not lobby.is_empty()
+
+
+func active() -> bool:
+	return _net != null
+
+
+## Someone who joined: the round to feed with news.
+func follow(r: Replica) -> void:
+	_replica = r
+	r.round_id = _round
+	r.send = func(packet: PackedByteArray) -> void:
+		if _host:
+			_host.send(STATE, packet, 0)
+
+
+## The guns to carry from the next spawn on.
+func send_loadout() -> void:
+	if _host:
+		_tell(_host, ["loadout", Profile.loadout()])
+
+
+func leave() -> void:
+	if _net:
+		_hang_up()
+		ended.emit("")
+
+
+func _give_up(why: String) -> void:
+	_hang_up()
+	ended.emit(why)
+
+
+func _hang_up(closing := false) -> void:
+	if _net:
+		for peer in _net.get_peers():
+			peer.peer_disconnect_now()
+		_net.flush()
+		_net.destroy()
+	_net = null
+	_host = null
+	_match = null
+	_replica = null
+	_people.clear()
+	lobby = {}
+	hosting = false
+	code = ""
+	far_code = ""
+	far_state = ""
+	# New ones, so that sockets and the router's way in are closed.
+	if not closing:
+		var fresh := Finder.new()
+		for c in finder.changed.get_connections():
+			fresh.changed.connect(c.callable)
+		finder.queue_free()
+		finder = fresh
+		add_child(finder)
+		var told := router.done.get_connections()
+		router.queue_free()
+		router = Router.new()
+		for c in told:
+			router.done.connect(c.callable)
+		add_child(router)
+
+
+# --- Traffic ------------------------------------------------------------------
+
+func _tell(peer: ENetPacketPeer, what: Array, channel := TALK) -> void:
+	peer.send(channel, var_to_bytes(what), RELIABLE if channel == TALK else LOOSE)
+
+
+func _tell_all(what: Array) -> void:
+	for peer: ENetPacketPeer in _people:
+		if _people[peer].known:
+			_tell(peer, what)
+
+
+func _physics_process(delta: float) -> void:
+	if _net == null:
+		return
+	if not hosting and lobby.is_empty():
+		_waited += delta
+		if _waited > PATIENCE:
+			_give_up("No answer. Check the code, and that the host's game is still open.")
+			return
+	for i in 500:  # everything that has arrived, within reason
+		var news := _net.service(0)
+		var peer: ENetPacketPeer = news[1]
+		match news[0]:
+			ENetConnection.EVENT_CONNECT:
+				peer.set_timeout(32, 4000, 8000)
+				if hosting:
+					_people[peer] = {"name": "", "team": 1, "loadout": [], "seat": -1, "brain": null, "age": 0.0, "known": false}
+				else:
+					_tell(peer, _hello)
+			ENetConnection.EVENT_DISCONNECT:
+				if hosting:
+					_gone(peer)
+				else:
+					_give_up("The host closed the game, or the connection was lost.")
+			ENetConnection.EVENT_RECEIVE:
+				var channel: int = news[3]
+				var data := peer.get_packet()
+				if hosting:
+					_from_player(peer, channel, data)
+				else:
+					_from_host(channel, data)
+			_:
+				break
+		if _net == null:  # one of those ended it
+			return
+	for peer: ENetPacketPeer in _people.keys():  # those who connect but never say who they are
+		var p: Dictionary = _people[peer]
+		p.age += delta
+		if not p.known and p.age > 5.0:
+			_people.erase(peer)
+			peer.reset()
+
+
+func _gone(peer: ENetPacketPeer) -> void:
+	var p: Dictionary = _people.get(peer, {})
+	_people.erase(peer)
+	if p.is_empty() or not p.known:
+		return
+	if p.seat >= 0 and _match:
+		_rename(p.seat, "%s (bot)" % p.name, true)
+		seat_left.emit(p.seat)
+	share_lobby()
+
+
+func _rename(id: int, to: String, bot: bool) -> void:
+	_info.roster[id].name = to
+	_info.roster[id].bot = bot
+	seat_named.emit(id, to)
+	_event(["seat_named", id, to])
+
+
+## Host: something from a player. Nothing in it is trusted.
+func _from_player(peer: ENetPacketPeer, channel: int, data: PackedByteArray) -> void:
+	if not _people.has(peer) or data.size() > BIGGEST:
+		return
+	var p: Dictionary = _people[peer]
+	if channel == STATE:
+		if p.seat >= 0:
+			p.brain.receive(Wire.unpack_commands(data, _round))
+		return
+	var what: Variant = bytes_to_var(data) if data.size() >= 4 else null
+	if not what is Array or what.is_empty() or not what[0] is String:
+		return
+	if what[0] == "hello" and not p.known and what.size() == 5:
+		var why := ""
+		if not what[2] is int or what[2] != _key:
+			why = "That code is from an earlier game. Ask the host for the new one."
+		elif not what[1] is String or what[1] != version():
+			why = "The host has version %s and you have another. You both need the same one." % version()
+		if why:
+			_tell(peer, ["no", why])
+			_people.erase(peer)
+			peer.peer_disconnect_later()
+			return
+		p.name = clean_name(what[3])
+		p.loadout = Armory.allowed_loadout(what[4])
+		# Balance the teams, for playing against each other.
+		var on_second := _known().filter(func(q: Dictionary) -> bool: return q.team == 1).size() + _my_team
+		p.team = 1 if on_second * 2 <= _known().size() + 1 else 0
+		p.known = true
+		share_lobby()
+		if _match and not _match.over:
+			_seat_late(peer)
+	elif what[0] == "loadout" and p.known and what.size() == 2:
+		p.loadout = Armory.allowed_loadout(what[1])
+		if p.seat >= 0 and _match:
+			_match.soldiers[p.seat].carry_next(p.loadout)
+
+
+## Puts someone who comes during a round, or comes back, in a bot's place.
+func _seat_late(peer: ENetPacketPeer) -> void:
+	var p: Dictionary = _people[peer]
+	var best := -1
+	for i in _info.roster.size():
+		var r: Dictionary = _info.roster[i]
+		if not r.bot:
+			continue
+		if r.name == "%s (bot)" % p.name:
+			best = i
+			break
+		if best < 0 and r.team == _team(p.team):
+			best = i
+	if best < 0:
+		return  # they wait in the lobby for the next round
+	_rename(best, p.name, false)
+	for i in _info.roster.size():
+		_info.roster[i].guns = _match.soldiers[i].loadout()
+	p.seat = best
+	p.brain = RemoteBrain.new()
+	_send_round(peer)
+	seat_taken.emit(best, p)
+
+
+## Someone who joined: something from the host.
+func _from_host(channel: int, data: PackedByteArray) -> void:
+	if channel == STATE:
+		if _replica:
+			_replica.hear_state(data)
+		return
+	var what: Variant = bytes_to_var(data) if data.size() >= 4 else null
+	if not what is Array or what.is_empty():
+		return
+	match what[0]:
+		"no":
+			_give_up(str(what[1]))
+		"lobby":
+			var first := lobby.is_empty()
+			lobby = what[1]
+			if first:
+				joined.emit()
+			lobby_changed.emit()
+		"round":
+			_round = what[1].round
+			round_ready.emit(what[1])
+		"closed":
+			drop_round()
+			joined.emit()
+		"event":
+			if _replica and what[1] == _round:
+				_happened(what[2], what[3])
+
+
+func _happened(tick: int, e: Array) -> void:
+	var r := _replica
+	var all := r.soldiers
+	match e[0]:
+		"fired":
+			r.at_tick(tick, func() -> void: all[e[1]].fired.emit(e[2], e[3]))
+		"struck":
+			r.at_tick(tick, func() -> void: all[e[1]].struck.emit(e[2], e[3], e[4]))
+		"hurt":
+			r.me.damaged.emit(e[1], e[2])
+		"spawn":
+			r.spawn_soldier(all[e[1]], e[2], e[3], e[4], e[5])
+		"hit":
+			r.hit_landed.emit(r.me, all[e[1]], e[2], e[3])
+		"killed":
+			r.fall(all[e[1]])
+			r.killed.emit(all[e[1]], all[e[2]], e[3], e[4])
+		"assisted":
+			r.assisted.emit(all[e[1]], all[e[2]])
+		"grenade":
+			r.at_tick(tick, r.show_grenade.bind(all[e[1]], e[2], e[3], e[4]))
+		"exploded":
+			r.at_tick(tick, r.show_blast.bind(e[1]))
+		"finished":
+			r.score = e[2]
+			r.over = true
+			r.finished.emit(e[1])
+		"seat_named":
+			all[e[1]].state.name = e[2]
+			seat_named.emit(e[1], e[2])

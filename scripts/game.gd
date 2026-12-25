@@ -1,0 +1,384 @@
+class_name Game
+extends Node3D
+## Wires the round, the player's input and the visuals together.
+
+var level: Level
+var current: Match
+var player: Soldier
+var input: LocalInput
+var view: FirstPersonView
+var effects: Effects
+var hud: Hud
+var menu := Menu.new()
+var armory := ArmoryScreen.new()
+var frame_info := FrameInfo.new()
+var session := Session.new()  ## the connection to others, when playing together
+var paused := false
+
+var _round: Node3D
+var _earned := 0  ## money made this round
+var _menu_camera := Camera3D.new()
+var _menu_time := 0.0
+var _away := false  ## another app is in front
+var _ui := CanvasLayer.new()
+
+
+func _ready() -> void:
+	# Only soldiers move on physics ticks; everything else is placed per frame.
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(_ui)
+	_ui.add_child(menu)
+	_ui.add_child(armory)
+	_ui.add_child(frame_info)
+	# The armory covers the whole screen, so the level behind it need not be drawn.
+	armory.visibility_changed.connect(func() -> void:
+		get_viewport().disable_3d = armory.visible
+		_limit_frames())
+	menu.visibility_changed.connect(_limit_frames)
+	Settings.changed.connect(_limit_frames)
+	_limit_frames()
+	armory.closed.connect(_on_armory_closed)
+	menu.armory_pressed.connect(func() -> void:
+		menu.hide()
+		armory.open())
+	menu.show_loading()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	level = Level.new()
+	level.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(level)
+	add_child(_menu_camera)
+	_menu_camera.fov = 50
+	Settings.changed.connect(apply_quality)
+	# The window only reaches its full-screen size some time after launch.
+	get_viewport().size_changed.connect(_scale_view)
+	apply_quality()
+	_connect_session()
+	menu.play_pressed.connect(start_round)
+	menu.resume_pressed.connect(func() -> void: set_paused(false))
+	menu.quit_round_pressed.connect(leave_round)
+	leave_round()
+
+
+func apply_quality() -> void:
+	var q: int = Settings.quality
+	var env := level.environment
+	env.ssao_enabled = q >= 1
+	env.ssao_intensity = 2.2
+	env.ssao_radius = 1.1
+	env.ssil_enabled = q >= 2
+	env.volumetric_fog_enabled = q >= 2
+	env.volumetric_fog_density = .008
+	env.volumetric_fog_albedo = Color(.9, .88, .84)
+	env.volumetric_fog_sky_affect = .2
+	env.glow_enabled = q >= 1
+	level.sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if q >= 1 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	# Soft shadows and contact shading are the two dearest effects per pixel.
+	RenderingServer.directional_soft_shadow_filter_set_quality([RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW,
+			RenderingServer.SHADOW_QUALITY_SOFT_LOW, RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM][q])
+	RenderingServer.directional_shadow_atlas_set_size([2048, 3072, 4096][q], true)
+	level.sun.light_angular_distance = .5 if q >= 2 else 0.0  # above 0, shadows widen with distance at extra cost
+	RenderingServer.environment_set_ssao_quality(RenderingServer.ENV_SSAO_QUALITY_MEDIUM if q >= 2 else RenderingServer.ENV_SSAO_QUALITY_VERY_LOW,
+			true, .5, 2, 30, 80)
+	get_viewport().msaa_3d = Viewport.MSAA_2X if q >= 2 else Viewport.MSAA_DISABLED
+	_scale_view()
+
+
+## Retina screens have about four times the pixels, so draw 3D smaller and scale up.
+func _scale_view() -> void:
+	var vp := get_viewport()
+	var target: float = [800.0, 1080.0, 1440.0][Settings.quality]
+	# Apple's own upscaler costs less than FSR, but exists only with Metal.
+	var metal := RenderingServer.get_current_rendering_driver_name() == "metal"
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_METALFX_SPATIAL if metal else Viewport.SCALING_3D_MODE_FSR
+	vp.scaling_3d_scale = clampf(target / maxf(1.0, vp.size.y), .33, 1.0)
+
+
+## Draws no more frames than the moment needs. Without a limit, a 120 Hz screen
+## doubles the work, and menus cost as much as playing.
+func _limit_frames() -> void:
+	var fps: int = Settings.max_fps
+	if _away:
+		fps = 30 if session.active() else 10  # others are waiting on this computer
+	elif menu.visible and not armory.visible:
+		fps = mini(fps, 30)
+	Engine.max_fps = fps
+
+
+## Starts a round. When playing together, only the host does this.
+func start_round() -> void:
+	if session.active():
+		if session.hosting:
+			session.start_round()
+		return
+	var sides := [Settings.side, Sides.other(Settings.side)]
+	var roster := [{"name": "You", "team": 0, "bot": false, "guns": Profile.loadout()}]
+	for team in 2:
+		var side: Dictionary = Sides.ALL[sides[team]]
+		for i in [Settings.teammates, Settings.enemies][team]:
+			roster.append({"name": side.names[i], "team": team, "bot": true, "guns": [[side.rifle, {}], ["glock", {}]]})
+	_begin({"salt": randi(), "sides": sides, "limit": 30, "roster": roster, "you": 0})
+
+
+## Sets up a round from its plan; see Session.start_round for what is in it.
+func _begin(info: Dictionary) -> void:
+	_drop_round()
+	get_tree().paused = false
+	paused = false
+	armory.hide()
+	_round = Node3D.new()
+	_round.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(_round)
+	var following := session.active() and not session.hosting
+	current = Replica.new() if following else Match.new()
+	current.level = level
+	current.sides = info.sides
+	current.salt = info.salt
+	current.score_limit = info.limit
+	_round.add_child(current)
+	effects = Effects.new()
+	_round.add_child(effects)
+
+	_earned = 0
+	for r: Dictionary in info.roster:
+		current.add_soldier(r.name, r.team, r.bot, WeaponStats.from_table(r.guns[0][0], r.guns[0][1]), WeaponStats.from_table(r.guns[1][0], r.guns[1][1]))
+	player = current.soldiers[info.you]
+	if following:
+		(current as Replica).me = player
+	input = LocalInput.new()
+	_round.add_child(input)
+	input.attach(player)
+	current.brains[player] = input
+	view = FirstPersonView.new()
+	view.setup(player, input, effects, current.sides[player.state.team])
+	_round.add_child(view)
+
+	for s in current.soldiers:
+		if s == player:
+			continue
+		if not following:
+			var brain := session.brain_for(s.state.id) if session.active() else null
+			if brain:
+				current.brains[s] = brain
+			else:
+				_give_to_bot(s)
+		var v := SoldierView.new()
+		v.setup(s, effects, current.sides[s.state.team])
+		_round.add_child(v)
+	for s in current.soldiers:
+		s.fired.connect(_on_fired.bind(s))
+		s.struck.connect(_on_struck.bind(s))
+	current.spawned.connect(func(s: Soldier) -> void:
+		if s == player:
+			input.reset_view(s.state.yaw)
+		elif current.brains.has(s):
+			current.brains[s].reset())
+	current.grenade_thrown.connect(func(g: Grenade) -> void:
+		effects.show_grenade(g)
+		if g.thrower == player:
+			Sfx.play_ui("throw", -8)
+		else:
+			Sfx.play_at("throw", g.global_position, -4, 18))
+	current.exploded.connect(_on_exploded)
+	current.finished.connect(_on_finished)
+	current.killed.connect(_on_killed)
+	current.assisted.connect(func(helper: Soldier, _victim: Soldier) -> void:
+		if helper == player:
+			_earn("Assist", "assist"))
+	hud = Hud.new()
+	hud.setup(current, player, view.camera, input)
+	_ui.add_child(hud)
+	_ui.move_child(hud, 0)
+	if following:
+		session.follow(current)
+	elif session.active():
+		session.carry(current)
+	for s in current.soldiers:
+		current.respawn(s)
+	view.camera.make_current()
+	menu.hide()
+	input.enabled = true
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _give_to_bot(s: Soldier) -> void:
+	var brain := BotBrain.new(s, current, Settings.bot_skill)
+	current.brains[s] = brain
+	s.damaged.connect(func(_a: float, from: Vector3) -> void: brain.hurt_from(from))
+
+
+# --- Playing together ---------------------------------------------------------
+
+func _connect_session() -> void:
+	add_child(session)
+	menu.session = session
+	session.round_ready.connect(_begin)
+	session.lobby_changed.connect(menu.refresh_lobby)
+	session.joined.connect(func() -> void:
+		if current:  # the host went back to the lobby
+			_to_menu()
+		menu.show_lobby())
+	session.ended.connect(func(why: String) -> void:
+		_to_menu()
+		menu.show_together(why))
+	session.seat_left.connect(func(id: int) -> void:
+		_give_to_bot(current.soldiers[id])
+		current.soldiers[id].state.is_bot = true
+		current.brains[current.soldiers[id]].reset())
+	session.seat_taken.connect(func(id: int, person: Dictionary) -> void:
+		var s := current.soldiers[id]
+		s.state.is_bot = false
+		current.brains[s] = person.brain
+		s.carry_next(person.loadout)
+		current.respawn(s))
+	session.seat_named.connect(func(id: int, to: String) -> void:
+		current.soldiers[id].state.name = to)
+
+
+func _on_fired(from: Vector3, hits: Array, s: Soldier) -> void:
+	for h: Dictionary in hits:
+		effects.impact(h.point, h.normal, h.kind, true, h == hits[0])
+	var gun := s.weapon
+	var quiet := gun.heard_from < WeaponStats.HEARD_FROM
+	var sound: String = "shot_quiet" if quiet else {"m82": "shot_heavy", "deagle": "shot_heavy", "shotgun": "shot_shotgun", "glock": "shot_pistol", "mp5": "shot_pistol"}.get(gun.id, "shot_%d" % (randi() % 3))
+	var pitch: float = {"ak47": .86, "m16": 1.08, "m82": .85, "deagle": 1.35, "mp5": .88}.get(gun.id, 1.0)
+	if s == player:
+		Sfx.play_ui(sound, -7, pitch)
+	else:
+		var d := from.distance_to(player.eye())
+		Sfx.play_at(sound, from, -4, 55, pitch)
+		if d > 25 and not quiet:
+			Sfx.play_at("shot_far", from, -8, 80)
+		if s.state.team != player.state.team:
+			_near_miss(from, hits[0].point)
+	for other: Soldier in current.brains:
+		var brain = current.brains[other]
+		if brain is BotBrain and other.state.alive:
+			brain.hear(from, s.state.team, gun.heard_from)
+
+
+func _on_struck(at: Vector3, normal: Vector3, kind: String, s: Soldier) -> void:
+	if kind != "none":
+		effects.impact(at, normal, kind, false)
+		Sfx.play_at("melee_hit", at, -2, 20)
+
+
+func _on_exploded(at: Vector3) -> void:
+	effects.explode(at)
+	var d := at.distance_to(player.eye())
+	Sfx.play_at("explosion", at, 4, 90)
+	view.blast(d)
+
+
+func _near_miss(from: Vector3, to: Vector3) -> void:
+	var p := Geometry3D.get_closest_point_to_segment(player.eye(), from, to)
+	if p.distance_to(player.eye()) < 1.8 and p.distance_to(from) > 4 and p.distance_to(to) > .5:
+		Sfx.play_at("whizz", p, -2, 20)
+
+
+func _on_killed(victim: Soldier, killer: Soldier, headshot: bool, how: String) -> void:
+	if killer == player and victim != player:
+		var what: String = {"grenade": "Grenade kill", "melee": "Melee kill"}.get(how, "Headshot kill" if headshot else "Kill")
+		_earn(what, "kill", "headshot_bonus" if headshot else "", how == "shot")
+
+
+## Pays the player from the table and gives the same event's XP to the gun in hand,
+## unless the gun had no part in it.
+func _earn(what: String, event: String, bonus := "", gun_did_it := true) -> void:
+	var pay: Dictionary = Armory.table().shop.earn
+	var learn: Dictionary = Armory.table().weapon_xp
+	var cash := int(pay.get(event, 0) + pay.get(bonus, 0))
+	_earned += cash
+	hud.award(what, cash)
+	var gun := player.weapon
+	for level: int in Profile.earn(gun.id, cash, int(learn.get(event, 0) + learn.get(bonus, 0)) if gun_did_it else 0):
+		hud.level_up(gun.display_name, level, Armory.unlocks(gun.id, level))
+
+
+func _on_finished(winner: int) -> void:
+	input.enabled = false
+	_earn("Round finished", "match_complete", "match_won_bonus" if winner == player.state.team else "")
+	await get_tree().create_timer(1.6).timeout
+	if current == null or not current.over:
+		return
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	var mine := player.state.team
+	menu.show_end(winner == mine, current.score[mine], current.score[1 - mine], player.state.kills, player.state.deaths, _earned)
+
+
+func set_paused(on: bool) -> void:
+	if current == null or current.over:
+		return
+	paused = on
+	get_tree().paused = on and not session.active()  # others play on
+	input.enabled = not on
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if on else Input.MOUSE_MODE_CAPTURED
+	if on:
+		menu.show_pause()
+	else:
+		menu.hide()
+
+
+## New purchases and fittings reach the player at the next spawn.
+func _on_armory_closed() -> void:
+	menu.refresh()
+	if current and not current.over:
+		if session.active() and not session.hosting:
+			session.send_loadout()  # the host hands it over
+		else:
+			player.carry_next(Profile.loadout())
+
+
+func leave_round() -> void:
+	if session.hosting:
+		_to_menu()
+		session.close_round()
+		menu.show_lobby()
+	elif session.active():
+		session.leave()
+	else:
+		_to_menu()
+		menu.show_start()
+
+
+func _to_menu() -> void:
+	_drop_round()
+	get_tree().paused = false
+	paused = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_menu_camera.make_current()
+
+
+func _drop_round() -> void:
+	if _round:
+		_round.process_mode = Node.PROCESS_MODE_DISABLED  # it lasts until the end of the frame, but must do nothing more
+		_round.queue_free()
+		hud.queue_free()
+	_round = null
+	hud = null
+	current = null
+
+
+func _process(delta: float) -> void:
+	if _menu_camera.current:
+		_menu_time += delta
+		var a := sin(_menu_time * .05) * .5 + .9
+		_menu_camera.look_at_from_position(Vector3(sin(a) * 40, 9 + sin(_menu_time * .07) * 2, cos(a) * 26), Vector3(0, 2.5, 0))
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F3:
+		frame_info.visible = not frame_info.visible
+	elif event.is_action_pressed("ui_cancel") and armory.visible:
+		armory.close()
+	elif event.is_action_pressed("ui_cancel") and current:
+		set_paused(not paused)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and current and not paused:
+		set_paused(true)
+	if what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_APPLICATION_FOCUS_OUT]:
+		_away = what == NOTIFICATION_APPLICATION_FOCUS_OUT
+		_limit_frames()

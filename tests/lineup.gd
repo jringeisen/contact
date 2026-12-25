@@ -1,0 +1,120 @@
+extends Node3D
+## Close-up pictures of a soldier in each pose, on a plain background.
+## Run: godot --path . res://tests/lineup.tscn -- <folder> [us|russia] [close] [gun] [stand crouch run sprint reload dead ...]
+
+const POSES := ["stand", "crouch", "run", "sprint", "reload", "up", "dead", "pistol", "pistol_run", "cook", "butt"]
+
+func _ready() -> void:
+	var args := Array(OS.get_cmdline_user_args())
+	var out: String = args.pop_front()
+	var side := "russia" if "russia" in args else "us"
+	args.erase(side)
+	if "card" in args:
+		await card(out, side)
+		return
+	Engine.max_fps = 0
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(.50, .52, .54)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(.75, .8, .9)
+	env.ambient_light_energy = .6
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-40, 215, 0)
+	sun.light_energy = 2.2
+	sun.shadow_enabled = true
+	add_child(sun)
+	var ground := MeshInstance3D.new()
+	ground.mesh = PlaneMesh.new()
+	(ground.mesh as PlaneMesh).size = Vector2(12, 12)
+	add_child(ground)
+	var effects := Effects.new()
+	add_child(effects)
+	var main: String = Sides.ALL[side].rifle
+	var second := "glock"
+	for a: String in args:
+		if a in Armory.for_sale():
+			if Armory.sidearm(a):
+				second = a
+			else:
+				main = a
+	for pose: String in (args if args else POSES):
+		if pose in ["close", main, second]:
+			continue
+		var s := Soldier.new()
+		s.setup(null, 0, "Voss", 0, true, WeaponStats.from_table(main), WeaponStats.from_table(second))
+		add_child(s)
+		s.set_physics_process(false)
+		s.spawn(Vector3.ZERO, 0.0)
+		var st := s.state
+		var v := SoldierView.new()
+		v.setup(s, effects, side)
+		add_child(v)
+		st.crouch_amount = 1.0 if pose == "crouch" else 0.0
+		st.sprinting = pose == "sprint"
+		st.pitch = .5 if pose == "up" else 0.0
+		s.velocity = {"run": Vector3(0, 0, -4.5), "pistol_run": Vector3(0, 0, -4.5), "sprint": Vector3(0, 0, -6.5)}.get(pose, Vector3.ZERO)
+		if pose == "reload":
+			st.reload_total = 2.0
+			st.reload_left = 1.0
+		st.alive = pose != "dead"
+		st.slot = 1 if pose.begins_with("pistol") else 0
+		if pose in ["cook", "butt"]:
+			st.action = PlayerState.Act.COOK if pose == "cook" else PlayerState.Act.MELEE
+			st.action_total = 4.35 if pose == "cook" else .75
+			st.action_left = st.action_total - .2
+		v.set_process(false)
+		for i in 97:
+			v._process(1 / 60.0)
+		var image := Image.create(1440, 720, false, Image.FORMAT_RGB8)
+		var spots: Array = [Vector3(-.65, 1.45, -1.15), Vector3(.85, 1.4, -.85), Vector3(.05, .9, -1.2)] if "close" in args else [Vector3(-1.1, 1.5, -2.3), Vector3(2.4, 1.3, -.5), Vector3(1.0, 1.6, 2.3)]
+		var cam := Camera3D.new()
+		cam.fov = 48
+		add_child(cam)
+		for i in 3:
+			cam.look_at_from_position(spots[i], Vector3(0, 1.32, -.35) if "close" in args else Vector3(0, .92, -.1) if st.alive else Vector3(0, .1, 0))
+			cam.make_current()
+			for k in 2:
+				await RenderingServer.frame_post_draw
+			var shot := get_viewport().get_texture().get_image()
+			shot.convert(Image.FORMAT_RGB8)
+			image.blit_rect(shot, Rect2i((shot.get_width() - 480) / 2, 0, 480, 720), Vector2i(i * 480, 0))
+		image.save_jpg("%s/%s%s.jpg" % [out, side + "_" + (second if st.slot == 1 else main) + "_", pose], .9)
+		cam.free()
+		v.free()
+		s.free()
+	get_tree().quit()
+
+
+## The picture on the "Choose your side" screen, saved to models/ by hand.
+func card(out: String, side: String) -> void:
+	var view := SubViewport.new()
+	view.size = Vector2i(560, 740)
+	view.transparent_bg = true
+	view.own_world_3d = true
+	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	view.msaa_3d = Viewport.MSAA_4X
+	add_child(view)
+	var env := Environment.new()
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(.75, .8, .9)
+	env.ambient_light_energy = .9
+	var cam := Camera3D.new()
+	cam.environment = env
+	cam.fov = 30
+	view.add_child(cam)
+	cam.look_at_from_position(Vector3(-.75, 1.45, -2.1), Vector3(0, 1.33, 0))
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-35, 215, 0)
+	sun.light_energy = 1.9
+	sun.shadow_enabled = true
+	view.add_child(sun)
+	view.add_child(SoldierBody.new(side))
+	for i in 4:
+		await RenderingServer.frame_post_draw
+	view.get_texture().get_image().save_png("%s/%s_card.png" % [out, Sides.ALL[side].model])
+	get_tree().quit()

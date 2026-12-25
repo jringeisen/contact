@@ -1,0 +1,24 @@
+class_name PlayerCommand
+extends RefCounted
+## What a player wants to do on one tick. A keyboard, a bot or (later) a network
+## packet can all produce one; the simulation never reads input devices itself.
+
+var move := Vector2.ZERO  ## x = right, y = forward, length <= 1
+var yaw := 0.0  ## radians, absolute view angle
+var pitch := 0.0  ## radians, positive looks up
+var fire := false
+var aim := false
+var sprint := false
+var crouch := false
+var jump := false
+var reload := false
+var slot := 0  ## which gun to hold: 0 rifle, 1 pistol
+var grenade := false  ## held down: pin out. Let go: thrown
+var melee := false
+var seen := -1.0  ## the match tick this player was looking at, when they play from elsewhere
+var life := 0  ## which of their lives this was meant for
+
+
+func to_dict() -> Dictionary:
+	return {"m": move, "y": yaw, "p": pitch, "f": fire, "a": aim, "s": sprint, "c": crouch, "j": jump, "r": reload,
+		"w": slot, "g": grenade, "k": melee}

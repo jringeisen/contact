@@ -1,0 +1,572 @@
+class_name Soldier
+extends CharacterBody3D
+## Runs one player's rules: movement, health and gun. Takes a PlayerCommand each
+## tick and updates a PlayerState. People and bots use exactly the same code.
+
+signal fired(from: Vector3, hits: Array)
+signal kicked(up: float, side: float)  ## radians; whoever aims decides how to apply it
+signal damaged(amount: float, from: Vector3)
+signal landed(speed: float)
+signal reload_started(empty: bool)
+signal dry_fired
+signal struck(at: Vector3, normal: Vector3, kind: String)  ## a melee swing; kind "none" hit nothing
+signal action_started(act: PlayerState.Act)
+
+const SPRINT_SCALE := 1.42
+const CROUCH_SCALE := 0.48
+const JUMP := 4.9
+const GRAVITY := 15.0
+const GROUND_ACCEL := 48.0
+const AIR_ACCEL := 9.0
+const STAND_HEIGHT := 1.8
+const CROUCH_HEIGHT := 1.2
+const RADIUS := 0.35
+const EYE_BELOW_TOP := 0.14
+const HEAD_ZONE := 0.32
+const LEG_ZONE := 0.42  ## share of height
+const CLICK_MEMORY := 0.12  ## a click this much too early still counts
+const SWITCH_TIME := [.70, .48]  ## to bring up the rifle, the pistol
+const SWITCH_AT := .45  ## share of that spent putting the old gun away
+const MELEE_MEMORY := .25
+const THROW_LOFT := .14  ## radians above the line of sight
+
+const REGEN_DELAY := 5.0
+const REGEN_RATE := 40.0
+
+const LAYER_WORLD := 1
+const LAYER_SOLDIER := 2
+const LAYER_BOUNDS := 4  ## stops people, not bullets
+
+var state := PlayerState.new()
+var weapon: WeaponStats  ## the gun in hand
+var guns: Array[WeaponStats] = []  ## rifle, pistol
+var next_weapon: WeaponStats  ## rifle to swap in at the next spawn
+var next_sidearm: WeaponStats
+var game: Node  ## the Match, which owns scoring
+var life := 0  ## counts spawns, so late messages about an earlier life can be told apart
+var seen_at := -1.0  ## the match tick a player elsewhere was looking at; -1 is now
+
+var _shape := CapsuleShape3D.new()
+var _collider := CollisionShape3D.new()
+var _was_firing := false
+var _click := 0.0
+var _burst_left := 0  ## shots still to come from one click
+var _melee_ask := 0.0
+var _had_grenade_down := false
+var _rng := RandomNumberGenerator.new()
+
+
+func setup(p_match: Node, id: int, p_name: String, team: int, bot: bool, p_weapon: WeaponStats, p_sidearm: WeaponStats) -> void:
+	game = p_match
+	weapon = p_weapon
+	guns = [p_weapon, p_sidearm]
+	state.id = id
+	state.name = p_name
+	state.team = team
+	state.is_bot = bot
+	name = "Soldier%d" % id
+	_rng.randomize()
+
+
+func _ready() -> void:
+	collision_layer = LAYER_SOLDIER
+	collision_mask = LAYER_WORLD | LAYER_SOLDIER | LAYER_BOUNDS
+	floor_max_angle = deg_to_rad(46)
+	floor_snap_length = 0.35
+	_shape.radius = RADIUS
+	_collider.shape = _shape
+	add_child(_collider)
+	_set_height(STAND_HEIGHT)
+
+
+func height() -> float:
+	return lerpf(STAND_HEIGHT, CROUCH_HEIGHT, state.crouch_amount)
+
+
+func eye_height() -> float:
+	return height() - EYE_BELOW_TOP
+
+
+func eye() -> Vector3:
+	return global_position + Vector3.UP * eye_height()
+
+
+func view_basis() -> Basis:
+	return Basis.from_euler(Vector3(state.pitch, state.yaw, 0))
+
+
+func spawn(at: Vector3, yaw: float) -> void:
+	life += 1
+	if next_weapon:
+		guns[0] = next_weapon
+		next_weapon = null
+	if next_sidearm:
+		guns[1] = next_sidearm
+		next_sidearm = null
+	weapon = guns[0]
+	state.slot = 0
+	state.stowed_ammo = guns[1].magazine
+	state.stowed_reserve = guns[1].reserve
+	state.grenades = int(Armory.equipment("frag").carried)
+	state.action = PlayerState.Act.NONE
+	state.action_left = 0.0
+	_melee_ask = 0.0
+	_burst_left = 0
+	state.health = PlayerState.MAX_HEALTH
+	state.alive = true
+	state.damaged_by.clear()
+	state.since_damage = 99.0
+	state.ammo = weapon.magazine
+	state.reserve = weapon.reserve
+	state.reload_left = 0.0
+	state.fire_cooldown = 0.0
+	state.aim_amount = 0.0
+	state.crouch_amount = 0.0
+	state.bloom = 0.0
+	state.sprinting = false
+	state.yaw = yaw
+	state.pitch = 0.0
+	velocity = Vector3.ZERO
+	_set_height(STAND_HEIGHT)
+	_collider.disabled = false
+	global_position = at
+	state.position = at
+	reset_physics_interpolation()
+
+
+func step(cmd: PlayerCommand, delta: float) -> void:
+	if not state.alive:
+		return
+	seen_at = cmd.seen
+	state.yaw = cmd.yaw
+	state.pitch = clampf(cmd.pitch, -1.5, 1.5)
+	_step_movement(cmd, delta)
+	_step_action(cmd, delta)
+	if not state.alive:  # held a live grenade too long
+		return
+	_step_weapon(cmd, delta)
+	state.since_damage += delta
+	if state.since_damage > REGEN_DELAY:
+		state.health = minf(PlayerState.MAX_HEALTH, state.health + REGEN_RATE * delta)
+		if state.health == PlayerState.MAX_HEALTH:
+			state.damaged_by.clear()
+	state.position = global_position
+	state.velocity = velocity
+
+
+func _step_movement(cmd: PlayerCommand, delta: float) -> void:
+	var move := cmd.move.limit_length(1.0)
+	var grounded := state.on_floor  # not is_on_floor(), which is out of date when a tick is played again
+
+	var want_crouch := cmd.crouch
+	if not want_crouch and state.crouch_amount > 0.0 and not _can_stand():
+		want_crouch = true
+	state.crouch_amount = move_toward(state.crouch_amount, 1.0 if want_crouch else 0.0, delta * 6.0)
+	_set_height(height())
+
+	state.sprinting = (cmd.sprint and move.y > 0.5 and state.crouch_amount < 0.3
+			and not cmd.aim and not cmd.fire
+			and state.action in [PlayerState.Act.NONE, PlayerState.Act.SWITCH] and (grounded or state.sprinting))
+	var speed := weapon.walk_speed * (SPRINT_SCALE if state.sprinting else lerpf(1.0, CROUCH_SCALE, state.crouch_amount))
+	speed *= lerpf(1.0, weapon.aim_walk_speed / weapon.walk_speed, state.aim_amount)
+	if move.y < 0.0:
+		speed *= 0.85
+
+	var wish := Basis(Vector3.UP, state.yaw) * Vector3(move.x, 0, -move.y) * speed
+	var flat := Vector3(velocity.x, 0, velocity.z)
+	flat = flat.move_toward(wish, (GROUND_ACCEL if grounded else AIR_ACCEL) * delta)
+	velocity.x = flat.x
+	velocity.z = flat.z
+
+	if grounded and cmd.jump and state.crouch_amount < 0.5:
+		velocity.y = JUMP
+	elif not grounded:
+		velocity.y -= GRAVITY * delta
+
+	var fall := -velocity.y
+	move_and_slide()
+	if is_on_floor() and not state.on_floor and fall > 2.5:
+		landed.emit(fall)
+	state.on_floor = is_on_floor()
+
+
+## Switching guns, grenades and melee. Starting one drops any reload under way.
+func _step_action(cmd: PlayerCommand, delta: float) -> void:
+	_melee_ask = MELEE_MEMORY if cmd.melee else maxf(0.0, _melee_ask - delta)
+	var pull := cmd.grenade and not _had_grenade_down
+	_had_grenade_down = cmd.grenade
+	if not state.busy():
+		if _melee_ask > 0.0:
+			_melee_ask = 0.0
+			_begin(PlayerState.Act.MELEE, Armory.equipment("melee").time_s)
+		elif pull and state.grenades > 0:
+			var frag := Armory.equipment("frag")
+			state.fuse = frag.fuse_s
+			_begin(PlayerState.Act.COOK, frag.pin_s + frag.fuse_s)
+		elif cmd.slot != state.slot:
+			_begin(PlayerState.Act.SWITCH, SWITCH_TIME[cmd.slot])
+		return
+	var before := state.action_time()
+	state.action_left = maxf(0.0, state.action_left - delta)
+	var now := state.action_time()
+	match state.action:
+		PlayerState.Act.SWITCH:
+			var at := state.action_total * SWITCH_AT
+			if before < at and now >= at:
+				_swap()
+		PlayerState.Act.COOK:
+			var pin: float = Armory.equipment("frag").pin_s
+			if now >= pin:
+				state.fuse -= delta
+				if state.fuse <= 0.0:
+					state.grenades -= 1
+					state.action = PlayerState.Act.NONE
+					game.explode(eye() + view_basis() * Vector3(-.2, -.1, -.4), self)
+				elif not cmd.grenade:
+					_throw(view_basis() * Basis(Vector3.RIGHT, THROW_LOFT) * Vector3.FORWARD * Armory.equipment("frag").throw_mps + velocity * .5)
+					_begin(PlayerState.Act.THROW, .45)
+			return
+		PlayerState.Act.MELEE:
+			var at: float = Armory.equipment("melee").hit_at_s
+			if before < at and now >= at:
+				_strike()
+	if state.action_left == 0.0:
+		state.action = PlayerState.Act.NONE
+
+
+func _begin(act: PlayerState.Act, time: float) -> void:
+	state.action = act
+	state.action_total = time
+	state.action_left = time
+	state.reload_left = 0.0
+	_burst_left = 0
+	action_started.emit(act)
+
+
+func _swap() -> void:
+	state.slot = 1 - state.slot
+	weapon = guns[state.slot]
+	var ammo := state.ammo
+	var reserve := state.reserve
+	state.ammo = state.stowed_ammo
+	state.reserve = state.stowed_reserve
+	state.stowed_ammo = ammo
+	state.stowed_reserve = reserve
+	state.fire_cooldown = 0.0
+	state.bloom = 0.0
+	_click = 0.0
+
+
+func _throw(speed: Vector3) -> void:
+	state.grenades -= 1
+	# From the left hand, unless that is inside a wall.
+	var from := eye()
+	var hand := from + view_basis() * Vector3(-.18, -.02, -.35)
+	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, hand, LAYER_WORLD))
+	game.throw_grenade(self, from if hit else hand, speed, state.fuse)
+
+
+## Hits the nearest enemy within reach in front.
+func _strike() -> void:
+	var rule := Armory.equipment("melee")
+	var space := get_world_3d().direct_space_state
+	var ahead := Basis(Vector3.UP, state.yaw) * Vector3.FORWARD
+	var victim: Soldier = null
+	var nearest: float = rule.reach_m
+	for s: Soldier in game.soldiers:
+		if s.state.team == state.team or not s.state.alive:
+			continue
+		var feet: Vector3 = game.where(s, seen_at)[0]
+		var to := feet - global_position
+		var flat := Vector3(to.x, 0, to.z)
+		if flat.length() > nearest or absf(to.y) > 1.3 or ahead.dot(flat.normalized()) < cos(deg_to_rad(rule.half_angle_deg)):
+			continue
+		if space.intersect_ray(PhysicsRayQueryParameters3D.create(eye(), feet + Vector3.UP * s.height() * .7, LAYER_WORLD)).is_empty():
+			victim = s
+			nearest = flat.length()
+	if victim:
+		struck.emit(victim.global_position + Vector3.UP * victim.height() * .75 - ahead * RADIUS, -ahead, "body")
+		game.apply_damage(victim, self, rule.damage, false, "melee")
+		return
+	var look := view_basis() * Vector3.FORWARD
+	var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(eye(), eye() + look * 1.3, LAYER_WORLD))
+	if hit:
+		struck.emit(hit.position, hit.normal, hit.collider.get_meta("surface", "hard"))
+	else:
+		struck.emit(eye() + look, -look, "none")
+
+
+func _step_weapon(cmd: PlayerCommand, delta: float) -> void:
+	state.fire_cooldown = maxf(0.0, state.fire_cooldown - delta)
+	state.bloom = move_toward(state.bloom, 0.0, delta * 6.0)
+	state.sprint_lock = weapon.sprint_to_fire if state.sprinting else maxf(0.0, state.sprint_lock - delta)
+
+	var clicked := cmd.fire and not _was_firing
+	if state.reloading():
+		state.reload_left -= delta
+		if weapon.loads_singly and clicked and state.ammo > 0:
+			state.reload_left = 0.0
+		elif state.reload_left <= 0.0:
+			state.reload_left = 0.0
+			var take := mini(1 if weapon.loads_singly else weapon.magazine - state.ammo, mini(weapon.magazine - state.ammo, state.reserve))
+			state.ammo += take
+			state.reserve -= take
+			if weapon.loads_singly and state.ammo < weapon.magazine and state.reserve > 0:
+				_start_reload(weapon.reload_time)
+	elif not state.busy() and state.ammo < weapon.magazine and state.reserve > 0 and (cmd.reload or (state.ammo == 0 and state.fire_cooldown == 0.0)):
+		_start_reload(weapon.reload_empty_time if state.ammo == 0 else weapon.reload_time)
+
+	var can_aim := cmd.aim and not state.sprinting and not state.reloading() and not state.busy()
+	state.aim_amount = move_toward(state.aim_amount, 1.0 if can_aim else 0.0, delta / weapon.aim_time)
+
+	_click = CLICK_MEMORY if clicked else maxf(0.0, _click - delta)
+	var wants_shot := cmd.fire if weapon.fire_mode == "auto" else _click > 0.0 or _burst_left > 0
+	if wants_shot and state.fire_cooldown == 0.0 and state.sprint_lock == 0.0 and not state.reloading() and not state.busy():
+		if state.ammo > 0:
+			_click = 0.0
+			_shoot()
+			if weapon.fire_mode == "burst":
+				_burst_left = (_burst_left if _burst_left > 0 else weapon.burst) - 1
+				if state.ammo == 0:
+					_burst_left = 0
+				if _burst_left == 0:
+					state.fire_cooldown = weapon.burst_gap
+		elif not _was_firing:
+			dry_fired.emit()
+	_was_firing = cmd.fire
+
+
+func _start_reload(time: float) -> void:
+	state.reload_total = time
+	state.reload_left = time
+	reload_started.emit(state.ammo == 0)
+
+
+func _shoot() -> void:
+	state.ammo -= 1
+	state.shots_fired += 1
+	state.fire_cooldown = 60.0 / weapon.rounds_per_minute
+
+	# The same shot flies the same way on every computer in the match.
+	_rng.seed = hash([game.salt, state.id, state.shots_fired])
+	var from := eye()
+	var middle := view_basis() * _off_centre(current_spread())
+	var hits := []
+	var hurt := {}  ## victim -> [damage, headshot], so a shotgun's pellets land as one blow
+	for i in weapon.pellets:
+		var dir := middle * _off_centre(weapon.pellet_spread) if weapon.pellets > 1 else middle
+		hits.append(_trace(from, dir * Vector3.FORWARD, hurt))
+	for victim: Soldier in hurt:
+		game.apply_damage(victim, self, hurt[victim][0], hurt[victim][1])
+	fired.emit(from, hits)
+
+	state.bloom = minf(state.bloom + weapon.bloom_per_shot, 2.0)
+	var brace := lerpf(1.0, 0.75, state.crouch_amount)
+	if state.crouch_amount == 1.0 and velocity.length() < 0.2:
+		brace *= weapon.braced_recoil
+	kicked.emit(deg_to_rad(weapon.recoil_up * _rng.randf_range(0.8, 1.2)) * brace,
+			deg_to_rad(weapon.recoil_side * _rng.randf_range(-1.0, 1.0)) * brace)
+
+
+## A random turn within a cone, evenly spread over its area.
+func _off_centre(half_angle: float) -> Basis:
+	var off := deg_to_rad(half_angle) * sqrt(_rng.randf())
+	return Basis(Vector3.BACK, _rng.randf() * TAU) * Basis(Vector3.RIGHT, off)
+
+
+## Distance along a ray to an upright body (a capsule), or INF if it misses.
+static func _meet_body(from: Vector3, dir: Vector3, feet: Vector3, tall: float) -> float:
+	var best := INF
+	var rel := from - feet
+	var low := RADIUS
+	var high := tall - RADIUS
+	# The straight part.
+	var a := dir.x * dir.x + dir.z * dir.z
+	if a > 1e-9:
+		var half := rel.x * dir.x + rel.z * dir.z
+		var under := half * half - a * (rel.x * rel.x + rel.z * rel.z - RADIUS * RADIUS)
+		if under >= 0.0:
+			var t := (-half - sqrt(under)) / a
+			var y := rel.y + dir.y * t
+			if t >= 0.0 and y >= low and y <= high:
+				best = t
+	# The round ends.
+	for y: float in [low, high]:
+		var to := rel - Vector3(0, y, 0)
+		var half := to.dot(dir)
+		var under := half * half - to.length_squared() + RADIUS * RADIUS
+		if under >= 0.0:
+			var t := -half - sqrt(under)
+			if t >= 0.0:
+				best = minf(best, t)
+	return best
+
+
+## Follows one bullet or pellet; adds what it does to `hurt`.
+func _trace(from: Vector3, dir: Vector3, hurt: Dictionary) -> Dictionary:
+	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, from + dir * 200.0, LAYER_WORLD))
+	var reach := from.distance_to(hit.position) if hit else 200.0
+	# Bodies are worked out here rather than by the physics engine, because a player
+	# elsewhere shoots at where they saw someone, which is a moment ago.
+	var victim: Soldier = null
+	var feet := Vector3.ZERO
+	var tall := 0.0
+	for s: Soldier in game.soldiers:
+		if s == self or not s.state.alive:
+			continue
+		var was: Array = game.where(s, seen_at)
+		var d := _meet_body(from, dir, was[0], was[1])
+		if d < reach:
+			reach = d
+			victim = s
+			feet = was[0]
+			tall = was[1]
+	if victim:
+		var at := from + dir * reach
+		if victim.state.team != state.team:
+			var head: bool = at.y > feet.y + tall - HEAD_ZONE
+			var legs: bool = at.y < feet.y + tall * LEG_ZONE
+			var amount := weapon.damage_at(reach)
+			amount *= weapon.head_multiplier if head else (weapon.limb_multiplier if legs else 1.0)
+			var sum: Array = hurt.get(victim, [0.0, false])
+			hurt[victim] = [sum[0] + amount, sum[1] or (head and weapon.pellets == 1)]
+		var core := Vector3(feet.x, clampf(at.y, feet.y + RADIUS, feet.y + tall - RADIUS), feet.z)
+		return {"point": at, "normal": (at - core).normalized(), "kind": "body"}
+	if hit.is_empty():
+		return {"point": from + dir * 200.0, "normal": -dir, "kind": "none"}
+	return {"point": hit.position, "normal": hit.normal, "kind": hit.collider.get_meta("surface", "hard")}
+
+
+## True once a magnified scope is up to the eye.
+func looks_through_scope() -> bool:
+	return weapon.scoped() and state.alive and state.aim_amount > 0.86
+
+
+## Half angle of the shot cone, in degrees.
+func current_spread() -> float:
+	var moving := clampf(Vector2(velocity.x, velocity.z).length() / weapon.walk_speed, 0.0, 1.3)
+	var hip := weapon.hip_spread * (0.7 + 0.5 * moving) * lerpf(1.0, 0.75, state.crouch_amount) + state.bloom
+	if not state.on_floor:
+		hip += 2.0
+	return lerpf(hip, weapon.aim_spread * (1.0 + 3.0 * moving), state.aim_amount)
+
+
+## Called by the match. Returns true if this killed the soldier.
+func take_damage(amount: float, from: Vector3) -> bool:
+	if not state.alive:
+		return false
+	state.health -= amount
+	state.since_damage = 0.0
+	damaged.emit(amount, from)
+	if state.health > 0.0:
+		return false
+	state.health = 0.0
+	state.alive = false
+	state.deaths += 1
+	state.reload_left = 0.0
+	if state.action == PlayerState.Act.COOK and state.fuse > 0.0 and state.action_time() >= Armory.equipment("frag").pin_s:
+		_throw(Vector3.ZERO)  # a grenade with its pin out falls from the hand
+	state.action = PlayerState.Act.NONE
+	_collider.set_deferred("disabled", true)
+	return true
+
+
+func _can_stand() -> bool:
+	var probe := CapsuleShape3D.new()
+	probe.radius = RADIUS - 0.03
+	probe.height = STAND_HEIGHT - 0.1
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = probe
+	q.transform = Transform3D(Basis.IDENTITY, global_position + Vector3.UP * (STAND_HEIGHT / 2 + 0.04))
+	q.collision_mask = LAYER_WORLD
+	return get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
+
+
+func _set_height(h: float) -> void:
+	_shape.height = h
+	_collider.position.y = h / 2
+
+
+## Everything that decides what this soldier's next tick does, for a computer that is
+## guessing ahead of the host to check its guess against, or to start over from.
+func save() -> Array:
+	var st := state
+	return [global_position, velocity, st.on_floor, st.crouch_amount, st.sprinting, st.slot, st.ammo, st.reserve,
+		st.stowed_ammo, st.stowed_reserve, st.grenades, st.action, st.action_left, st.action_total, st.fuse,
+		st.aim_amount, st.reload_left, st.reload_total, st.fire_cooldown, st.sprint_lock, st.bloom, st.shots_fired,
+		_was_firing, _click, _burst_left, _melee_ask, _had_grenade_down]
+
+
+func load_save(d: Array) -> void:
+	var st := state
+	global_position = d[0]
+	st.position = d[0]
+	velocity = d[1]
+	st.velocity = d[1]
+	st.on_floor = d[2]
+	st.crouch_amount = d[3]
+	st.sprinting = d[4]
+	st.slot = d[5]
+	st.ammo = d[6]
+	st.reserve = d[7]
+	st.stowed_ammo = d[8]
+	st.stowed_reserve = d[9]
+	st.grenades = d[10]
+	st.action = d[11]
+	st.action_left = d[12]
+	st.action_total = d[13]
+	st.fuse = d[14]
+	st.aim_amount = d[15]
+	st.reload_left = d[16]
+	st.reload_total = d[17]
+	st.fire_cooldown = d[18]
+	st.sprint_lock = d[19]
+	st.bloom = d[20]
+	st.shots_fired = d[21]
+	_was_firing = d[22]
+	_click = d[23]
+	_burst_left = d[24]
+	_melee_ask = d[25]
+	_had_grenade_down = d[26]
+	weapon = guns[st.slot]
+	_set_height(height())
+
+
+## Whether a saved moment is too far from another to be the same one.
+static func differs(a: Array, b: Array) -> bool:
+	if a.size() != b.size():
+		return true
+	for i in a.size():
+		if a[i] is Vector3:
+			if a[i].distance_to(b[i]) > (.02 if i == 0 else .15):
+				return true
+		elif a[i] is float:
+			if absf(a[i] - b[i]) > .01:
+				return true
+		elif a[i] != b[i]:
+			return true
+	return false
+
+
+## Moves someone who is played on another computer.
+func place(at: Vector3, alive: bool) -> void:
+	if alive != state.alive or global_position.distance_to(at) > 3.0:
+		global_position = at
+		reset_physics_interpolation()
+	global_position = at
+	state.position = at
+	state.alive = alive
+	_collider.disabled = not alive
+	_set_height(height())
+
+
+## The guns carried, plainly enough to send: [[id, build], [id, build]].
+func loadout() -> Array:
+	return guns.map(func(g: WeaponStats) -> Array: return [g.id, g.build])
+
+
+## Carries these from the next spawn on.
+func carry_next(p_loadout: Array) -> void:
+	var now := loadout()
+	next_weapon = null if p_loadout[0] == now[0] else WeaponStats.from_table(p_loadout[0][0], p_loadout[0][1])
+	next_sidearm = null if p_loadout[1] == now[1] else WeaponStats.from_table(p_loadout[1][0], p_loadout[1][1])

@@ -1,0 +1,987 @@
+{
+ "version": 4,
+ "status": "first pass, not playtested",
+ "units": "metres, seconds, milliseconds, degrees; modifiers are percentages",
+ "rules": {
+  "health": 100,
+  "regen_delay_s": 5,
+  "regen_per_s": 40,
+  "max_attachments": {
+   "primary": 5,
+   "secondary": 3
+  },
+  "slots": [
+   "optic",
+   "muzzle",
+   "barrel",
+   "grip",
+   "magazine",
+   "stock"
+  ],
+  "modifier_formula": "final = base * (1 + clamp(sum of all percentages, min, max) / 100)",
+  "modifier_min_pct": -35,
+  "modifier_max_pct": 50,
+  "mag_max_pct": 66,
+  "mag_rounding": "nearest whole round, .5 up",
+  "range_modifier": "multiplies every to_m in damage_steps; damage itself never changes",
+  "reload_modifier": "applies to both reload times (per shell for the shotgun)",
+  "sprint_aim_overlap": "aiming begins after 50% of sprint-to-fire has passed",
+  "braced_recoil": "multiply recoil after the clamp",
+  "mark_rule": "at most one option equipped per mark"
+ },
+ "equipment": {
+  "note": "Every player carries these. First guesses, not playtested.",
+  "frag": {
+   "name": "Frag grenade",
+   "carried": 2,
+   "pin_s": 0.35,
+   "fuse_s": 4.0,
+   "throw_mps": 17,
+   "damage": 150,
+   "full_damage_m": 2.0,
+   "damage_at_edge": 20,
+   "radius_m": 7.0
+  },
+  "melee": {
+   "name": "Rifle butt",
+   "damage": 100,
+   "reach_m": 2.0,
+   "half_angle_deg": 45,
+   "hit_at_s": 0.18,
+   "time_s": 0.75
+  }
+ },
+ "weapon_xp": {
+  "kill": 100,
+  "headshot_bonus": 25,
+  "assist": 40,
+  "objective": 50,
+  "match_complete": 150,
+  "total_xp_to_reach_level": [
+   0,
+   400,
+   900,
+   1500,
+   2200,
+   3000,
+   3900,
+   4900,
+   6000,
+   7200,
+   8500,
+   9900,
+   11400,
+   13000,
+   14700,
+   16500,
+   18400,
+   20400,
+   22500,
+   24700
+  ]
+ },
+ "weapons": [
+  {
+   "id": "m4",
+   "name": "M4",
+   "slot": "primary",
+   "fire_mode": "auto",
+   "rpm": 720,
+   "damage_steps": [
+    {
+     "to_m": 28,
+     "damage": 28
+    },
+    {
+     "to_m": 48,
+     "damage": 24
+    },
+    {
+     "to_m": null,
+     "damage": 20
+    }
+   ],
+   "head_mult": 1.4,
+   "limb_mult": 1.0,
+   "pellets": 1,
+   "pellet_spread_deg": 0,
+   "mag": 30,
+   "reserve": 120,
+   "reload_tactical_s": 2.1,
+   "reload_empty_s": 2.7,
+   "ads_ms": 250,
+   "sprint_to_fire_ms": 210,
+   "move_mps": 5.0,
+   "ads_move_mps": 2.9,
+   "recoil_vertical_deg": 0.42,
+   "recoil_horizontal_deg": 0.16,
+   "hip_spread_deg": 4.5,
+   "bullet_velocity_mps": 820,
+   "default_zoom": 1.0,
+   "class": "Assault rifle",
+   "ads_spread_deg": 0.12,
+   "blurb": "Steady all-rounder. Easy to control and quick to raise, but it needs four hits to kill."
+  },
+  {
+   "id": "ak47",
+   "name": "AK-47",
+   "slot": "primary",
+   "fire_mode": "auto",
+   "rpm": 520,
+   "damage_steps": [
+    {
+     "to_m": 35,
+     "damage": 36
+    },
+    {
+     "to_m": 58,
+     "damage": 34
+    },
+    {
+     "to_m": null,
+     "damage": 28
+    }
+   ],
+   "head_mult": 1.4,
+   "limb_mult": 1.0,
+   "pellets": 1,
+   "pellet_spread_deg": 0,
+   "mag": 30,
+   "reserve": 90,
+   "reload_tactical_s": 2.4,
+   "reload_empty_s": 3.0,
+   "ads_ms": 300,
+   "sprint_to_fire_ms": 240,
+   "move_mps": 4.8,
+   "ads_move_mps": 2.7,
+   "recoil_vertical_deg": 0.62,
+   "recoil_horizontal_deg": 0.22,
+   "hip_spread_deg": 5.0,
+   "bullet_velocity_mps": 760,
+   "default_zoom": 1.0,
+   "class": "Assault rifle",
+   "ads_spread_deg": 0.36,
+   "blurb": "Kills in three hits. Fires slower, kicks harder and scatters more at long range."
+  },
+  {
+   "id": "mp5",
+   "name": "MP5",
+   "slot": "primary",
+   "fire_mode": "auto",
+   "rpm": 800,
+   "damage_steps": [
+    {
+     "to_m": 12,
+     "damage": 26
+    },
+    {
+     "to_m": 22,
+     "damage": 20
+    },
+    {
+     "to_m": null,
+     "damage": 15
+    }
+   ],
+   "head_mult": 1.3,
+   "limb_mult": 1.0,
+   "pellets": 1,
+   "pellet_spread_deg": 0,
+   "mag": 30,
+   "reserve": 150,
+   "reload_tactical_s": 1.8,
+   "reload_empty_s": 2.3,
+   "ads_ms": 195,
+   "sprint_to_fire_ms": 150,
+   "move_mps": 5.4,
+   "ads_move_mps": 3.6,
+   "recoil_vertical_deg": 0.34,
+   "recoil_horizontal_deg": 0.22,
+   "hip_spread_deg": 3.2,
+   "bullet_velocity_mps": 480,
+   "default_zoom": 1.0,
+   "class": "Submachine gun",
+   "ads_spread_deg": 0.4,
+   "blurb": "The quickest to raise and run with, and it barely kicks. Weak past 20 m."
+  },
+  {
+   "id": "shotgun",
+   "name": "Pump shotgun",
+   "slot": "primary",
+   "fire_mode": "pump",
+   "rpm": 75,
+   "damage_steps": [
+    {
+     "to_m": 10,
+     "damage": 18
+    },
+    {
+     "to_m": 17,
+     "damage": 9
+    },
+    {
+     "to_m": null,
+     "damage": 4
+    }
+   ],
+   "head_mult": 1.0,
+   "limb_mult": 1.0,
+   "pellets": 8,
+   "pellet_spread_deg": 1.3,
+   "mag": 6,
+   "reserve": 30,
+   "reload_tactical_s": 0.55,
+   "reload_empty_s": 0.75,
+   "ads_ms": 240,
+   "sprint_to_fire_ms": 190,
+   "move_mps": 5.1,
+   "ads_move_mps": 3.1,
+   "recoil_vertical_deg": 2.2,
+   "recoil_horizontal_deg": 0.5,
+   "hip_spread_deg": 3.2,
+   "bullet_velocity_mps": 400,
+   "default_zoom": 1.0,
+   "reload_style": "per_shell",
+   "class": "Shotgun",
+   "ads_spread_deg": 0.1,
+   "blurb": "One close hit can kill. Hopeless past 17 m, slow between shots and loaded shell by shell."
+  },
+  {
+   "id": "m16",
+   "name": "M16",
+   "slot": "primary",
+   "fire_mode": "burst",
+   "rpm": 900,
+   "damage_steps": [
+    {
+     "to_m": 38,
+     "damage": 34
+    },
+    {
+     "to_m": 60,
+     "damage": 30
+    },
+    {
+     "to_m": null,
+     "damage": 25
+    }
+   ],
+   "head_mult": 1.4,
+   "limb_mult": 1.0,
+   "pellets": 1,
+   "pellet_spread_deg": 0,
+   "mag": 30,
+   "reserve": 120,
+   "reload_tactical_s": 2.2,
+   "reload_empty_s": 2.8,
+   "ads_ms": 290,
+   "sprint_to_fire_ms": 240,
+   "move_mps": 4.8,
+   "ads_move_mps": 2.6,
+   "recoil_vertical_deg": 0.4,
+   "recoil_horizontal_deg": 0.12,
+   "hip_spread_deg": 5.4,
+   "bullet_velocity_mps": 950,
+   "default_zoom": 1.0,
+   "class": "Assault rifle",
+   "ads_spread_deg": 0.06,
+   "burst": 3,
+   "burst_gap_s": 0.22,
+   "blurb": "Three-round bursts that stay tight at long range. One burst kills if every round lands; a miss costs you the pause."
+  },
+  {
+   "id": "m82",
+   "name": "Barrett .50 cal",
+   "slot": "primary",
+   "fire_mode": "semi",
+   "rpm": 70,
+   "damage_steps": [
+    {
+     "to_m": 80,
+     "damage": 110
+    },
+    {
+     "to_m": null,
+     "damage": 100
+    }
+   ],
+   "head_mult": 1.5,
+   "limb_mult": 0.8,
+   "pellets": 1,
+   "pellet_spread_deg": 0,
+   "mag": 10,
+   "reserve": 30,
+   "reload_tactical_s": 3.4,
+   "reload_empty_s": 4.2,
+   "ads_ms": 520,
+   "sprint_to_fire_ms": 400,
+   "move_mps": 4.2,
+   "ads_move_mps": 1.7,
+   "recoil_vertical_deg": 3.8,
+   "recoil_horizontal_deg": 0.8,
+   "hip_spread_deg": 11.0,
+   "bullet_velocity_mps": 850,
+   "default_zoom": 6.0,
+   "class": "Sniper rifle",
+   "ads_spread_deg": 0.02,
+   "blurb": "One body hit kills at any range on these maps. Heavy, loud, hard to aim quickly and it kicks like nothing else."
+  },
+  {
+   "id": "glock",
+   "name": "Glock 19",
+   "slot": "secondary",
+   "fire_mode": "semi",
+   "rpm": 420,
+   "damage_steps": [
+    {
+     "to_m": 12,
+     "damage": 30
+    },
+    {
+     "to_m": 24,
+     "damage": 23
+    },
+    {
+     "to_m": null,
+     "damage": 17
+    }
+   ],
+   "head_mult": 1.4,
+   "limb_mult": 1.0,
+   "pellets": 1,
+   "pellet_spread_deg": 0,
+   "mag": 15,
+   "reserve": 60,
+   "reload_tactical_s": 1.4,
+   "reload_empty_s": 1.8,
+   "ads_ms": 150,
+   "sprint_to_fire_ms": 120,
+   "move_mps": 5.5,
+   "ads_move_mps": 4.0,
+   "recoil_vertical_deg": 0.55,
+   "recoil_horizontal_deg": 0.2,
+   "hip_spread_deg": 2.6,
+   "bullet_velocity_mps": 370,
+   "default_zoom": 1.0,
+   "class": "Sidearm",
+   "ads_spread_deg": 0.5,
+   "bloom_per_shot_deg": 0.45,
+   "blurb": "Light pistol that comes up fast when the rifle runs dry. Plenty of rounds, but it fades past 12 m."
+  },
+  {
+   "id": "deagle",
+   "name": "Desert Eagle",
+   "slot": "secondary",
+   "fire_mode": "semi",
+   "rpm": 190,
+   "damage_steps": [
+    {
+     "to_m": 13,
+     "damage": 55
+    },
+    {
+     "to_m": 28,
+     "damage": 42
+    },
+    {
+     "to_m": null,
+     "damage": 34
+    }
+   ],
+   "head_mult": 1.9,
+   "limb_mult": 1.0,
+   "pellets": 1,
+   "pellet_spread_deg": 0,
+   "mag": 7,
+   "reserve": 35,
+   "reload_tactical_s": 1.8,
+   "reload_empty_s": 2.2,
+   "ads_ms": 200,
+   "sprint_to_fire_ms": 150,
+   "move_mps": 5.4,
+   "ads_move_mps": 3.7,
+   "recoil_vertical_deg": 1.7,
+   "recoil_horizontal_deg": 0.35,
+   "hip_spread_deg": 3.2,
+   "bullet_velocity_mps": 420,
+   "default_zoom": 1.0,
+   "class": "Sidearm",
+   "ads_spread_deg": 0.4,
+   "bloom_per_shot_deg": 1.1,
+   "blurb": "Two hits kill up close, or one to the head. It kicks hard and holds seven."
+  }
+ ],
+ "attachments": [
+  {
+   "id": "dot",
+   "name": "Micro dot 1x",
+   "slot": "optic",
+   "unlock_level": 2,
+   "guns": [
+    "m4",
+    "m16",
+    "ak47",
+    "mp5",
+    "shotgun",
+    "glock",
+    "deagle"
+   ],
+   "mods": {
+    "ads_ms": 3
+   },
+   "zoom": 1.25,
+   "special_text": "Clean sight picture",
+   "special": {}
+  },
+  {
+   "id": "holo",
+   "name": "Window sight 1.5x",
+   "slot": "optic",
+   "unlock_level": 5,
+   "guns": [
+    "m4",
+    "m16",
+    "ak47",
+    "mp5",
+    "shotgun"
+   ],
+   "mods": {
+    "ads_ms": 5,
+    "ads_move_mps": -3
+   },
+   "zoom": 1.5,
+   "special_text": "Widest clear view of the 1x to 2x sights",
+   "special": {}
+  },
+  {
+   "id": "x3",
+   "name": "Field scope 3x",
+   "slot": "optic",
+   "unlock_level": 9,
+   "guns": [
+    "m4",
+    "m16",
+    "ak47",
+    "m82"
+   ],
+   "mods": {
+    "ads_ms": 10,
+    "ads_move_mps": -8
+   },
+   "zoom": 3.0,
+   "special_text": "Narrow side vision",
+   "special": {
+    "reduced_side_vision": true
+   }
+  },
+  {
+   "id": "supp",
+   "name": "Suppressor",
+   "slot": "muzzle",
+   "unlock_level": 11,
+   "guns": [
+    "m4",
+    "m16",
+    "ak47",
+    "mp5",
+    "m82",
+    "glock",
+    "deagle"
+   ],
+   "mods": {
+    "range": -15,
+    "bullet_velocity_mps": -8,
+    "ads_ms": 5
+   },
+   "special_text": "Firing does not show on the enemy minimap",
+   "special": {
+    "hidden_on_minimap_when_firing": true
+   }
+  },
+  {
+   "id": "comp",
+   "name": "Compensator",
+   "slot": "muzzle",
+   "unlock_level": 4,
+   "guns": [
+    "m4",
+    "m16",
+    "ak47",
+    "mp5",
+    "glock",
+    "deagle"
+   ],
+   "mods": {
+    "recoil_vertical_deg": -15,
+    "ads_ms": 3,
+    "hip_spread_deg": 8
+   },
+   "special_text": null,
+   "special": {}
+  },
+  {
+   "id": "brake",
+   "name": "Side-port brake",
+   "slot": "muzzle",
+   "unlock_level": 7,
+   "guns": [
+    "m4",
+    "m16",
+    "ak47",
+    "mp5"
+   ],
+   "mods": {
+    "recoil_horizontal_deg": -20,
+    "ads_ms": 3,
+    "sprint_to_fire_ms": 5
+   },
+   "special_text": "Minimap ping radius +25%",
+   "special": {
+    "minimap_ping_radius_pct": 25
+   }
+  },
+  {
+   "id": "flash",
+   "name": "Flash hider",
+   "slot": "muzzle",
+   "unlock_level": 2,
+   "guns": [
+    "m4",
+    "m16",
+    "ak47",
+    "mp5",
+    "glock",
+    "deagle"
+   ],
+   "mods": {
+    "recoil_vertical_deg": -4,
+    "ads_ms": 2
+   },
+   "special_text": "Removes muzzle flash",
+   "special": {
+    "muzzle_flash": false
+   }
+  },
+  {
+   "id": "choke",
+   "name": "Tight choke",
+   "slot": "muzzle",
+   "unlock_level": 4,
+   "guns": [
+    "shotgun"
+   ],
+   "mods": {
+    "pellet_spread_deg": -20,
+    "ads_ms": 7,
+    "hip_spread_deg": 15
+   },
+   "special_text": null,
+   "special": {}
+  },
+  {
+   "id": "long",
+   "name": "Long barrel",
+   "slot": "barrel",
+   "unlock_level": 8,
+   "guns": [
+    "m4",
+    "m16",
+    "ak47",
+    "mp5",
+    "shotgun",
+    "m82",
+    "glock",
+    "deagle"
+   ],
+   "mods": {
+    "range": 25,
+    "bullet_velocity_mps": 15,
+    "ads_ms": 6,
+    "move_mps": -2
+   },
+   "special_text": null,
+   "special": {}
+  },
+  {
+   "id": "short",
+   "name": "Short barrel",
+   "slot": "barrel",
+   "unlock_level": 6,
+   "guns": [
+    "m4",
+    "m16",
+    "ak47",
+    "mp5",
+    "shotgun",
+    "m82"
+   ],
+   "mods": {
+    "ads_ms": -7,
+    "sprint_to_fire_ms": -7,
+    "range": -20,
+    "bullet_velocity_mps": -12,
+    "recoil_vertical_deg": 8
+   },
+   "special_text": null,
+   "special": {}
+  },
+  {
+   "id": "heavyb",
+   "name": "Heavy barrel",
+   "slot": "barrel",
+   "unlock_level": 14,
+   "guns": [
+    "m4",
+    "m16",
+    "ak47"
+   ],
+   "mods": {
+    "recoil_vertical_deg": -8,
+    "recoil_horizontal_deg": -8,
+    "range": 8,
+    "ads_ms": 6,
+    "move_mps": -3
+   },
+   "special_text": null,
+   "special": {}
+  },
+  {
+   "id": "vert",
+   "name": "Vertical grip",
+   "slot": "grip",
+   "unlock_level": 3,
+   "guns": [
+    "m4",
+    "m16",
+    "ak47",
+    "mp5"
+   ],
+   "mods": {
+    "recoil_vertical_deg": -12,
+    "ads_ms": 3
+   },
+   "special_text": null,
+   "special": {}
+  },
+  {
+   "id": "angled",
+   "name": "Angled grip",
+   "slot": "grip",
+   "unlock_level": 7,
+   "guns": [
+    "m4",
+    "m16",
+    "ak47",
+    "mp5"
+   ],
+   "mods": {
+    "ads_ms": -5,
+    "recoil_vertical_deg": 7,
+    "recoil_horizontal_deg": 10
+   },
+   "special_text": null,
+   "special": {}
+  },
+  {
+   "id": "stub",
+   "name": "Stub grip",
+   "slot": "grip",
+   "unlock_level": 10,
+   "guns": [
+    "m4",
+    "m16",
+    "ak47",
+    "mp5"
+   ],
+   "mods": {
+    "sprint_to_fire_ms": -15,
+    "hip_spread_deg": -15,
+    "recoil_vertical_deg": 7
+   },
+   "special_text": null,
+   "special": {}
+  },
+  {
+   "id": "bipod",
+   "name": "Bipod",
+   "slot": "grip",
+   "unlock_level": 13,
+   "guns": [
+    "m16",
+    "m82"
+   ],
+   "mods": {
+    "sprint_to_fire_ms": 10,
+    "move_mps": -3
+   },
+   "special_text": "Prone or braced on cover: recoil -40%",
+   "special": {
+    "braced_recoil_multiplier": 0.6
+   }
+  },
+  {
+   "id": "ext",
+   "name": "Extended magazine",
+   "slot": "magazine",
+   "unlock_level": 6,
+   "guns": [
+    "m4",
+    "m16",
+    "ak47",
+    "mp5",
+    "shotgun",
+    "m82",
+    "glock",
+    "deagle"
+   ],
+   "mods": {
+    "mag": 33,
+    "reload": 12,
+    "ads_ms": 5,
+    "move_mps": -1
+   },
+   "special_text": null,
+   "special": {}
+  },
+  {
+   "id": "fast",
+   "name": "Quick-pull magazine",
+   "slot": "magazine",
+   "unlock_level": 9,
+   "guns": [
+    "m4",
+    "m16",
+    "ak47",
+    "mp5",
+    "m82",
+    "glock",
+    "deagle"
+   ],
+   "mods": {
+    "reload": -20,
+    "mag": -17
+   },
+   "special_text": null,
+   "special": {}
+  },
+  {
+   "id": "drum",
+   "name": "Drum magazine",
+   "slot": "magazine",
+   "unlock_level": 17,
+   "guns": [
+    "m4",
+    "m16"
+   ],
+   "mods": {
+    "mag": 66,
+    "reload": 25,
+    "ads_ms": 10,
+    "move_mps": -4,
+    "sprint_to_fire_ms": 8
+   },
+   "special_text": null,
+   "special": {}
+  },
+  {
+   "id": "loader",
+   "name": "Side shell holder",
+   "slot": "magazine",
+   "unlock_level": 9,
+   "guns": [
+    "shotgun"
+   ],
+   "mods": {
+    "reload": -20,
+    "sprint_to_fire_ms": 10
+   },
+   "special_text": null,
+   "special": {}
+  },
+  {
+   "id": "light",
+   "name": "Light stock",
+   "slot": "stock",
+   "unlock_level": 5,
+   "guns": [
+    "m4",
+    "m16",
+    "ak47"
+   ],
+   "mods": {
+    "ads_move_mps": 12,
+    "move_mps": 2,
+    "recoil_vertical_deg": 8
+   },
+   "special_text": null,
+   "special": {}
+  },
+  {
+   "id": "padded",
+   "name": "Padded stock",
+   "slot": "stock",
+   "unlock_level": 8,
+   "guns": [
+    "m4",
+    "m16",
+    "ak47",
+    "mp5",
+    "shotgun",
+    "m82"
+   ],
+   "mods": {
+    "recoil_vertical_deg": -10,
+    "recoil_horizontal_deg": -10,
+    "ads_ms": 4,
+    "move_mps": -2
+   },
+   "special_text": null,
+   "special": {}
+  },
+  {
+   "id": "cheek",
+   "name": "Raised cheek stock",
+   "slot": "stock",
+   "unlock_level": 12,
+   "guns": [
+    "m4",
+    "m16",
+    "ak47",
+    "mp5",
+    "shotgun",
+    "m82"
+   ],
+   "mods": {
+    "ads_ms": -5,
+    "recoil_vertical_deg": 9,
+    "recoil_horizontal_deg": 9
+   },
+   "special_text": null,
+   "special": {}
+  },
+  {
+   "id": "none",
+   "name": "Stock removed",
+   "slot": "stock",
+   "unlock_level": 16,
+   "guns": [
+    "m4",
+    "ak47",
+    "mp5"
+   ],
+   "mods": {
+    "sprint_to_fire_ms": -20,
+    "move_mps": 4,
+    "recoil_vertical_deg": 16,
+    "recoil_horizontal_deg": 10
+   },
+   "special_text": null,
+   "special": {}
+  }
+ ],
+ "marks": [
+  {
+   "mark": 1,
+   "level": 5,
+   "id": "1a",
+   "name": "Polished action",
+   "mods": {
+    "reload": -8,
+    "sprint_to_fire_ms": 6
+   }
+  },
+  {
+   "mark": 1,
+   "level": 5,
+   "id": "1b",
+   "name": "Quick sling",
+   "mods": {
+    "sprint_to_fire_ms": -8,
+    "reload": 6
+   }
+  },
+  {
+   "mark": 2,
+   "level": 12,
+   "id": "2a",
+   "name": "Reinforced frame",
+   "mods": {
+    "recoil_vertical_deg": -6,
+    "move_mps": -2
+   }
+  },
+  {
+   "mark": 2,
+   "level": 12,
+   "id": "2b",
+   "name": "Skeleton frame",
+   "mods": {
+    "move_mps": 2,
+    "recoil_vertical_deg": 6
+   }
+  },
+  {
+   "mark": 3,
+   "level": 20,
+   "id": "3a",
+   "name": "Match bore",
+   "mods": {
+    "range": 8,
+    "bullet_velocity_mps": 8,
+    "hip_spread_deg": 10
+   }
+  },
+  {
+   "mark": 3,
+   "level": 20,
+   "id": "3b",
+   "name": "Combat bore",
+   "mods": {
+    "hip_spread_deg": -10,
+    "range": -8
+   }
+  }
+ ],
+ "shop": {
+  "note": "In-game money earned by playing.",
+  "prices": {
+   "m4": 0,
+   "mp5": 1500,
+   "ak47": 2000,
+   "shotgun": 2500,
+   "m16": 3500,
+   "m82": 6500,
+   "glock": 0,
+   "deagle": 1500
+  },
+  "earn": {
+   "kill": 100,
+   "headshot_bonus": 50,
+   "assist": 50,
+   "match_complete": 250,
+   "match_won_bonus": 500
+  },
+  "start": {
+   "owned": [
+    "m4",
+    "glock"
+   ],
+   "xp": {
+    "m4": 400
+   },
+   "attachments": {
+    "m4": {
+     "optic": "dot"
+    }
+   }
+  },
+  "renamed": {
+   "harrow": "m4",
+   "marrow": "ak47",
+   "halden": "m16",
+   "longmere": "m82",
+   "pike": "glock",
+   "corbel": "deagle"
+  }
+ }
+}

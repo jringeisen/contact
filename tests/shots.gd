@@ -1,0 +1,206 @@
+extends Node3D
+## Saves still pictures of the running game to the folder given after `--`.
+## Add --fixed-fps 60 for "blast", or slow drawing skips past it.
+
+var game: Game
+var out := ""
+
+
+func _ready() -> void:
+	out = OS.get_cmdline_user_args()[0]
+	var only := OS.get_cmdline_user_args().slice(1)
+	Profile.path = "user://test_shots.json"
+	Profile.reset()
+	for id: String in Armory.for_sale():
+		if id != "m82" and id not in Profile.owned:
+			Profile.owned.append(id)
+		Profile.xp[id] = 7500
+	Profile.money = 5250
+	Settings.quality = int(OS.get_environment("SHOT_QUALITY")) if OS.has_environment("SHOT_QUALITY") else Settings.quality
+	game = load("res://main.tscn").instantiate()
+	add_child(game)
+	while game.level == null or not game.menu.visible or game.menu._box.get_child_count() < 5:
+		await get_tree().process_frame
+	await frames(4)
+	if only.is_empty() or "menu" in only:
+		await save("menu")
+	if "credits" in only:
+		game.menu.show_credits()
+		await frames(4)
+		await save("credits")
+	for shot: Array in [["armory", "m4", "optic"], ["armory_ak47", "ak47", "muzzle"], ["armory_glock", "glock", "optic"], ["armory_buy", "m82", "upgrades"]]:
+		if shot[0] in only:
+			game.menu.hide()
+			game.armory.open()
+			game.armory._gun = shot[1]
+			game.armory._slot = shot[2]
+			game.armory._refresh()
+			if shot[1] == "ak47":
+				game.armory._options.get_child(2).mouse_entered.emit()
+			await frames(10)
+			await save(shot[0])
+			game.armory.hide()
+	if "sides" in only:
+		game.menu.show_sides()
+		await frames(6)
+		await save("sides")
+	if "russia" in only:
+		Settings.side = "russia"
+	game.start_round()
+	await frames(3)
+	var cam := Camera3D.new()
+	add_child(cam)
+	cam.fov = 60
+	var p := game.player
+	var place := func(at: Vector3, yaw: float, pitch: float) -> void:
+		p.spawn(at, yaw)
+		game.input.yaw = yaw
+		game.input.pitch = pitch
+	var hold := Freeze.new()
+	for s in game.current.soldiers:
+		if s != p:
+			game.current.brains[s] = hold
+	var todo := {
+		"hip": func() -> void: place.call(Vector3(-34, .05, 5), -PI / 2, 0.0),
+		"aim": func() -> void:
+			place.call(Vector3(-34, .05, 9.0), -PI / 2 - .1, -.02)
+			_pose_enemy(Vector3(-24, .05, 9.6), PI / 2)
+			game.input._aim_toggle = true,
+		"inside": func() -> void:
+			game.input._aim_toggle = false
+			place.call(Vector3(-11.5, .05, 1), -PI / 2 - .1, .05),
+		"rail": func() -> void: place.call(Vector3(-22, .05, -22), -PI / 2 + .1, .02),
+		"yard": func() -> void: place.call(Vector3(-24.5, .05, 14), -PI / 2 - .5, .02),
+		"reload": func() -> void:
+			place.call(Vector3(-20, .05, 12), -PI / 2, 0.0)
+			p.state.ammo = 5
+			game.input._reload_queued = true,
+	}
+	for key: String in todo:
+		if only.is_empty() or key in only:
+			todo[key].call()
+			await frames(45 if key != "reload" else 42)
+			await save(key)
+	var kit := {
+		"tags": func() -> void:
+			place.call(Vector3(-34, .05, 9.0), -PI / 2 - .1, -.02)
+			game.current.soldiers[1].spawn(Vector3(-25, .05, 10.5), .3)
+			game.current.soldiers[2].spawn(Vector3(-8, .05, 4), .3)
+			_pose_enemy(Vector3(-20, .05, 11.3), PI / 2)
+			var e: Soldier = game.current.soldiers[-1]
+			e.fired.emit(e.eye(), [{"point": e.eye(), "normal": Vector3.UP, "kind": "none"}]),
+		"cook": func() -> void: _act(PlayerState.Act.COOK, 4.35, .8),
+		"throw": func() -> void: _act(PlayerState.Act.THROW, .45, .10),
+		"butt": func() -> void: _act(PlayerState.Act.MELEE, .75, .2),
+		"warn": func() -> void: game.current.throw_grenade(game.current.soldiers[-1], p.global_position + Vector3(4, .3, -2), Vector3.ZERO, 1.4),
+	}
+	for key: String in kit:
+		if key in only:
+			kit["tags"].call()
+			await frames(16)
+			kit[key].call()
+			await frames(4)
+			await save(key)
+			get_tree().paused = false
+	if "blast" in only:
+		place.call(Vector3(-34, .05, 9.0), -PI / 2 - .1, -.02)
+		await frames(10)
+		for i in 3:
+			if i == 0:
+				game.current.explode(Vector3(-25, .1, 9.5), game.current.soldiers[-1])
+			else:  # a bullet in the wall on the left
+				game.effects.impact(Vector3(-28, 1.4, 8.2), Vector3.LEFT, "hard")
+			await frames([2, 6, 18][i])
+			await save("blast%d" % i)
+	for id: String in Armory.for_sale():
+		for pose: String in ["hip", "aim", "reload"]:
+			var shot := "%s_%s" % [id, pose]
+			if shot in only:
+				if Armory.sidearm(id):
+					p.next_sidearm = WeaponStats.from_table(id)
+				else:
+					p.next_weapon = WeaponStats.from_table(id)
+				place.call(Vector3(-34, .05, 9.0), -PI / 2 - .1, -.02)
+				_pose_enemy(Vector3(-14, .05, 11.0), PI / 2)
+				game.input._slot = 0
+				if Armory.sidearm(id):
+					game.input._slot = 1
+					await frames(40)
+				game.input._aim_toggle = pose == "aim"
+				if pose == "aim":
+					game.hud.award("Headshot kill", 150)
+					game.hud.level_up("M4", 3, ["Vertical grip"])
+				await frames(45)
+				if pose == "reload":
+					p.state.ammo = 1
+					game.input._reload_queued = true
+					await frames(roundi(p.weapon.reload_time * (99 if id == "shotgun" else 26)))
+				await save(shot)
+				if pose == "reload" and id == "shotgun":  # each stage of loading a shell
+					for i in 4:
+						await frames(8)
+						await save("%s%d" % [shot, i])
+	if only.is_empty() or "soldiers" in only:
+		_pose_enemy(Vector3(-22, .05, 12), .5)
+		var ally: Soldier = game.current.soldiers[1]
+		ally.spawn(Vector3(-23.3, .05, 11.5), .2)
+		game.hud.hide()
+		await frames(20)
+		cam.make_current()
+		cam.look_at_from_position(Vector3(-23.4, 1.5, 8.6), Vector3(-22.6, 1.0, 12))
+		await save("soldiers")
+	if only.is_empty() or "above" in only:
+		cam.make_current()
+		cam.look_at_from_position(Vector3(-52, 42, 46), Vector3(-4, 0, 2))
+		game.hud.hide()
+		await save("above")
+	get_tree().quit()
+
+
+## Holds the player part-way through an action. The picture is taken with the game paused.
+func _act(act: PlayerState.Act, total: float, at: float) -> void:
+	var st := game.player.state
+	st.action = act
+	st.action_total = total
+	st.action_left = total - at
+	st.fuse = 2.9
+	game.current.brains.erase(game.player)
+
+
+class Freeze:
+	var yaws := {}
+	func command(_d: float) -> PlayerCommand:
+		return PlayerCommand.new()
+	func reset() -> void:
+		pass
+
+
+func _pose_enemy(at: Vector3, yaw: float) -> void:
+	var e: Soldier = game.current.soldiers[-1]
+	e.spawn(at, yaw)
+	var f := Turned.new()
+	f.yaw = yaw
+	game.current.brains[e] = f
+
+
+class Turned:
+	var yaw := 0.0
+	func command(_d: float) -> PlayerCommand:
+		var c := PlayerCommand.new()
+		c.yaw = yaw
+		c.aim = true
+		return c
+	func reset() -> void:
+		pass
+
+
+func frames(n: int) -> void:
+	for i in n:
+		await get_tree().physics_frame
+
+
+func save(shot: String) -> void:
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("%s/%s.png" % [out, shot])
+	print("saved ", shot)

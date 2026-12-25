@@ -1,0 +1,360 @@
+extends Node3D
+## Two or more copies of the real game playing together. Run through tests/together.py.
+## Args: host|join, a shared folder, and for join an address and port to use instead of the invite's.
+
+var failures := 0
+var role := ""
+var shared := ""
+var game: Game
+var aim_at: Soldier  ## joiner: keeps the sights on them
+
+
+func check(ok: bool, what: String) -> void:
+	print("%s %s: %s" % ["ok   " if ok else "FAIL ", role, what])
+	failures += 0 if ok else 1
+
+
+func say(what: String, value: Variant = true) -> void:
+	var f := FileAccess.open(shared.path_join(what + ".new"), FileAccess.WRITE)
+	f.store_var(value)
+	f.close()
+	DirAccess.rename_absolute(shared.path_join(what + ".new"), shared.path_join(what))
+
+
+func hear(what: String, seconds := 20.0) -> Variant:
+	var path := shared.path_join(what)
+	if not await until(func() -> bool: return FileAccess.file_exists(path), seconds):
+		check(false, "waited for '%s'" % what)
+		finish()
+		return null
+	return FileAccess.open(path, FileAccess.READ).get_var()
+
+
+func until(what: Callable, seconds := 8.0) -> bool:
+	var end := Time.get_ticks_msec() + seconds * 1000
+	while not what.call():
+		if Time.get_ticks_msec() > end:
+			return false
+		await get_tree().physics_frame
+	return true
+
+
+func wait(seconds: float) -> void:
+	await get_tree().create_timer(seconds).timeout
+
+
+func key(code: Key, down: bool) -> void:
+	var e := InputEventKey.new()
+	e.physical_keycode = code
+	e.keycode = code
+	e.pressed = down
+	Input.parse_input_event(e)
+
+
+func tap(code: Key) -> void:
+	key(code, true)
+	key(code, false)
+
+
+func mouse(button: MouseButton, down: bool) -> void:
+	var e := InputEventMouseButton.new()
+	e.button_index = button
+	e.pressed = down
+	Input.parse_input_event(e)
+
+
+func finish() -> void:
+	print("%s: %d failures" % [role, failures])
+	get_tree().quit(1 if failures else 0)
+
+
+func put(s: Soldier, at: Vector3, yaw: float) -> void:
+	s.spawn(at, yaw)
+	game.current.spawned.emit(s)
+
+
+func _ready() -> void:
+	process_physics_priority = -20
+	var args := OS.get_cmdline_user_args()
+	role = args[0]
+	shared = args[1]
+	Profile.path = "user://test_together.json"
+	DirAccess.remove_absolute(Profile.path)
+	Profile.load_from_disk()
+	game = load("res://main.tscn").instantiate()
+	add_child(game)
+	while game.level == null:
+		await get_tree().process_frame
+	await wait(.2)
+	if role == "host":
+		await host()
+	else:
+		await join(args)
+	finish()
+
+
+func _physics_process(_delta: float) -> void:
+	if aim_at and game.current and game.player.state.alive:
+		var to := aim_at.global_position + Vector3.UP * aim_at.height() * .62 - game.player.eye()
+		game.input.yaw = atan2(-to.x, -to.z)
+		game.input.pitch = atan2(to.y, Vector2(to.x, to.z).length())
+
+
+func host() -> void:
+	Settings.player_name = "Ann"
+	Settings.together = false
+	Settings.bots_each = 0
+	Settings.side = "us"
+	game.menu.show_together()  # looks for games first, as a person would
+	await wait(.2)
+	check(game.session.host() == "", "opens a game")
+	game.menu.show_lobby()
+	var s := game.session
+	FileAccess.open(shared.path_join("port"), FileAccess.WRITE).store_string("%d\n" % s._port)
+	say("code", [s.code, s._port, s._key])
+	check(await until(func() -> bool: return s.lobby.people.size() == 2, 15), "someone joins")
+	check(s.lobby.people[1].name == "Bea" and s.lobby.people[1].team == 1, "with their name, on the other team")
+	game.menu.play_pressed.emit()
+	await hear("in_round")
+	var m := game.current
+	var me := game.player
+	var her := m.soldiers[1]
+	check(m.soldiers.size() == 2 and not her.state.is_bot, "a round for two")
+
+	# Walking about.
+	put(me, Vector3(44, .05, 25), 0)
+	put(her, Vector3(-44.5, .05, 25), 0)
+	say("walk")
+	var ended: Vector3 = await hear("walked")
+	await wait(.5)
+	check(her.global_position.distance_to(ended) < .05, "agrees where they walked to (%.3f m apart)" % her.global_position.distance_to(ended))
+
+	her.global_position += Vector3(0, 0, -1.5)
+	say("pushed")
+	await hear("junk")
+
+	# A moving target, shot at from the other computer.
+	put(her, Vector3(-44, .05, -28), PI)
+	put(me, Vector3(-44, .05, -8), 0)
+	var hits := [0]
+	me.damaged.connect(func(_a: float, _f: Vector3) -> void:
+		hits[0] += 1
+		me.state.health = 100.0)
+	say("shoot")
+	while not FileAccess.file_exists(shared.path_join("shot")):
+		for k: Key in [KEY_A, KEY_D]:
+			key(k, true)
+			await wait(.45)
+			key(k, false)
+	var shots: int = await hear("shot")
+	await wait(.5)
+	check(hits[0] >= shots * .85, "%d of %d shots at a moving target hit" % [hits[0], shots])
+	check(her.state.ammo == 30 - shots, "agrees on ammo (%d left)" % her.state.ammo)
+
+	# A grenade.
+	var thrown := [0, 0]
+	m.grenade_thrown.connect(func(_g: Grenade) -> void: thrown[0] += 1)
+	m.exploded.connect(func(_a: Vector3) -> void: thrown[1] += 1)
+	put(me, Vector3(44, .05, 25), 0)
+	say("throw")
+	await hear("threw")
+	check(thrown == [1, 1], "sees their grenade fly and go off")
+
+	# Being shot, dying, coming back with a different gun.
+	say("die")
+	await hear("bought")
+	await wait(.4)
+	m.apply_damage(her, me, 40, false)
+	await wait(.6)
+	m.apply_damage(her, me, 500, true)
+	await hear("back")
+	check(her.weapon.id == "ak47" and her.state.alive, "they come back with the rifle they bought")
+
+	# Losing them and getting them back.
+	say("go")
+	check(await until(func() -> bool: return her.state.is_bot), "a bot takes over when they leave")
+	check(her.state.name == "Bea (bot)" and m.brains[her] is BotBrain, "and says so")
+	await wait(1)
+	say("return")
+	check(await until(func() -> bool: return m.brains[her] is RemoteBrain), "they get their place back")
+	await hear("returned")
+
+	# The end.
+	put(me, Vector3(44, .05, 25), 0)
+	m.score[0] = 29
+	m.apply_damage(her, me, 500, false)
+	await wait(2.5)
+	check(m.over and game.menu.visible, "the round ends")
+	game.leave_round()
+	check(game.menu.visible and s.in_lobby() and s.lobby.people.size() == 2, "back to the lobby together")
+	await hear("in_lobby")
+
+	# On one team, against bots.
+	Settings.together = true
+	Settings.enemies = 6
+	Settings.teammates = 4
+	game.menu.play_pressed.emit()
+	m = game.current
+	check(m.soldiers.size() == 12 and m.soldiers[1].state.team == 0, "a team of two people and four bots against six")
+	say("coop")
+	await hear("coop_done", 40)
+	check(m.score[0] + m.score[1] > 0, "bots fight (%d to %d)" % m.score)
+	s.leave()
+	await hear("closed")
+
+
+func join(args: PackedStringArray) -> void:
+	Settings.player_name = "Bea"
+	var s := game.session
+	var code: Array = await hear("code")
+	var to := Invite.decode(code[0])
+	check(to.port == code[1] and to.key == code[2], "the code %s holds the address" % code[0])
+	game.menu.show_together()
+	check(await until(func() -> bool: return s.finder.games.size() > 0, 4), "finds the game on the network by itself")
+	var address: String = args[2] if args.size() > 2 else to.address
+	var port: int = int(args[3]) if args.size() > 2 else to.port
+	var said := [""]
+	s.ended.connect(func(why: String) -> void: said[0] = why)
+	s.join(address, port, to.key + 1 & 0x7fff)
+	check(await until(func() -> bool: return "earlier game" in said[0]), "a wrong key is refused")
+	game.menu._join({"address": address, "port": port, "key": to.key}, "Ann")
+	check(await until(func() -> bool: return game.current != null and game.player.life > 0, 15), "joins and the round starts")
+	var r: Replica = game.current
+	var me := game.player
+	var ann := r.soldiers[0]
+	check(me.state.team == 1 and ann.state.name == "Ann" and r.sides == ["us", "russia"], "on the other side")
+	say("in_round")
+
+	await hear("walk")
+	check(await until(func() -> bool: return me.global_position.distance_to(Vector3(-44.5, .05, 25)) < .5), "is put where the host says")
+	await wait(.5)
+	var before := r.corrections
+	var from := me.global_position
+	key(KEY_W, true)
+	await wait(.1)
+	check(me.global_position.distance_to(from) > .1, "moves at once, without waiting for the host")
+	await wait(.7)
+	key(KEY_SHIFT, true)
+	await wait(.8)
+	tap(KEY_SPACE)
+	key(KEY_D, true)
+	await wait(.8)
+	key(KEY_SHIFT, false)
+	tap(KEY_C)
+	await wait(.6)
+	key(KEY_W, false)
+	key(KEY_D, false)
+	tap(KEY_C)
+	tap(KEY_2)
+	await wait(1.0)
+	tap(KEY_1)
+	await wait(1.0)
+	check(r.agreed > 100 and r.corrections - before <= 2, "the host agreed %d times and corrected %d" % [r.agreed, r.corrections - before])
+	say("walked", me.global_position)
+	await hear("pushed")
+	await wait(.6)
+	check(r.corrections > before and me.global_position.distance_to(r._news[-1].me[4][0]) < .03, "follows when the host moves them")
+	# Nonsense must not hurt the host.
+	for i in 300:
+		var junk := Crypto.new().generate_random_bytes(randi_range(1, 200))
+		if i % 3 == 0:
+			junk = var_to_bytes([["hello", "loadout", "x", 7][randi() % 4], [[{}, 1], ["m4", {"attachments": {"a": 5}, "marks": 3}]], null].slice(0, randi_range(1, 3)))
+		elif i % 3 == 1:
+			junk[0] = r.round_id
+			if junk.size() > 1:
+				junk[1] = randi() % 9
+			junk.resize(6 + junk[1 % junk.size()] % 9 * 19)
+		s._host.send(randi() % 3, junk, 1)
+	await wait(.5)
+	check(s.active() and me.state.alive, "still connected after sending nonsense")
+	say("junk")
+
+	await hear("shoot")
+	await until(func() -> bool: return me.global_position.z < -20 and ann.global_position.z < 0)
+	await wait(1.0)
+	before = r.corrections
+	var marks := [0, 0]
+	r.hit_landed.connect(func(by: Soldier, _v: Soldier, _h: bool, _l: bool) -> void: marks[0] += int(by == me))
+	me.fired.connect(func(_f: Vector3, _h: Array) -> void: marks[1] += 1)
+	aim_at = ann
+	mouse(MOUSE_BUTTON_RIGHT, true)
+	await wait(.6)
+	for i in 8:
+		mouse(MOUSE_BUTTON_LEFT, true)
+		await wait(.12)
+		mouse(MOUSE_BUTTON_LEFT, false)
+		await wait(.2)
+	mouse(MOUSE_BUTTON_RIGHT, false)
+	aim_at = null
+	await wait(.8)
+	check(marks[0] >= marks[1] * .85, "%d hit markers for %d shots, %d corrections" % [marks[0], marks[1], r.corrections - before])
+	say("shot", marks[1])
+
+	await hear("throw")
+	var seen := [0, 0]
+	r.grenade_thrown.connect(func(_g: Grenade) -> void: seen[0] += 1)
+	r.exploded.connect(func(_a: Vector3) -> void: seen[1] += 1)
+	game.input.yaw = PI
+	game.input.pitch = .2
+	key(KEY_G, true)
+	await wait(.8)
+	key(KEY_G, false)
+	await wait(5.0)
+	check(seen == [1, 1] and r.grenades.is_empty(), "own grenade flies and goes off once")
+	check(me.state.grenades == 1, "one grenade left")
+	say("threw")
+
+	await hear("die")
+	Profile.money = 99999
+	Profile.buy("ak47")
+	game._on_armory_closed()
+	await wait(.3)
+	say("bought")
+	check(await until(func() -> bool: return me.state.health < 70 and me.state.alive, 4), "is hurt")
+	check(await until(func() -> bool: return not me.state.alive, 4), "dies")
+	check(await until(func() -> bool: return me.state.alive, 6), "comes back")
+	check(me.weapon.id == "ak47" and me.state.health == 100, "with the new rifle and full health")
+	await wait(.6)
+	check(not Soldier.differs([me.global_position], [r._news[-1].me[4][0]]), "standing where the host has them")
+	say("back")
+
+	await hear("go")
+	s.leave()
+	check(game.menu.visible and game.current == null, "leaving goes to the menu")
+	await hear("return")
+	game.menu._join({"address": address, "port": port, "key": to.key}, "Ann")
+	check(await until(func() -> bool: return game.current != null and game.player.life > 0, 10), "comes back into the same round")
+	r = game.current
+	check(game.player.state.id == 1 and game.player.state.team == 1, "in the same place")
+	await wait(.5)
+	say("returned")
+	var purse := Profile.money
+	check(await until(func() -> bool: return r.over, 10), "sees the round end")
+	check(Profile.money == purse + 250, "is paid for finishing")
+	check(await until(func() -> bool: return game.current == null, 10) and game.menu._screen == game.menu.show_lobby, "goes back to the lobby")
+	say("in_lobby")
+
+	await hear("coop")
+	check(await until(func() -> bool: return game.current != null and game.player.life > 0, 10), "plays on the same team")
+	r = game.current
+	check(r.soldiers.size() == 12 and game.player.state.team == 0, "with bots")
+	await wait(1.0)
+	before = r.corrections
+	var jumps := [0]
+	var was := {}
+	for i in 900:
+		await get_tree().physics_frame
+		if i % 60 == 0:
+			key(KEY_W, i % 180 != 0)
+			game.input.yaw += .8
+		for o in r.soldiers:
+			var p := o.global_position
+			if o != game.player and o.state.alive and was.has(o) and p.distance_to(was[o]) > .35 and p.distance_to(was[o]) < 3:
+				jumps[0] += 1
+			was[o] = p
+	key(KEY_W, false)
+	check(jumps[0] == 0, "everyone moves smoothly (%d jumps)" % jumps[0])
+	check(r.corrections - before < 30, "%d corrections in 15 s" % (r.corrections - before))
+	say("coop_done")
+	check(await until(func() -> bool: return "closed" in said[0], 10) and game.current == null, "is told when the host closes the game")
+	say("closed")

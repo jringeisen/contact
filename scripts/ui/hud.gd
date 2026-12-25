@@ -1,0 +1,323 @@
+class_name Hud
+extends Control
+## In-game overlay. Only reads state.
+
+const INK := Color(.94, .95, .93)
+const SHADE := Color(0, 0, 0, .55)
+const ENEMY := Color(.95, .42, .30)
+const GOLD := Color(.96, .76, .36)
+const ALLY := Color(.50, .78, 1.0)
+const NAME_REACH := 50.0  ## metres at which the crosshair names an enemy, times any scope zoom
+const GRENADE_NEAR := 9.0
+
+var game: Match
+var soldier: Soldier
+var camera: Camera3D
+var input: LocalInput
+
+var _hit := 0.0
+var _hit_lethal := false
+var _hurts := []  ## [world position, age]
+var _feed := []  ## [killer, victim, killer team, victim team, how, age]
+var _awards := []  ## [text, money, age]
+var _levels := []  ## [title, detail, age], shown one at a time
+var _killer := ""
+var _in_sight := {}  ## teammate -> true if nothing blocks the view of them
+var _pointed: Soldier  ## whoever is under the crosshair
+var _look := 0.0
+var _time := 0.0
+var _font: Font
+var _bold: FontVariation = FontVariation.new()
+
+
+func setup(p_match: Match, s: Soldier, cam: Camera3D, p_input: LocalInput) -> void:
+	game = p_match
+	soldier = s
+	camera = cam
+	input = p_input
+	game.hit_landed.connect(func(shooter: Soldier, _v: Soldier, head: bool, lethal: bool) -> void:
+		if shooter == soldier:
+			_hit = 1.0
+			_hit_lethal = lethal
+			Sfx.play_ui("killmarker" if lethal else "hitmarker", -4 if head or lethal else -9))
+	game.killed.connect(func(victim: Soldier, killer: Soldier, head: bool, how: String) -> void:
+		_feed.push_front([killer.state.name, victim.state.name, killer.state.team, victim.state.team, how if how != "shot" else ("headshot" if head else "shot"), 0.0])
+		_feed.resize(mini(_feed.size(), 5))
+		if victim == soldier:
+			_killer = "your own grenade" if killer == soldier else killer.state.name)
+	var map := Minimap.new()
+	map.setup(p_match, s, p_input)
+	map.position = Vector2(48, 44)
+	add_child(map)
+	soldier.damaged.connect(func(_a: float, from: Vector3) -> void: _hurts.append([from, 0.0]))
+
+
+func award(what: String, cash: int) -> void:
+	_awards.push_front([what, cash, 0.0])
+	_awards.resize(mini(_awards.size(), 4))
+
+
+func level_up(gun: String, level: int, unlocks: Array) -> void:
+	_levels.append(["%s is now level %d" % [gun, level], "Unlocked: " + ", ".join(unlocks) if unlocks else "", 0.0])
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_font = ThemeDB.fallback_font
+	_bold.base_font = _font
+	_bold.variation_embolden = .7
+
+
+func _process(delta: float) -> void:
+	_time += delta
+	_look -= delta
+	if _look <= 0.0:
+		_look = .1
+		_look_around()
+	_hit = move_toward(_hit, 0, delta * 4)
+	for h: Array in _hurts:
+		h[1] += delta
+	_hurts = _hurts.filter(func(h: Array) -> bool: return h[1] < 1.4)
+	for f: Array in _feed:
+		f[5] += delta
+	_feed = _feed.filter(func(f: Array) -> bool: return f[5] < 6.0)
+	for a: Array in _awards:
+		a[2] += delta
+	_awards = _awards.filter(func(a: Array) -> bool: return a[2] < 2.4)
+	if _levels:
+		if _levels[0][2] == 0.0:
+			Sfx.play_ui("level_up", -8)
+		_levels[0][2] += delta
+		if _levels[0][2] > 4.5:
+			_levels.pop_front()
+	queue_redraw()
+
+
+## Works out who can be seen and who is being pointed at, ten times a second.
+func _look_around() -> void:
+	var space := soldier.get_world_3d().direct_space_state
+	var eye := soldier.eye()
+	for s in _allies():
+		_in_sight[s] = space.intersect_ray(PhysicsRayQueryParameters3D.create(eye, s.eye(), Soldier.LAYER_WORLD)).is_empty()
+	_pointed = null
+	if soldier.state.alive:
+		var reach := NAME_REACH * (soldier.weapon.zoom if soldier.looks_through_scope() else 1.0)
+		var ray := PhysicsRayQueryParameters3D.create(eye, eye + soldier.view_basis() * Vector3.FORWARD * reach, Soldier.LAYER_WORLD | Soldier.LAYER_SOLDIER, [soldier.get_rid()])
+		var hit := space.intersect_ray(ray)
+		if hit and hit.collider is Soldier:
+			_pointed = hit.collider
+
+
+func _allies() -> Array:
+	return game.soldiers.filter(func(s: Soldier) -> bool: return s != soldier and s.state.alive and s.state.team == soldier.state.team)
+
+
+func _text(at: Vector2, s: String, px: int, color := INK, align := HORIZONTAL_ALIGNMENT_LEFT, bold := false) -> void:
+	var f: Font = _bold if bold else _font
+	var w := f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+	if align == HORIZONTAL_ALIGNMENT_CENTER:
+		at.x -= w / 2
+	elif align == HORIZONTAL_ALIGNMENT_RIGHT:
+		at.x -= w
+	draw_string(f, at + Vector2(1, 2), s, HORIZONTAL_ALIGNMENT_LEFT, -1, px, Color(0, 0, 0, .6 * color.a))
+	draw_string(f, at, s, HORIZONTAL_ALIGNMENT_LEFT, -1, px, color)
+
+
+func _draw() -> void:
+	if soldier == null:
+		return
+	var st := soldier.state
+	var c := size / 2
+	_draw_tags()
+	if st.alive:
+		if soldier.looks_through_scope():
+			_draw_scope(c)
+		_draw_crosshair(c, st)
+		_draw_pointed(c)
+		_draw_fuse(c, st)
+		_draw_grenades(c)
+		_draw_ammo(st)
+	else:
+		_text(c + Vector2(0, -30), "Killed by %s" % _killer, 34, INK, HORIZONTAL_ALIGNMENT_CENTER, true)
+		_text(c + Vector2(0, 8), "Back in %d" % ceili(st.respawn_in), 22, INK, HORIZONTAL_ALIGNMENT_CENTER)
+	_draw_health(st)
+	_draw_awards(c)
+	if _hit > 0:
+		var col := Color(ENEMY if _hit_lethal else Color.WHITE, _hit)
+		for d: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
+			draw_line(c + d * 7, c + d * (15 if _hit_lethal else 13), col, 2.0, true)
+	for h: Array in _hurts:
+		var to: Vector3 = h[0] - soldier.global_position
+		var a := atan2(-to.x, -to.z) - input.yaw
+		var fade: float = 1.0 - h[1] / 1.4
+		draw_arc(c, 118, -PI / 2 - a - .24, -PI / 2 - a + .24, 16, Color(.90, .18, .12, fade), 7, true)
+	_draw_score()
+	_draw_feed()
+
+
+## A pointer and name over each teammate. Fainter when something is in the way.
+func _draw_tags() -> void:
+	for s: Soldier in _allies():
+		var at := s.get_global_transform_interpolated().origin + Vector3.UP * (s.height() + .30)
+		if camera.is_position_behind(at):
+			continue
+		var p := camera.unproject_position(at)
+		if not Rect2(Vector2.ZERO, size).grow(40).has_point(p):
+			continue
+		var alpha: float = 1.0 if _in_sight.get(s, false) else .45
+		draw_colored_polygon(PackedVector2Array([p + Vector2(-11, -13), p + Vector2(11, -13), p + Vector2(0, 2)]), Color(0, 0, 0, .6 * alpha))
+		draw_colored_polygon(PackedVector2Array([p + Vector2(-8, -11), p + Vector2(8, -11), p + Vector2(0, -1)]), Color(ALLY, alpha))
+		_text(p + Vector2(0, -20), s.state.name, 19, Color(ALLY, alpha), HORIZONTAL_ALIGNMENT_CENTER, true)
+
+
+func _draw_pointed(c: Vector2) -> void:
+	if _pointed and _pointed.state.alive and _pointed.state.team != soldier.state.team:
+		_text(c + Vector2(0, -44 if soldier.state.aim_amount > .5 else 52), _pointed.state.name, 18, ENEMY, HORIZONTAL_ALIGNMENT_CENTER, true)
+
+
+## Time left on a grenade held with its pin out.
+func _draw_fuse(c: Vector2, st: PlayerState) -> void:
+	if st.action != PlayerState.Act.COOK:
+		return
+	var left: float = st.fuse / Armory.equipment("frag").fuse_s
+	draw_arc(c, 34, 0, TAU, 48, SHADE, 6, true)
+	draw_arc(c, 34, -PI / 2, -PI / 2 + TAU * left, 48, ENEMY if left < .4 else GOLD, 4, true)
+
+
+## Points at any grenade close enough to hurt.
+func _draw_grenades(c: Vector2) -> void:
+	for g in game.grenades:
+		if g.thrower != soldier and g.thrower.state.team == soldier.state.team:
+			continue
+		var to := g.global_position - soldier.global_position
+		if to.length() > GRENADE_NEAR:
+			continue
+		var out := Vector2.UP.rotated(input.yaw - atan2(-to.x, -to.z))
+		var at := c + out * 165
+		var beat := .5 + .5 * sin(_time * (10 if g.fuse > 1.2 else 24))
+		var col := ENEMY.lerp(Color(1, .85, .6), beat)
+		draw_circle(at, 25, Color(0, 0, 0, .6), true, -1, true)
+		draw_arc(at, 25, 0, TAU, 40, col, 2.5, true)
+		var side := out.orthogonal()
+		draw_colored_polygon(PackedVector2Array([at + out * 44, at + out * 31 + side * 9, at + out * 31 - side * 9]), col)
+		_grenade_icon(at + Vector2(0, 2), 9.5, col)
+
+
+func _grenade_icon(at: Vector2, r: float, color: Color) -> void:
+	draw_circle(at, r, color, true, -1, true)
+	draw_rect(Rect2(at + Vector2(-r * .34, -r * 1.45), Vector2(r * .68, r * .6)), color)
+	draw_line(at + Vector2(r * .2, -r * 1.4), at + Vector2(r * 1.05, -r * .75), color, r * .28, true)
+
+
+func _draw_crosshair(c: Vector2, st: PlayerState) -> void:
+	var alpha := 1.0 - clampf(st.aim_amount * 2.2, 0, 1)
+	if st.sprinting or alpha <= 0 or st.busy():
+		return
+	# The gap shows the real shot cone.
+	var gap := tan(deg_to_rad(soldier.current_spread())) / tan(deg_to_rad(camera.fov) / 2) * size.y / 2
+	gap = maxf(gap, 5)
+	var ink := INK
+	if _pointed and _pointed.state.alive:
+		ink = ALLY if _pointed.state.team == st.team else ENEMY
+	for d: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+		draw_line(c + d * (gap - 1), c + d * (gap + 11), Color(0, 0, 0, .5 * alpha), 4)
+		draw_line(c + d * gap, c + d * (gap + 10), Color(ink, .95 * alpha), 2)
+
+
+## Dark tube around a round view, with the aiming marks of a fixed-power scope.
+func _draw_scope(c: Vector2) -> void:
+	var r := size.y * .44
+	var dark := Color(.004, .004, .006)
+	draw_arc(c, r + size.x / 2, 0, TAU, 128, dark, size.x, true)
+	for i in 10:  # soft shadow at the rim
+		draw_arc(c, r - i * 3.0, 0, TAU, 128, Color(dark, .55 * pow(1 - i / 10.0, 2)), 4.0, true)
+	var strong := soldier.weapon.zoom > 4
+	var ink := Color(.02, .02, .02, .92)
+	for d: Vector2 in [Vector2.LEFT, Vector2.RIGHT, Vector2.DOWN, Vector2.UP]:
+		var thick := .52 if strong else .30
+		draw_line(c + d * r * thick, c + d * r, ink, 5)
+		draw_line(c + d * (10 if strong else 16), c + d * r * thick, ink, 1.5, true)
+		if strong and d != Vector2.UP:
+			for i in range(1, 6):
+				var at := c + d * r * .085 * i
+				var side := d.orthogonal() * (6 if i % 2 else 10)
+				draw_line(at - side, at + side, ink, 1.5, true)
+	draw_circle(c, 2.2 if strong else 3.2, Color(.95, .10, .06), true, -1, true)
+
+
+func _draw_awards(c: Vector2) -> void:
+	var y := c.y + 120
+	for a: Array in _awards:
+		var fade := clampf((2.4 - a[2]) * 2, 0, 1)
+		_text(Vector2(c.x + 90, y), "+%s" % Money.text(a[1]), 24, Color(GOLD, fade), HORIZONTAL_ALIGNMENT_LEFT, true)
+		_text(Vector2(c.x + 180, y), a[0], 20, Color(INK, fade))
+		y += 30
+	if _levels:
+		var l: Array = _levels[0]
+		var fade := clampf(minf(l[2] * 5, (4.5 - l[2]) * 2), 0, 1)
+		_text(Vector2(c.x, 150), l[0], 28, Color(GOLD, fade), HORIZONTAL_ALIGNMENT_CENTER, true)
+		_text(Vector2(c.x, 182), l[1], 20, Color(INK, fade), HORIZONTAL_ALIGNMENT_CENTER)
+
+
+func _draw_ammo(st: PlayerState) -> void:
+	var p := size - Vector2(56, 58)
+	var low := st.ammo <= soldier.weapon.magazine / 4
+	_text(p - Vector2(74, 0), str(st.ammo), 60, ENEMY if low else INK, HORIZONTAL_ALIGNMENT_RIGHT, true)
+	_text(p, "/ %d" % st.reserve, 26, Color(INK, .75), HORIZONTAL_ALIGNMENT_RIGHT)
+	_text(p + Vector2(0, 28), soldier.weapon.display_name, 18, Color(INK, .75), HORIZONTAL_ALIGNMENT_RIGHT)
+	var other := soldier.guns[1 - st.slot]
+	_text(p + Vector2(0, -74), "%d   %s   %d" % [2 - st.slot, other.display_name, st.stowed_ammo], 17, Color(INK, .7), HORIZONTAL_ALIGNMENT_RIGHT)
+	for i in st.grenades:
+		_grenade_icon(p + Vector2(-8 - i * 26, -106), 8, Color(INK, .9))
+	if st.reloading():
+		var w := 130.0
+		var at := Vector2(size.x / 2 - w / 2, size.y / 2 + 70)
+		draw_rect(Rect2(at, Vector2(w, 4)), SHADE)
+		draw_rect(Rect2(at, Vector2(w * (1 - st.reload_left / st.reload_total), 4)), INK)
+	elif low:
+		_text(size / 2 + Vector2(0, 80), "Reload  R" if st.reserve > 0 else "No ammo.  %d for %s" % [2 - st.slot, other.display_name], 20, INK, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+func _draw_health(st: PlayerState) -> void:
+	var hurt := 1.0 - st.health / PlayerState.MAX_HEALTH
+	if hurt > 0.02:
+		var red := Color(.45, .02, .01, .62 * hurt)
+		var clear := Color(red, 0)
+		var m := size * Vector2(.20, .26)
+		var s := size
+		for q: Array in [
+			[Vector2.ZERO, Vector2(s.x, 0), Vector2(s.x - m.x, m.y), m],
+			[Vector2(0, s.y), s, s - m, Vector2(m.x, s.y - m.y)],
+			[Vector2.ZERO, Vector2(0, s.y), Vector2(m.x, s.y - m.y), m],
+			[Vector2(s.x, 0), s, s - m, Vector2(s.x - m.x, m.y)]]:
+			draw_polygon(PackedVector2Array(q), PackedColorArray([red, red, clear, clear]))
+	var at := Vector2(56, size.y - 62)
+	draw_rect(Rect2(at, Vector2(220, 7)), SHADE)
+	draw_rect(Rect2(at, Vector2(220 * st.health / PlayerState.MAX_HEALTH, 7)), INK if st.health > 35 else ENEMY)
+	_text(at + Vector2(0, -12), "%d" % ceili(st.health), 26, INK, HORIZONTAL_ALIGNMENT_LEFT, true)
+
+
+func _draw_score() -> void:
+	var c := Vector2(size.x / 2, 54)
+	var mine := soldier.state.team
+	_text(c + Vector2(-26, 0), str(game.score[mine]), 36, ALLY, HORIZONTAL_ALIGNMENT_RIGHT, true)
+	_text(c + Vector2(26, 0), str(game.score[1 - mine]), 36, ENEMY, HORIZONTAL_ALIGNMENT_LEFT, true)
+	_text(c + Vector2(-26, 24), Sides.ALL[game.sides[mine]].short, 16, ALLY, HORIZONTAL_ALIGNMENT_RIGHT)
+	_text(c + Vector2(26, 24), Sides.ALL[game.sides[1 - mine]].short, 16, ENEMY)
+	_text(c + Vector2(0, 48), "First to %d" % game.score_limit, 16, Color(INK, .75), HORIZONTAL_ALIGNMENT_CENTER)
+
+
+func _draw_feed() -> void:
+	var y := 48.0
+	for f: Array in _feed:
+		var a := clampf((6.0 - f[5]) * 1.5, 0, 1)
+		var x := size.x - 56
+		var col := func(team: int) -> Color: return Color(ALLY if team == soldier.state.team else ENEMY, a)
+		_text(Vector2(x, y), f[1], 18, col.call(f[3]), HORIZONTAL_ALIGNMENT_RIGHT)
+		x -= _font.get_string_size(f[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 10
+		var how: String = f[4]
+		_text(Vector2(x, y), how, 15, Color(INK, .7 * a), HORIZONTAL_ALIGNMENT_RIGHT)
+		x -= _font.get_string_size(how, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 10
+		_text(Vector2(x, y), f[0], 18, col.call(f[2]), HORIZONTAL_ALIGNMENT_RIGHT)
+		y += 27

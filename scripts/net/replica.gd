@@ -1,0 +1,192 @@
+class_name Replica
+extends Match
+## The match as seen by someone who joined. The host decides everything; this
+## follows it. The player's own soldier moves at once, ahead of the host's word,
+## and is put right if the host disagrees. Everyone else is shown a moment late,
+## so that their movement is smooth.
+
+const BEHIND := 5.0  ## ticks everyone else is shown behind the newest news
+const TICK := 1.0 / 60.0
+
+var me: Soldier
+var round_id := 0
+var send := Callable()  ## takes a packet of commands
+var agreed := 0  ## guesses the host confirmed
+var corrections := 0  ## times the host disagreed
+
+var _news: Array = []  ## unpacked states, oldest first
+var _view := -1.0  ## the host's tick everyone else is shown at
+var _number := 0  ## of the last command made
+var _recent: Array = []  ## [number, command], to send again
+var _guesses: Array = []  ## [number, command, what it led to], not yet confirmed
+var _later: Array = []  ## [tick, Callable], events waiting until they are seen to happen
+
+
+# Only the host may do these.
+func respawn(_s: Soldier) -> void: pass
+func throw_grenade(_by: Soldier, _from: Vector3, _speed: Vector3, _fuse: float) -> void: pass
+func explode(_at: Vector3, _by: Soldier) -> void: pass
+func apply_damage(_victim: Soldier, _attacker: Soldier, _amount: float, _headshot: bool, _how := "shot", _from := Vector3.INF) -> void: pass
+
+
+func hear_state(data: PackedByteArray) -> void:
+	var news := Wire.unpack_match(data, round_id, soldiers.size())
+	if news.is_empty() or (_news and news.tick <= _news[-1].tick):
+		return
+	_news.append(news)
+	if _news.size() > 60:
+		_news.pop_front()
+	score = news.score
+	for i in soldiers.size():
+		soldiers[i].state.kills = news.soldiers[i].kills
+		soldiers[i].state.deaths = news.soldiers[i].deaths
+	if news.me is Array and news.me.size() == 5 and news.me[0] == me.life and me.state.alive:
+		me.state.health = news.me[1]
+		me.state.since_damage = news.me[2]
+		_check_guess(news.done, news.me[4])
+
+
+## Compares what the host made of a command with what was guessed. If they differ,
+## starts again from the host's word and replays everything pressed since.
+func _check_guess(done: int, truth: Array) -> void:
+	while _guesses and _guesses[0][0] < done:
+		_guesses.pop_front()
+	if _guesses.is_empty() or _guesses[0][0] != done:
+		return
+	if not Soldier.differs(_guesses[0][2], truth):
+		agreed += 1
+		return
+	corrections += 1
+	_guesses.pop_front()
+	var look := Vector2(me.state.yaw, me.state.pitch)
+	me.load_save(truth)
+	me.set_block_signals(true)  # it has all been seen and heard already
+	for g: Array in _guesses:
+		me.step(g[1], TICK)
+		g[2] = me.save()
+	me.set_block_signals(false)
+	me.state.yaw = look.x
+	me.state.pitch = look.y
+
+
+## Runs something when everyone else is shown at that tick.
+func at_tick(t: int, what: Callable) -> void:
+	_later.append([t, what])
+
+
+func spawn_soldier(s: Soldier, life: int, at: Vector3, yaw: float, guns: Array) -> void:
+	s.carry_next(guns)
+	if s == me:
+		_guesses.clear()
+		s.spawn(at, yaw)
+		s.life = life
+	else:
+		if s.next_weapon:
+			s.guns[0] = s.next_weapon
+		if s.next_sidearm:
+			s.guns[1] = s.next_sidearm
+		s.next_weapon = null
+		s.next_sidearm = null
+		s.weapon = s.guns[s.state.slot]
+	spawned.emit(s)
+
+
+func fall(s: Soldier) -> void:
+	if s == me:
+		s.state.alive = false
+		s.state.health = 0.0
+		s.state.reload_left = 0.0
+		s.state.action = PlayerState.Act.NONE
+		s.state.respawn_in = RESPAWN_TIME
+		s.place(s.global_position, false)
+		_guesses.clear()
+
+
+func show_grenade(by: Soldier, from: Vector3, speed: Vector3, fuse: float) -> void:
+	super.throw_grenade(by, from, speed, fuse)
+
+
+func show_blast(at: Vector3) -> void:
+	for g in grenades:
+		if g.fuse < .5 and g.global_position.distance_to(at) < 4.0:
+			_remove(g)
+			break
+	exploded.emit(at)
+
+
+func _remove(g: Grenade) -> void:
+	grenades.erase(g)
+	g.queue_free()
+
+
+func _physics_process(delta: float) -> void:
+	tick += 1
+	_show_others()
+	while _later and (_view >= _later[0][0] or _later[0][0] - _view > 60):
+		_later.pop_front()[1].call()
+	for g: Grenade in grenades.duplicate():
+		if g.fuse > delta:
+			g.step(delta)
+		else:  # the host says when it goes off
+			g.fuse -= delta
+			if g.fuse < -1.0:
+				_remove(g)
+	if over:
+		return
+	me.state.respawn_in = maxf(0.0, me.state.respawn_in - delta)
+	var brain = brains.get(me)
+	if brain == null or _news.is_empty():
+		return
+	var cmd: PlayerCommand = brain.command(delta)
+	cmd.seen = _view
+	cmd.life = me.life & 255
+	cmd = Wire.as_sent(cmd)
+	_number += 1
+	_recent.append([_number, cmd])
+	if _recent.size() > Wire.SEND_AGAIN:
+		_recent.pop_front()
+	if me.state.alive:
+		me.step(cmd, delta)
+		_guesses.append([_number, cmd, me.save()])
+		if _guesses.size() > 180:
+			_guesses.pop_front()
+	send.call(Wire.pack_commands(round_id, _recent))
+	ticked.emit()
+
+
+func _show_others() -> void:
+	if _news.is_empty():
+		return
+	var want: float = _news[-1].tick - BEHIND
+	if absf(want - _view) > 20:
+		_view = want
+	else:  # run a little faster or slower rather than jump
+		_view += 1.0 + clampf((want - _view) * .04, -.25, .25)
+	while _news.size() > 2 and _news[1].tick <= _view:
+		_news.pop_front()
+	var a: Dictionary = _news[0]
+	var b: Dictionary = _news[1] if _news.size() > 1 else a
+	var k := clampf((_view - a.tick) / maxf(1, b.tick - a.tick), 0, 1)
+	for i in soldiers.size():
+		var s := soldiers[i]
+		if s == me:
+			continue
+		var p: Dictionary = a.soldiers[i]
+		var q: Dictionary = b.soldiers[i]
+		if p.alive != q.alive or p.position.distance_to(q.position) > 3.0:
+			p = q if k >= .5 else p
+			q = p
+		var st := s.state
+		for key: String in ["on_floor", "sprinting", "slot", "action", "reload_total", "action_total"]:
+			st.set(key, p[key])
+		var since: float = maxf(0, _view - a.tick) * TICK
+		st.reload_left = maxf(0.0, p.reload_left - since)
+		st.action_left = maxf(0.0, p.action_left - since)
+		st.yaw = lerp_angle(p.yaw, q.yaw, k)
+		st.pitch = lerpf(p.pitch, q.pitch, k)
+		st.crouch_amount = lerpf(p.crouch_amount, q.crouch_amount, k)
+		st.aim_amount = lerpf(p.aim_amount, q.aim_amount, k)
+		st.velocity = p.velocity.lerp(q.velocity, k)
+		s.velocity = st.velocity
+		s.weapon = s.guns[st.slot]
+		s.place(p.position.lerp(q.position, k), p.alive)

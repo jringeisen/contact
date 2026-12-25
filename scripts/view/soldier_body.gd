@@ -1,0 +1,112 @@
+class_name SoldierBody
+extends Node3D
+## One of Jon's soldier models on a skeleton. Built by tools/make_soldiers.py; both share
+## the same joints. SoldierView works out where each part of the body goes, and this moves
+## the bones there.
+
+## The figure's proportions, in metres, in the terms SoldierView poses with.
+const HIP_Y := .955
+const HIP := Vector3(.095, -.05, .010)
+const THIGH := .4215
+const SHIN := .3634
+const ANKLE := Vector3(0, .14, .02)
+const NECK := Vector3(0, .47, .02)
+const SHOULDER := Vector3(.195, .39, .01)
+const UPPER_ARM := .3098
+const FOREARM := .2540
+const STOCK := Vector3(.140, .455, -.060)  ## where the rifle meets the shoulder
+
+# Joints of the figure as modelled: standing straight, arms hanging.
+const PELVIS := Vector3(0, .97, 0)
+const TORSO := Vector3(0, 1.05, 0)
+const HEAD := Vector3(0, 1.52, .02)
+const LEG := [Vector3(.095, .92, .010), Vector3(.120, .50, -.015), Vector3(.130, .14, .020)]
+const ARM := [Vector3(.195, 1.44, .010), Vector3(.270, 1.14, .030), Vector3(.315, .90, -.040)]
+
+static var _materials := {}  ## model -> one material per surface
+
+var model: String  ## its name in models/
+var hands: Array[HandModel] = []  ## left, right
+var _skeleton: Skeleton3D
+var _bones := {}
+var _undo := {}  ## bone -> takes a point from the modelled pose into that bone's own space
+
+
+func _init(p_side: String) -> void:
+	model = Sides.ALL[p_side].model
+	var scene: Node = load("res://models/%s.glb" % model).instantiate()
+	add_child(scene)
+	_skeleton = scene.find_children("*", "Skeleton3D", true, false)[0]
+	for i in _skeleton.get_bone_count():
+		_bones[_skeleton.get_bone_name(i)] = i
+	var mesh: MeshInstance3D = scene.find_children("*", "MeshInstance3D", true, false)[0]
+	if not _materials.has(model):
+		_materials[model] = [_cloth(), _smooth(), _patches(model)]
+	for i in 3:
+		mesh.set_surface_override_material(i, _materials[model][i])
+	mesh.custom_aabb = AABB(Vector3(-1.2, -.3, -1.2), Vector3(2.4, 2.6, 2.4))  # the pose moves well outside the modelled box
+
+	_undo["pelvis"] = Transform3D(Basis.IDENTITY, PELVIS)
+	_undo["torso"] = Transform3D(Basis.IDENTITY, TORSO)
+	_undo["head"] = Transform3D(Basis.IDENTITY, HEAD)
+	for i in 2:
+		var side: String = "_l" if i == 0 else "_r"
+		var out := Vector3(-1 if i == 0 else 1, 1, 1)
+		_undo["thigh" + side] = along(LEG[0] * out, LEG[1] * out, Vector3.FORWARD)
+		_undo["shin" + side] = along(LEG[1] * out, LEG[2] * out, Vector3.FORWARD)
+		_undo["foot" + side] = Transform3D(Basis.IDENTITY, Vector3(LEG[2].x * out.x, 0, 0))
+		_undo["upper_arm" + side] = along(ARM[0] * out, ARM[1] * out, Vector3.BACK)
+		_undo["forearm" + side] = along(ARM[1] * out, ARM[2] * out, Vector3.BACK)
+		# The figure's own mitten-like hands are left out of the model; these have fingers.
+		var hand := HandModel.new(i == 0, p_side, false)
+		add_child(hand)
+		hands.append(hand)
+		hand.basis = Basis.looking_at((ARM[2] - ARM[1]) * out, Vector3.FORWARD).scaled(Vector3.ONE * HandModel.SIZE)
+		put_hand(i, ARM[2] * out)
+	for bone: String in _undo:
+		_undo[bone] = (_undo[bone] as Transform3D).affine_inverse()
+
+
+## Puts a bone where `to` says, given in this node's space.
+func place(bone: String, to: Transform3D) -> void:
+	var i: int = _bones[bone]
+	_skeleton.set_bone_pose(i, to * _undo[bone] * _skeleton.get_bone_rest(i))
+
+
+## A limb segment hanging down -y from `from`, with `front` as its -z side.
+static func along(from: Vector3, to: Vector3, front: Vector3) -> Transform3D:
+	var y := (from - to).normalized()
+	var x := y.cross(-front).normalized()
+	return Transform3D(Basis(x, y, x.cross(y)), from)
+
+
+## Moves a hand so that its wrist is at a point, keeping its turn.
+func put_hand(i: int, wrist: Vector3) -> void:
+	hands[i].position = wrist - hands[i].basis * HandModel.WRIST
+
+
+static func _cloth() -> StandardMaterial3D:
+	var m := _smooth()
+	m.normal_enabled = true
+	m.normal_texture = load("res://textures/fabric_normal.png")
+	m.roughness = .95
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	return m
+
+
+static func _smooth() -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.albedo_color = Color(.68, .68, .68)  # the level's sun is stronger than the model viewer's
+	m.roughness = .6
+	m.metallic_specular = .35
+	return m
+
+
+static func _patches(model: String) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = load("res://models/%s_patches.png" % model)
+	m.albedo_color = Color(.68, .68, .68)
+	m.roughness = .95
+	m.metallic_specular = .3
+	return m

@@ -1,0 +1,87 @@
+# Contact
+
+**To play:** download the newest zip from the Releases page of this repository, open it, and move Contact to your Applications folder. It needs a Mac.
+
+A first-person shooter for the Mac, built with [Godot 4.7.2](https://godotengine.org) and GDScript.
+This version has one level (Kestrel Yard), six long guns and two pistols to buy and upgrade, grenades, melee, bots, and play together over a network.
+
+## Work on it
+
+Open this folder in Godot 4.7.2 and press Play (F5). Nothing is downloaded:
+`tools/make_textures.py` and `tools/make_audio.py` (Python with numpy and Pillow) generate the textures and sounds.
+`tools/make_soldiers.py` (also needs scipy) turns Jon's "82nd Airborne paratrooper" and "Spetsnaz soldier" 3D models into the soldiers in `models/`.
+The gun models are by other artists (see `CREDITS.md`, which must stay with the game). `tools/make_guns.py` turns their downloads into `models/guns/`,
+and `PLACES` in `scripts/view/rifle_model.gd` says where hands, sights and attachments go on each.
+`scripts/sides.gd` lists the two sides. The player picks one, and the enemy is the other.
+
+| Folder | What is in it |
+| --- | --- |
+| `scripts/sim` | The rules: movement, health, gun, scoring. No input, cameras or sound. |
+| `scripts/input`, `scripts/ai` | A person or a bot. Both only produce a `PlayerCommand` each tick. |
+| `scripts/net` | Playing together: finding games, the lobby, and carrying a round between computers. |
+| `scripts/level` | The level, built from code. |
+| `scripts/view`, `scripts/ui` | Cameras, models, effects, sound, HUD and menus. These read the rules' state and never change it. |
+| `data/weapons.json` | Copy of the project's weapon table: stats, attachments, levels, prices and pay, plus the grenade and melee numbers under `equipment`. |
+| `data/credits.json` | The artists shown on the Credits screen. |
+| `scripts/profile.gd` | The player's money, rifles, levels and fittings, saved to `user://profile.json`. |
+
+## Playing together
+
+One player hosts and the others join; there is no server elsewhere. `Session` is the connection and the lobby.
+
+- The host runs `Match` as always, with a `RemoteBrain` for each person who joined. It plays the `PlayerCommand`s they send.
+- Someone who joined runs `Replica`, a `Match` that decides nothing. Their own soldier moves at once by the same rules, and starts again from the host's word if the two differ. Everyone else is shown 5 ticks late, so that movement is smooth.
+- For a shot from elsewhere, the host puts everyone back where the shooter saw them, up to .4 s ago (`Match.where`).
+- `Finder` finds games on the same network (UDP 24660). The game itself uses the first free UDP port from 24650. `Invite` turns the address into a ten-letter code.
+- For friends on other networks, `Router` asks the home router by UPnP to forward the port, only after the host presses the button. It fails if UPnP is off or the provider shares one address between homes; that would need a relay server.
+- Everyone needs the same version, because the rules run on both sides. A person who leaves is replaced by a bot and can come back.
+
+## Check it
+
+    godot --headless --import
+    godot --headless --fixed-fps 60 --path . res://tests/rules.tscn
+    godot --headless --fixed-fps 60 --path . res://tests/controls.tscn
+
+Two copies of the game playing each other, here with 40 ms delay each way, 10 ms jitter and 1% of packets lost:
+
+    python3 tests/together.py 40 10 0.01
+
+Pictures of the menus for playing together:
+
+    godot --path . --resolution 1600x900 res://tests/menus.tscn -- <folder>
+
+What a frame costs, for each graphics level (run it before and after any visual change):
+
+    godot --path . res://tests/bench.tscn -- 0 1 2
+
+Close-ups of a soldier in each pose. With `card` in place of a pose, it draws the picture for the side screen (`models/*_card.png`):
+
+    godot --path . --resolution 1280x720 res://tests/lineup.tscn -- <folder> [us|russia] [stand sprint ...]
+
+Close-ups of guns, with any attachments fitted. `GALLERY_VIEWS=side,sights` picks the views:
+
+    godot --path . --resolution 960x540 res://tests/gallery.tscn -- <folder> [m4:dot,vert ak47 ...]
+
+With `GALLERY_HANDS=right,hold` the hands are on the gun. How they hold each one is worked out by `tools/pose_hands.py` into `data/grips.json`; run it again after changing a gun's shape or place.
+
+The player's own view on a plain background, any gun in any pose (listed in `tests/eyes.gd`):
+
+    godot --path . --resolution 960x540 res://tests/eyes.tscn -- <folder> [russia] [glock/hip m4:vert/aim ak47/r3 ...]
+
+Stills of the running game, named after the shots in `tests/shots.gd`. `SHOT_QUALITY=0` draws them faster:
+
+    SHOT_QUALITY=0 godot --path . --resolution 960x540 res://tests/shots.tscn -- <folder> [tags cook throw butt warn blast glock_hip ...]
+
+In the game, F3 shows the frame rate and drawing size.
+
+## Build the Mac app
+
+Install the 4.7.2 export templates in Godot, then:
+
+    godot --headless --export-release macOS build/Contact-mac.zip
+
+Then, on a Mac with the Developer ID certificate, sign it and have Apple scan it, so that it opens without a warning:
+
+    tools/sign-mac.sh Contact-mac.zip Contact-0.7.0.zip
+
+The signed zip goes on this repository's Releases page, under a tag such as `v0.7.0`.

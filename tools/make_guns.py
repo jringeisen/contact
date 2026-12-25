@@ -1,0 +1,270 @@
+"""Turns the credited gun models (see CREDITS.md) into models/guns/*.glb and their textures.
+
+    node tools/read_gltf.mjs <download>/scene.gltf <work>/<gun>     # once for each gun
+    python3 tools/make_guns.py <work> [gun ...]                     # needs numpy, scipy, Pillow; the Barrett also xatlas, trimesh, embreex
+
+Only the outside of each gun is kept. Every gun ends up on the game's axes: bore on x = y = 0, muzzle
+towards -z, trigger in the same place, one unit a metre. Parts that move or come off are separate nodes.
+Pieces are picked as "material part.piece", numbered the way pieces() finds them.
+"""
+import json
+import os
+import struct
+import sys
+
+import numpy as np
+from PIL import Image
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
+
+Image.MAX_IMAGE_PIXELS = None
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "models", "guns")
+AS_IS = np.eye(3)
+FLIP = np.diag([-1.0, 1, -1])
+MUZZLE_PLUS_X = np.array([[0.0, 0, 1], [0, 1, 0], [-1, 0, 0]])
+MUZZLE_MINUS_X = np.array([[0.0, 0, -1], [0, 1, 0], [1, 0, 0]])
+
+
+def box(z=(-9, 9), y=(-9, 9)):
+    """Pieces whose whole length lies in this part of the gun, in metres on the game's axes."""
+    return lambda lo, hi: lo[2] >= z[0] and hi[2] <= z[1] and lo[1] >= y[0] and hi[1] <= y[1]
+
+
+# turn, real length, trigger piece, barrel piece, and what each part is made of (first match wins; the rest is "body").
+# "cut" slices a piece in two at a distance behind the muzzle: piece, metres, node behind the cut or in front of it.
+GUNS = {
+    "ak47": dict(turn=AS_IS, length=.880, trigger="0.23", bore="0.13", drop=["0.0"],
+                 parts=dict(magazine=["0.5"], bolt=["0.28", "0.29"], barrel=["0.13"], front=["0.16", "0.17", "0.26"]),
+                 cut=[("0.2", .668, "stock", "behind")]),
+    "m4": dict(turn=MUZZLE_MINUS_X, length=.840, trigger="1.30", bore="1.1",
+               parts=dict(magazine=["0.1"], device=["1.0"], barrel=["1.1"], front=["1.2", "1.3", "1.4", "1.5"],
+                          bolt=["1.52", "1.48"], sight=["0.4", "1.10", "1.32", box((-.12, .08), (.0225, 1))], stock=["0.5", box((.17, 1))])),
+    "mp5": dict(turn=AS_IS, length=.700, trigger="0.29", bore="0.20", drop=["1.*"],
+                parts=dict(rail=["2.0"], magazine=["0.15"], barrel=["0.20"], bolt=["0.0"], stock=["0.3", "0.6", "0.36"])),
+    "shotgun": dict(turn=MUZZLE_PLUS_X, length=.970, trigger="0.3", bore="0.7",
+                    parts=dict(bolt=["0.8", "0.4"], barrel=["0.6", "0.7", "0.10", "0.9"])),
+    "m16": dict(turn=AS_IS, level=True, length=1.000, trigger="0.22", bore="6.0",
+                parts=dict(magazine=["4.*"], bolt=["1.0"], barrel=["6.0"], front=["5.*"], sight=["7.*"]),
+                cut=[("6.0", .0508, "device", "ahead"), ("0.8", .6638, "stock", "behind")]),
+    "m82": dict(turn=MUZZLE_PLUS_X, length=1.448, trigger="0.13", bore="4.8",
+                drop=["1.*", "2.*", "3.*"] + ["5.%d" % i for i in range(14)] + ["7.0", "4.9", "4.0"],
+                parts=dict(magazine=["0.19"], bolt=["0.34", "4.4"], barrel=["4.8"], scope=[box(y=(.034, 1)), "11.*"], device=[box((-2, -.80))])),
+    "glock": dict(turn=FLIP, length=.204, trigger="2.7", bore="2.5", drop=["0.*", "2.13"],
+                  parts=dict(magazine=["1.*"], bolt=["2.2", "2.4", "2.10", "2.3"], barrel=["2.5"])),
+    "deagle": dict(turn=FLIP, length=.273, trigger="1.0", bore="0.0", drop=["26.*", "27.*"],
+                   parts=dict(magazine=["23.*", "24.*", "25.*"], bolt=["%d.*" % i for i in range(15, 23)])),
+}
+
+
+def load(folder):
+    raw = open(folder + "/d.bin", "rb").read()
+    def get(at, kind, width):
+        return np.frombuffer(raw, kind, at[1], at[0]).reshape(-1, width)
+    return [dict(mat=p["mat"], P=get(p["pos"], "<f4", 3).astype(float), N=get(p["nor"], "<f4", 3).astype(float),
+                 U=get(p["uv"], "<f4", 2).astype(float), I=get(p["idx"], "<u4", 3).astype(int)) for p in json.load(open(folder + "/d.json"))]
+
+
+def pieces(P, I):
+    """Which connected piece each triangle belongs to."""
+    q = np.round(P / (np.ptp(P, axis=0).max() * 1e-5)).astype(np.int64)
+    w = np.unique(q, axis=0, return_inverse=True)[1].reshape(-1)
+    J = w[I]
+    n = w.max() + 1
+    pairs = coo_matrix((np.ones(len(J) * 2), (np.r_[J[:, 0], J[:, 1]], np.r_[J[:, 1], J[:, 2]])), (n, n))
+    return connected_components(pairs, False)[1][J[:, 0]]
+
+
+def cut(tri, z):
+    """Splits triangles (corners x [position, normal, uv]) at a plane across the gun: (ahead, behind)."""
+    ahead, behind = [], []
+    for t in tri:
+        side = t[:, 2] < z
+        if side.all() or not side.any():
+            (ahead if side.all() else behind).append(t)
+            continue
+        for out, keep in ((ahead, side), (behind, ~side)):
+            poly = []
+            for a in range(3):
+                b = (a + 1) % 3
+                if keep[a]:
+                    poly.append(t[a])
+                if keep[a] != keep[b]:
+                    poly.append(t[a] + (t[b] - t[a]) * (z - t[a, 2]) / (t[b, 2] - t[a, 2]))
+            out += [np.stack([poly[0], poly[k], poly[k + 1]]) for k in range(1, len(poly) - 1)]
+    return np.array(ahead).reshape(-1, 3, 8), np.array(behind).reshape(-1, 3, 8)
+
+
+def write_glb(path, nodes, names):
+    """nodes: {name: (origin, {material: triangles})}"""
+    g = dict(asset=dict(version="2.0"), scene=0, scenes=[dict(nodes=[])], nodes=[], meshes=[], accessors=[], bufferViews=[],
+             materials=[dict(name=str(i)) for i in range(len(names))])
+    raw = bytearray()
+
+    def put(a, kind, shape, target, limits=False):
+        g["bufferViews"].append(dict(buffer=0, byteOffset=len(raw), byteLength=a.nbytes, target=target))
+        raw.extend(a.tobytes())
+        raw.extend(b"\0" * (-len(raw) % 4))
+        g["accessors"].append(dict(bufferView=len(g["bufferViews"]) - 1, componentType=kind, count=len(a), type=shape))
+        if limits:
+            g["accessors"][-1].update(min=a.min(0).tolist(), max=a.max(0).tolist())
+        return len(g["accessors"]) - 1
+
+    for name, (origin, mats) in nodes.items():
+        prims = []
+        for m, tri in mats.items():
+            v = tri.reshape(-1, 8).copy()
+            v[:, :3] -= origin
+            v[:, 3:6] /= np.maximum(np.linalg.norm(v[:, 3:6], axis=1, keepdims=True), 1e-9)
+            v, idx = np.unique(v.round(6).astype("<f4"), axis=0, return_inverse=True)
+            prims.append(dict(attributes=dict(POSITION=put(v[:, :3], 5126, "VEC3", 34962, True), NORMAL=put(v[:, 3:6], 5126, "VEC3", 34962),
+                                              TEXCOORD_0=put(v[:, 6:], 5126, "VEC2", 34962)),
+                              indices=put(idx.reshape(-1).astype("<u4"), 5125, "SCALAR", 34963), material=m))
+        g["meshes"].append(dict(name=name, primitives=prims))
+        g["nodes"].append(dict(name=name, mesh=len(g["meshes"]) - 1, translation=[float(x) for x in origin]))
+        g["scenes"][0]["nodes"].append(len(g["nodes"]) - 1)
+    g["buffers"] = [dict(byteLength=len(raw))]
+    head = json.dumps(g, separators=(",", ":")).encode()
+    head += b" " * (-len(head) % 4)
+    with open(path, "wb") as f:
+        f.write(struct.pack("<III", 0x46546C67, 2, 28 + len(head) + len(raw)) + struct.pack("<II", len(head), 0x4E4F534A) + head)
+        f.write(struct.pack("<II", len(raw), 0x004E4942) + bytes(raw))
+
+
+def reach(tri):
+    return tri.reshape(-1, 8)[:, :3].min(0), tri.reshape(-1, 8)[:, :3].max(0)
+
+
+def shape(gun, folder):
+    """{node: {material: triangles}} on the game's axes, and the material names."""
+    spec = GUNS[gun]
+    found, names = [], []
+    for i, p in enumerate(load(folder)):
+        name = p["mat"]["base"] or p["mat"]["name"]  # materials that share textures become one
+        if name not in names:
+            names.append(name)
+        v = np.hstack([p["P"], p["N"], p["U"]])[p["I"]]
+        which = pieces(p["P"], p["I"])
+        found += [("%d.%d" % (i, k), names.index(name), v[which == k]) for k in range(which.max() + 1)]
+
+    def matches(rule, key, tri):
+        if callable(rule):
+            return rule(*reach(tri))
+        return rule == key or rule.endswith("*") and key.startswith(rule[:-1])
+
+    found = [f for f in found if not any(matches(r, f[0], None) for r in spec.get("drop", []))]
+    for f in found:
+        f[2][..., :3] = f[2][..., :3] @ spec["turn"].T
+        f[2][..., 3:6] = f[2][..., 3:6] @ spec["turn"].T
+    if spec.get("level"):  # the source points slightly up and to one side
+        bore = next(f[2] for f in found if f[0] == spec["bore"]).reshape(-1, 8)[:, :3]
+        z = np.linalg.svd(bore - bore.mean(0), full_matrices=False)[2][0]
+        z *= np.sign(z[2])
+        x = np.cross([0, 1, 0], z)
+        x /= np.linalg.norm(x)
+        for f in found:
+            f[2][..., :3] = f[2][..., :3] @ np.stack([x, np.cross(z, x), z]).T
+            f[2][..., 3:6] = f[2][..., 3:6] @ np.stack([x, np.cross(z, x), z]).T
+    ends = reach(np.concatenate([f[2] for f in found]))
+    k = spec["length"] / (ends[1][2] - ends[0][2])
+    piece = {f[0]: f[2] for f in found}
+    lo, hi = reach(piece[spec["bore"]])
+    centre = (lo + hi) / 2
+    if gun == "shotgun":  # its bore piece is the rib: the barrel hangs below
+        lo, hi = reach(piece["0.6"])
+        centre[:2] = (lo[0] + hi[0]) / 2, hi[1] - .0112 / k
+    lo, hi = reach(piece[spec["trigger"]])
+    move = np.array([centre[0], centre[1], (lo[2] + hi[2]) / 2 - .0145 / k])
+    muzzle = (ends[0][2] - move[2]) * k
+    for f in found:
+        f[2][..., :3] = (f[2][..., :3] - move) * k
+    nodes = {}
+
+    def add(node, m, tri):
+        if len(tri):
+            nodes.setdefault(node, {}).setdefault(m, []).append(tri)
+
+    for key, m, tri in found:
+        node = next((n for n, rules in spec["parts"].items() if any(matches(r, key, tri) for r in rules)), "body")
+        for piece_key, behind, other, where in spec.get("cut", []):
+            if piece_key == key:
+                a, b = cut(tri, muzzle + behind)
+                add(other, m, a if where == "ahead" else b)
+                tri = b if where == "ahead" else a
+        add(node, m, tri)
+    return {n: {m: np.concatenate(t) for m, t in mats.items()} for n, mats in nodes.items()}, names
+
+
+def squeeze(nodes, axis, start, end, by):
+    """Shortens the gun by taking `by` metres out between start and end."""
+    for mats in nodes.values():
+        for tri in mats.values():
+            v = tri[..., axis]
+            tri[..., axis] = np.where(v < start, v + by, np.where(v < end, end - (end - v) * (1 - by / (end - start)), v))
+
+
+def textures(gun, folder, names, used):
+    for p in load(folder):
+        m = p["mat"]
+        if m["base"] not in names or names.index(m["base"]) not in used:
+            continue
+        i = names.index(m["base"])
+        used.remove(i)
+        base, orm, bump = (Image.open(os.path.join(folder, m[k].replace(".ktx2", ".jpg"))).convert("RGB") for k in ("base", "mr", "nrm"))
+        base, orm = LOOK.get(gun, lambda b, o, name: (b, o))(shrink(base, 2048), shrink(orm, 2048), m["name"])
+        size = 1024 if gun == "deagle" else 2048  # three small sheets for one pistol
+        save(gun, i, shrink(base, size), orm, shrink(bump, size))
+
+
+def shrink(im, size):
+    return im.resize((size, size), Image.LANCZOS) if im.width > size else im
+
+
+def save(gun, i, base, orm, bump):
+    base.save(f"{OUT}/{gun}_{i}_base.jpg", quality=93)
+    shrink(orm, 1024).save(f"{OUT}/{gun}_{i}_orm.jpg", quality=93)
+    bump.save(f"{OUT}/{gun}_{i}_normal.jpg", quality=95)
+
+
+def black_glock(base, orm, _name):
+    """The source has a brown frame; a Glock 19 is black."""
+    b = np.asarray(base).astype(np.float32)
+    grey = b @ np.float32([.3, .59, .11])
+    brown = np.clip((b[..., 0] - b[..., 2] - 2) / 6, 0, 1)
+    b = (grey * (1 - .45 * brown))[..., None].repeat(3, 2)
+    return Image.fromarray(np.clip(b, 0, 255).astype(np.uint8)), orm
+
+
+LOOK = {"glock": black_glock}
+
+
+def main():
+    work = sys.argv[1]
+    os.makedirs(OUT, exist_ok=True)
+    for gun in sys.argv[2:] or GUNS:
+        nodes, names = shape(gun, os.path.join(work, gun))
+        if gun == "glock":  # the source is the longer, full-size frame with an extended magazine
+            squeeze(nodes, 2, -.088, -.030, .015)
+            squeeze({n: m for n, m in nodes.items() if n != "magazine"}, 1, -.100, -.065, .010)
+            for tri in nodes["magazine"].values():  # up along the slope of the grip
+                tri[..., 2] -= np.clip(-.040 - tri[..., 1], 0, .060) / .060 * .009
+            squeeze({"magazine": nodes["magazine"]}, 1, -.100, -.040, .030)
+        if gun == "m82":
+            import paint_barrett
+            nodes, names = paint_barrett.paint(nodes, lambda i, *maps: save(gun, i, *maps))
+        else:
+            textures(gun, os.path.join(work, gun), names, {m for mats in nodes.values() for m in mats})
+        out = {}
+        for n, mats in nodes.items():
+            lo, hi = reach(np.concatenate(list(mats.values())))
+            origin = np.zeros(3)
+            if n == "magazine":
+                origin = np.array([0, hi[1] - .012, (lo[2] + hi[2]) / 2])
+            elif n in ("barrel", "bolt"):
+                origin[2] = hi[2] if n == "barrel" else 0
+            out[n] = (origin.round(4), mats)
+            print(gun, n.ljust(9), sum(map(len, mats.values())), "from", (lo * 1000).round(1).tolist(), "to", (hi * 1000).round(1).tolist())
+        write_glb(f"{OUT}/{gun}.glb", out, names)
+
+
+if __name__ == "__main__":
+    main()

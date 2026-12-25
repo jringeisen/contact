@@ -1,0 +1,49 @@
+extends Node
+## Player preferences, saved between sessions.
+
+signal changed
+
+const PATH := "user://settings.cfg"
+const QUALITY_NAMES := ["Low", "Medium", "High"]
+const FRAME_RATES := [30, 60, 120]
+
+var sensitivity := 1.0
+var fov := 90.0  ## horizontal degrees on a 16:9 screen
+var volume := 0.8
+var quality := 1
+var max_fps := 60  ## frames a second while playing; higher runs hotter
+var side := "us"  ## the player's side; the enemy is the other one
+var enemies := 5
+var teammates := 2
+var bot_skill := 0.4
+var player_name := ""  ## as others see it when playing together
+var together := true  ## with others: one team against bots, rather than against each other
+var bots_each := 2  ## bots on each team when playing against each other
+
+
+func _ready() -> void:
+	var f := ConfigFile.new()
+	if f.load(PATH) == OK:
+		for key in _keys():
+			set(key, f.get_value("settings", key, get(key)))
+	if not Sides.ALL.has(side):
+		side = "us"
+	apply()
+
+
+func save() -> void:
+	var f := ConfigFile.new()
+	for key in _keys():
+		f.set_value("settings", key, get(key))
+	f.save(PATH)
+	apply()
+
+
+func apply() -> void:
+	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(volume, 0.0001)))
+	changed.emit()
+
+
+func _keys() -> Array:
+	return ["sensitivity", "fov", "volume", "quality", "max_fps", "side", "enemies", "teammates", "bot_skill",
+		"player_name", "together", "bots_each"]

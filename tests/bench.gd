@@ -1,0 +1,70 @@
+extends Node3D
+## Reports what a frame costs at fixed viewpoints, one line per viewpoint.
+## After `--`: quality levels to try (0 1 2). GPU time is 0 on Metal, which does not report it.
+
+const PLACES := {"yard": [Vector3(-24.5, .05, 14), -PI / 2 - .5], "rail": [Vector3(-22, .05, -22), -PI / 2 + .1],
+		"inside": [Vector3(-11.5, .05, 1), -PI / 2 - .1], "open": [Vector3(-34, .05, 5), -PI / 2]}
+
+var game: Game
+
+
+class Still:
+	func command(_d: float) -> PlayerCommand:
+		return PlayerCommand.new()
+	func reset() -> void:
+		pass
+
+
+func _ready() -> void:
+	Profile.path = "user://test_bench.json"
+	Profile.reset()
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	game = load("res://main.tscn").instantiate()
+	add_child(game)
+	while game.level == null or not game.menu.visible or game.menu._box.get_child_count() < 5:
+		await get_tree().process_frame
+	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
+	var levels := Array(OS.get_cmdline_user_args())
+	print("%-14s %8s %8s %7s %9s %7s %9s" % ["view", "frame ms", "gpu ms", "draws", "tris", "sh.draw", "sh.tris"])
+	for q: String in (levels if levels else ["1"]):
+		Settings.quality = int(q)
+		game.apply_quality()
+		await measure("menu q" + q)
+		game.start_round()
+		seed(1)
+		var i := 0
+		for s in game.current.soldiers:
+			if s != game.player:
+				game.current.brains[s] = Still.new()
+				s.spawn(Vector3(-16 + i * 1.5, .05, 12 + (i % 3)), 1.0)
+				i += 1
+		for place: String in PLACES:
+			game.player.spawn(PLACES[place][0], PLACES[place][1])
+			game.input.yaw = PLACES[place][1]
+			game.input.pitch = 0.0
+			await measure("%s q%s" % [place, q])
+		game.leave_round()
+	get_tree().quit()
+
+
+func measure(label: String) -> void:
+	for i in 4:
+		await RenderingServer.frame_post_draw
+	Engine.max_fps = 0
+	var vp := get_viewport().get_viewport_rid()
+	var gpu := []
+	var wall := []
+	var last := Time.get_ticks_usec()
+	for i in 7:
+		await RenderingServer.frame_post_draw
+		gpu.append(RenderingServer.viewport_get_measured_render_time_gpu(vp))
+		wall.append((Time.get_ticks_usec() - last) / 1000.0)
+		last = Time.get_ticks_usec()
+	gpu.sort()
+	wall.sort()
+	var info := func(type: int, what: int) -> int: return RenderingServer.viewport_get_render_info(vp, type, what)
+	print("%-14s %8.1f %8.1f %7d %9d %7d %9d" % [label, wall[3], gpu[3],
+			info.call(RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME),
+			info.call(RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME),
+			info.call(RenderingServer.VIEWPORT_RENDER_INFO_TYPE_SHADOW, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME),
+			info.call(RenderingServer.VIEWPORT_RENDER_INFO_TYPE_SHADOW, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME)])

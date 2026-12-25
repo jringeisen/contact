@@ -1,0 +1,418 @@
+class_name Menu
+extends Control
+## Start, pause and end-of-round screens, with settings.
+
+signal play_pressed
+signal resume_pressed
+signal quit_round_pressed
+signal armory_pressed
+
+var session: Session
+var _box: VBoxContainer
+var _found: VBoxContainer  ## games on this network, while looking for one
+var _screen := Callable()  ## rebuilds what is showing
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var shade := ColorRect.new()
+	shade.color = Color(.03, .035, .04, .62)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(shade)
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
+	margin.add_theme_constant_override("margin_left", 110)
+	add_child(margin)
+	_box = VBoxContainer.new()
+	_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	_box.custom_minimum_size.x = 460
+	_box.add_theme_constant_override("separation", 12)
+	margin.add_child(_box)
+
+
+func _clear() -> void:
+	for c in _box.get_children():
+		_box.remove_child(c)
+		c.queue_free()
+
+
+## Shows the last screen again, with current values.
+func refresh() -> void:
+	if _screen.is_valid():
+		_screen.call()
+
+
+func show_start() -> void:
+	_screen = show_start
+	_clear()
+	_title("Contact", "Kestrel Yard. First team to 30 kills wins.")
+	_button("Play", show_sides.bind(show_start), true)
+	_button("Play together", show_together)
+	_armory_button()
+	_slider("Enemies", "enemies", 1, 6, 1, func(v: float) -> String: return str(int(v)))
+	_slider("Teammates", "teammates", 0, 5, 1, func(v: float) -> String: return str(int(v)))
+	_slider("Bot skill", "bot_skill", 0, 1, .1, func(v: float) -> String: return "%d%%" % roundi(v * 100))
+	_settings()
+	_controls()
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	_box.add_child(row)
+	_button("Credits", show_credits, false, row)
+	_button("Quit", get_tree().quit, false, row)
+	show()
+
+
+## The artists whose models are in the game. Their license requires this.
+func show_credits() -> void:
+	_screen = show_credits
+	_clear()
+	var credits: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/credits.json"))
+	_title("Credits", "Gun models, changed for this game. License: %s, %s" % [credits.license, credits.license_url])
+	for m: Dictionary in credits.models:
+		_box.add_child(_label("%s:  \"%s\" by %s" % [m.gun, m.title, m.author], 19))
+		_box.add_child(_label("%s.  %s" % [m.changes, m.url], 13, Color(.70, .73, .71)))
+	_gap(4)
+	_button("Back", show_start)
+	show()
+
+
+## Which side to fight for. Picking one starts the round.
+func show_sides(back := show_start) -> void:
+	_screen = show_sides.bind(back)
+	_clear()
+	_title("Choose your side", "Your team fights as this side, against the other.")
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 20)
+	_box.add_child(row)
+	for side: String in Sides.ALL:
+		row.add_child(_side_card(side))
+	_gap(8)
+	_button("Back", back)
+	show()
+
+
+func _side_card(side: String) -> Button:
+	var info: Dictionary = Sides.ALL[side]
+	var b := Button.new()
+	b.name = side
+	b.custom_minimum_size = Vector2(300, 470)
+	for state: String in ["normal", "hover", "pressed", "focus"]:
+		var s := StyleBoxFlat.new()
+		s.set_corner_radius_all(3)
+		s.bg_color = Color(.28, .30, .31, .95) if state == "hover" else Color(.20, .22, .23, .9)
+		if state == "focus":
+			s.draw_center = false
+			s.set_border_width_all(3)
+			s.border_color = Color(.86, .56, .17)
+		b.add_theme_stylebox_override(state, s)
+	var picture := TextureRect.new()
+	picture.texture = load("res://models/%s_card.png" % info.model)
+	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	picture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	picture.offset_top = 12
+	picture.offset_bottom = -92
+	b.add_child(picture)
+	for line: Array in [[info.name, 26, Color(.94, .95, .93), -84], [info.unit, 18, Color(.8, .82, .8), -46]]:
+		var l := _label(line[0], line[1], line[2])
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+		l.offset_top = line[3]
+		l.offset_bottom = line[3] + 36
+		b.add_child(l)
+	for c: Control in b.get_children():
+		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.pressed.connect(func() -> void:
+		Settings.side = side
+		Settings.save()
+		play_pressed.emit())
+	if side == Settings.side:
+		b.grab_focus.call_deferred()
+	return b
+
+
+func show_pause() -> void:
+	_screen = show_pause
+	_clear()
+	_title("Paused" if not session.active() else "Menu", "" if not session.active() else "The round goes on without you.")
+	_button("Resume", resume_pressed.emit, true)
+	_armory_button()
+	_settings()
+	_controls()
+	_button("Back to lobby, for everyone" if session.hosting else "Leave round", quit_round_pressed.emit)
+	show()
+
+
+func show_end(won: bool, mine: int, theirs: int, kills: int, deaths: int, earned: int) -> void:
+	_screen = show_end.bind(won, mine, theirs, kills, deaths, earned)
+	_clear()
+	_title("You won" if won else "You lost", "%d to %d. You had %d kills and %d deaths." % [mine, theirs, kills, deaths])
+	_box.add_child(_label("You earned %s this round." % Money.text(earned), 24, Color(.96, .76, .36)))
+	_gap(8)
+	if session.active() and not session.hosting:
+		_box.add_child(_label("Waiting for the host to start the next round.", 20))
+		_armory_button()
+		_button("Leave", quit_round_pressed.emit)
+	else:
+		_button("Play again", play_pressed.emit, true)
+		if not session.hosting:
+			_button("Change side", show_sides.bind(_screen))
+		_armory_button()
+		_button("Back to lobby" if session.hosting else "Main menu", quit_round_pressed.emit)
+	show()
+
+
+## Host a game or join one.
+func show_together(problem := "") -> void:
+	_screen = show_together.bind(problem)
+	_clear()
+	_title("Play together", "One of you hosts and the others join. Everyone needs version %s." % Session.version())
+	if problem:
+		_note(problem, Color(.95, .55, .40))
+	var name_box := _field("Your name", Settings.player_name, 16)
+	name_box.text_changed.connect(func(t: String) -> void: Settings.player_name = t)
+	_button("Host a game", func() -> void:
+		Settings.save()
+		var wrong := session.host()
+		if wrong:
+			show_together(wrong)
+		else:
+			show_lobby(), true)
+	_gap(10)
+	_box.add_child(_label("Games on this Wi-Fi", 22))
+	_found = VBoxContainer.new()
+	_box.add_child(_found)
+	if not session.finder.changed.is_connected(_list_found):
+		session.finder.changed.connect(_list_found)
+	session.finder.look()
+	_list_found()
+	_gap(10)
+	var code := _field("Or enter a code", "", 14)
+	code.placeholder_text = "XXXXX-XXXXX"
+	var go := func() -> void:
+		var to := Invite.decode(code.text)
+		if to.is_empty():
+			show_together("That is not a code. It has ten letters and digits, like 1A2B3-C4D5E.")
+		else:
+			_join(to, "the host")
+	code.text_submitted.connect(func(_t: String) -> void: go.call())
+	_button("Join with code", go)
+	_gap(10)
+	_button("Back", show_start)
+	show()
+
+
+func _list_found() -> void:
+	if not is_instance_valid(_found):
+		return
+	for c in _found.get_children():
+		_found.remove_child(c)
+		c.queue_free()
+	for g: Dictionary in session.finder.games.values():
+		_button("Join %s" % g.name, _join.bind(g, g.name), false, _found)
+	if session.finder.games.is_empty():
+		_found.add_child(_label("Looking…  If macOS asks about devices on your local network, allow it.", 16, Color(.8, .82, .8)))
+
+
+func _join(to: Dictionary, host_name: String) -> void:
+	Settings.save()
+	_screen = Callable()
+	_clear()
+	_title("Joining", "Connecting to %s…" % host_name)
+	_button("Cancel", session.leave)
+	session.join(to.address, to.port, to.key)
+
+
+## Who is here and what will be played. Only the host can change it.
+func show_lobby() -> void:
+	_screen = show_lobby
+	_clear()
+	var l := session.lobby
+	var host := session.hosting
+	_title("Lobby", "%s hosts." % l.people[0].name if not host else "Your friends join you here.")
+	if host:
+		if session.code:
+			_note("Same Wi-Fi: they open Play together and pick your name, or enter %s" % session.code)
+		if session.far_code:
+			_note("Somewhere else: they enter %s" % session.far_code, Color(.96, .76, .36))
+			_button("Copy that code", func() -> void: DisplayServer.clipboard_set(session.far_code))
+		elif session.far_state:
+			_note(session.far_state)
+		if not session.far_code and session.far_state != "Asking your router…":
+			_button("Invite someone on another network", session.open_to_internet)
+		_gap(6)
+	var side: String = l.side
+	var teams := _row()
+	for team in (1 if l.together else 2):
+		var column := VBoxContainer.new()
+		column.size_flags_horizontal = SIZE_EXPAND_FILL
+		teams.add_child(column)
+		var info: Dictionary = Sides.ALL[side if team == 0 else Sides.other(side)]
+		column.add_child(_label(info.name, 22, Color(.96, .76, .36)))
+		for i in l.people.size():
+			if int(l.people[i].team) != team:
+				continue
+			if host and not l.together:
+				_button("%s   (switch team)" % l.people[i].name, session.switch_team.bind(i), false, column)
+			else:
+				column.add_child(_label(l.people[i].name, 20))
+	_gap(6)
+	if host:
+		var choices := _row()
+		_button("Playing: together against bots" if l.together else "Playing: against each other", func() -> void:
+			Settings.together = not Settings.together
+			Settings.save()
+			session.share_lobby(), false, choices)
+		_button("%s: %s" % ["Your side" if l.together else "First team", Sides.ALL[side].name], func() -> void:
+			Settings.side = Sides.other(Settings.side)
+			Settings.save()
+			session.share_lobby(), false, choices)
+		if l.together:
+			_slider("Enemies", "enemies", 1, 6, 1, func(v: float) -> String: return str(int(v)))
+			_slider("Bot teammates", "teammates", 0, 5, 1, func(v: float) -> String: return str(int(v)))
+		else:
+			_slider("Bots on each team", "bots_each", 0, 5, 1, func(v: float) -> String: return str(int(v)))
+		_slider("Bot skill", "bot_skill", 0, 1, .1, func(v: float) -> String: return "%d%%" % roundi(v * 100))
+		_gap(6)
+		_button("Start", play_pressed.emit, true)
+	else:
+		_note("You play together against bots." if l.together else "You play against each other.")
+		_note("A round is on. You join the next one." if l.playing else "Waiting for the host to start.")
+	var last := _row()
+	_armory_button(last)
+	_button("Close the game" if host else "Leave", session.leave, false, last)
+	show()
+
+
+## Redraws the lobby if it is showing.
+func refresh_lobby() -> void:
+	if visible and _screen == show_lobby and session.in_lobby():
+		show_lobby()
+
+
+func _note(text: String, color := Color(.8, .82, .8)) -> void:
+	var l := _label(text, 18, color)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size.x = 700
+	_box.add_child(l)
+
+
+func _field(text: String, value: String, longest: int) -> LineEdit:
+	var row := HBoxContainer.new()
+	var l := _label(text, 18)
+	l.custom_minimum_size.x = 170
+	var e := LineEdit.new()
+	e.text = value
+	e.max_length = longest
+	e.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	e.add_theme_font_size_override("font_size", 20)
+	row.add_child(l)
+	row.add_child(e)
+	_box.add_child(row)
+	return e
+
+
+func show_loading() -> void:
+	_clear()
+	_title("Contact", "Building the level…")
+	show()
+
+
+func _armory_button(into: Container = _box) -> void:
+	_button("Armory   %s" % Money.text(Profile.money), armory_pressed.emit, false, into)
+
+
+func _row() -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	_box.add_child(row)
+	return row
+
+
+func _label(text: String, px: int, color := Color(.94, .95, .93)) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", px)
+	l.add_theme_color_override("font_color", color)
+	return l
+
+
+func _title(text: String, under: String) -> void:
+	_box.add_child(_label(text, 72))
+	if under:
+		_box.add_child(_label(under, 20, Color(.8, .82, .8)))
+	_gap(14)
+
+
+func _gap(px: int) -> void:
+	var c := Control.new()
+	c.custom_minimum_size.y = px
+	_box.add_child(c)
+
+
+func _button(text: String, action: Callable, primary := false, into: Container = _box) -> void:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(0, 54 if primary else 44)
+	b.add_theme_font_size_override("font_size", 24 if primary else 19)
+	for state: String in ["normal", "hover", "pressed", "focus"]:
+		var s := StyleBoxFlat.new()
+		s.set_corner_radius_all(3)
+		var base := Color(.86, .56, .17) if primary else Color(.20, .22, .23, .9)
+		s.bg_color = base.lightened(.12) if state == "hover" else base
+		if state == "focus":
+			s.draw_center = false
+			s.set_border_width_all(2)
+			s.border_color = Color(.94, .95, .93)
+		b.add_theme_stylebox_override(state, s)
+	if primary:
+		for n: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+			b.add_theme_color_override(n, Color(.08, .07, .05))
+	b.pressed.connect(action)
+	b.size_flags_horizontal = SIZE_EXPAND_FILL
+	into.add_child(b)
+	if primary:
+		(func() -> void:
+			if is_instance_valid(b) and b.is_inside_tree():
+				b.grab_focus()).call_deferred()
+
+
+func _settings() -> void:
+	_slider("Mouse sensitivity", "sensitivity", .1, 3, .05, func(v: float) -> String: return "%.2f" % v)
+	_slider("Field of view", "fov", 70, 110, 1, func(v: float) -> String: return "%d°" % int(v))
+	_slider("Volume", "volume", 0, 1, .05, func(v: float) -> String: return "%d%%" % roundi(v * 100))
+	_slider("Graphics", "quality", 0, 2, 1, func(v: float) -> String: return Settings.QUALITY_NAMES[int(v)])
+	_slider("Frame rate limit", "max_fps", 0, Settings.FRAME_RATES.size() - 1, 1,
+			func(v: float) -> String: return str(Settings.FRAME_RATES[int(v)]), Settings.FRAME_RATES)
+
+
+## Slider for one setting. With `choices`, it picks from that list by position.
+func _slider(text: String, key: String, lo: float, hi: float, step: float, show_value: Callable, choices := []) -> void:
+	var row := HBoxContainer.new()
+	var l := _label(text, 18)
+	l.custom_minimum_size.x = 170
+	var s := HSlider.new()
+	s.min_value = lo
+	s.max_value = hi
+	s.step = step
+	s.value = choices.find(Settings.get(key)) if choices else Settings.get(key)
+	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var v := _label(show_value.call(s.value), 18)
+	v.custom_minimum_size.x = 78
+	v.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	s.value_changed.connect(func(x: float) -> void:
+		Settings.set(key, choices[int(x)] if choices else int(x) if typeof(Settings.get(key)) == TYPE_INT else x)
+		v.text = show_value.call(x)
+		Settings.save())
+	row.add_child(l)
+	row.add_child(s)
+	row.add_child(v)
+	_box.add_child(row)
+
+
+func _controls() -> void:
+	_gap(4)
+	_box.add_child(_label("WASD move   Shift sprint   Space jump   C crouch   R reload\nLeft click fire   Right click aim (or Q to toggle)\n1 rifle   2 pistol (or mouse wheel)   V melee   Esc pause\nG grenade: tap to throw, or hold to shorten the fuse", 16, Color(.8, .82, .8)))
+	_gap(4)

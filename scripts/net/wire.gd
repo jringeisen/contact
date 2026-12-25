@@ -1,0 +1,111 @@
+class_name Wire
+extends RefCounted
+## Packs what is sent many times a second into few bytes: players' commands to
+## the host, and the state of the match back.
+
+const SEND_AGAIN := 8  ## commands in each packet, so one lost packet loses nothing
+const FLAGS := ["fire", "aim", "sprint", "crouch", "jump", "reload", "grenade", "melee"]
+
+
+## `commands` is [[number, PlayerCommand], ...] with numbers one apart.
+static func pack_commands(round_id: int, commands: Array) -> PackedByteArray:
+	var b := StreamPeerBuffer.new()
+	b.put_u8(round_id)
+	b.put_u8(commands.size())
+	b.put_u32(commands[0][0] if commands else 0)
+	for c: Array in commands:
+		var cmd: PlayerCommand = c[1]
+		var bits := 0
+		for i in FLAGS.size():
+			bits |= int(cmd.get(FLAGS[i])) << i
+		b.put_u8(bits)
+		b.put_u8(cmd.slot)
+		b.put_u8(cmd.life & 255)
+		b.put_half(cmd.move.x)
+		b.put_half(cmd.move.y)
+		b.put_float(cmd.yaw)
+		b.put_float(cmd.pitch)
+		b.put_float(cmd.seen)
+	return b.data_array
+
+
+## The commands in a packet, or none if anything about it is wrong.
+static func unpack_commands(data: PackedByteArray, round_id: int) -> Array:
+	if data.size() < 6 or data[0] != round_id or data[1] > SEND_AGAIN or data.size() != 6 + data[1] * 19:
+		return []
+	var b := StreamPeerBuffer.new()
+	b.data_array = data
+	b.seek(2)
+	var first := b.get_u32()
+	var out := []
+	for n in data[1]:
+		var cmd := PlayerCommand.new()
+		var bits := b.get_u8()
+		for i in FLAGS.size():
+			cmd.set(FLAGS[i], bits >> i & 1 == 1)
+		cmd.slot = b.get_u8() & 1
+		cmd.life = b.get_u8()
+		cmd.move = Vector2(b.get_half(), b.get_half())
+		cmd.yaw = b.get_float()
+		cmd.pitch = b.get_float()
+		cmd.seen = b.get_float()
+		if not (cmd.move.is_finite() and is_finite(cmd.yaw) and is_finite(cmd.pitch) and is_finite(cmd.seen)):
+			return []
+		out.append([first + n, cmd])
+	return out
+
+
+## A command exactly as it will arrive, so both computers play the same one.
+static func as_sent(cmd: PlayerCommand) -> PlayerCommand:
+	return unpack_commands(pack_commands(0, [[0, cmd]]), 0)[0][1]
+
+
+## The match as one player needs it: everyone roughly, and their own soldier exactly.
+static func pack_match(round_id: int, m: Match, me: Soldier, done: int) -> PackedByteArray:
+	var b := StreamPeerBuffer.new()
+	b.put_u8(round_id)
+	b.put_u32(m.tick)
+	b.put_u8(m.score[0])
+	b.put_u8(m.score[1])
+	b.put_u8(m.soldiers.size())
+	for s in m.soldiers:
+		var st := s.state
+		b.put_u8(int(st.alive) | int(st.on_floor) << 1 | int(st.sprinting) << 2 | st.slot << 3 | st.action << 4)
+		b.put_float(st.position.x)
+		b.put_float(st.position.y)
+		b.put_float(st.position.z)
+		for x: float in [st.velocity.x, st.velocity.y, st.velocity.z, st.yaw, st.pitch, st.reload_left, st.reload_total, st.action_left, st.action_total]:
+			b.put_half(x)
+		b.put_u8(int(st.crouch_amount * 255))
+		b.put_u8(int(st.aim_amount * 255))
+		b.put_u8(mini(st.kills, 255))
+		b.put_u8(mini(st.deaths, 255))
+	b.put_u32(done)
+	b.put_var([me.life, me.state.health, me.state.since_damage, me.state.respawn_in, me.save()])
+	return b.data_array
+
+
+## {tick, score, soldiers: [{...}], done, me}, or empty if it is from another round.
+static func unpack_match(data: PackedByteArray, round_id: int, count: int) -> Dictionary:
+	if data.size() < 8 + count * 35 + 8 or data[0] != round_id or data[7] != count:
+		return {}
+	var b := StreamPeerBuffer.new()
+	b.data_array = data
+	b.seek(1)
+	var out := {"tick": b.get_u32(), "score": [b.get_u8(), b.get_u8()], "soldiers": []}
+	b.get_u8()
+	for i in count:
+		var bits := b.get_u8()
+		var row := {"alive": bits & 1 == 1, "on_floor": bits & 2 == 2, "sprinting": bits & 4 == 4, "slot": bits >> 3 & 1, "action": mini(bits >> 4, PlayerState.Act.MELEE)}
+		row.position = Vector3(b.get_float(), b.get_float(), b.get_float())
+		row.velocity = Vector3(b.get_half(), b.get_half(), b.get_half())
+		for key: String in ["yaw", "pitch", "reload_left", "reload_total", "action_left", "action_total"]:
+			row[key] = b.get_half()
+		row.crouch_amount = b.get_u8() / 255.0
+		row.aim_amount = b.get_u8() / 255.0
+		row.kills = b.get_u8()
+		row.deaths = b.get_u8()
+		out.soldiers.append(row)
+	out.done = b.get_u32()
+	out.me = b.get_var()
+	return out

@@ -1,0 +1,256 @@
+class_name Effects
+extends Node3D
+## Short-lived visuals: tracers, flashes, impact dust, bullet marks, shell cases.
+
+const MAX_MARKS := 80
+
+var _marks: Array[Decal] = []
+var _mark_texture: Texture2D
+var _tracer_mesh := BoxMesh.new()
+var _tracer_mat := StandardMaterial3D.new()
+var _flash_mat := StandardMaterial3D.new()
+var _blast_mat: StandardMaterial3D
+var _puffs := {}
+var _shells: Array = []  ## [node, velocity, spin, age]
+var _shell_mesh := CylinderMesh.new()
+var _shell_mat: Material
+
+
+func _ready() -> void:
+	_tracer_mesh.size = Vector3(.018, .018, 1)
+	_tracer_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_tracer_mat.albedo_color = Color(2.6, 1.9, 1.0, .75)
+	_tracer_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_tracer_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_flash_mat.albedo_color = Color(3.2, 2.1, 1.0)
+	_flash_mat.albedo_texture = _spot([0, .25, 1], [Color(1, 1, 1, 1), Color(1, .75, .4, .8), Color(1, .4, .1, 0)])
+	_flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_flash_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_flash_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_blast_mat = _flash_mat.duplicate()
+	_blast_mat.albedo_texture = _spot([0, .12, .3, .6, 1], [Color(1, 1, 1, 1), Color(1, .85, .6, .75), Color(1, .6, .25, .28), Color(1, .4, .1, .06), Color(1, .3, .1, 0)])
+	_blast_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	_blast_mat.billboard_keep_scale = true
+	_mark_texture = _spot([0, .28, .42, 1], [Color(.02, .02, .02, 1), Color(.04, .04, .04, .95), Color(.25, .24, .22, .5), Color(.3, .3, .3, 0)])
+	_shell_mesh.top_radius = .0035
+	_shell_mesh.bottom_radius = .0045
+	_shell_mesh.height = .036
+	_shell_mesh.radial_segments = 8
+	_shell_mat = Materials.get_material("metal", Color(1.2, .85, .35), .2, .9, false)
+
+
+func _spot(offsets: Array, colors: Array) -> Texture2D:
+	var g := Gradient.new()
+	g.offsets = PackedFloat32Array(offsets)
+	g.colors = PackedColorArray(colors)
+	var t := GradientTexture2D.new()
+	t.gradient = g
+	t.fill = GradientTexture2D.FILL_RADIAL
+	t.fill_from = Vector2(.5, .5)
+	t.fill_to = Vector2(1, .5)
+	t.width = 64
+	t.height = 64
+	return t
+
+
+func muzzle_flash(at: Node3D, first_person: bool, scale_by := 1.0) -> void:
+	var flash := Node3D.new()
+	at.add_child(flash)
+	flash.rotation.z = randf() * TAU
+	var size := randf_range(.10, .16) * (1.0 if first_person else 2.2) * scale_by
+	var mat := RifleModel.near(_flash_mat) if first_person else _flash_mat
+	for i in 3:
+		var q := QuadMesh.new()
+		q.size = Vector2(size * 1.7, size * .5) if i < 2 else Vector2(size, size)
+		var m := Parts.add(flash, q, mat, Vector3(0, 0, -size * .6 if i < 2 else -.02), Vector3.ZERO, false)
+		if i < 2:
+			m.rotation = Vector3(PI / 2 * i, PI / 2, 0)
+	var light := OmniLight3D.new()
+	light.light_color = Color(1, .72, .38)
+	light.light_energy = 2.2
+	light.omni_range = 7
+	flash.add_child(light)
+	get_tree().create_timer(.035).timeout.connect(flash.queue_free)
+
+
+func tracer(from: Vector3, to: Vector3) -> void:
+	var length := from.distance_to(to)
+	if length < 4.0:
+		return
+	var mi := MeshInstance3D.new()
+	mi.mesh = _tracer_mesh
+	mi.material_override = _tracer_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	var dir := (to - from) / length
+	var up := Vector3.UP if absf(dir.y) < .98 else Vector3.RIGHT
+	var streak := minf(7.0, length * .5)
+	mi.look_at_from_position(from + dir * streak / 2, to, up)
+	mi.scale = Vector3(1, 1, streak)
+	var tw := create_tween()
+	tw.tween_property(mi, "global_position", to - dir * streak / 2, length / 420.0)
+	tw.tween_callback(mi.queue_free)
+
+
+func impact(point: Vector3, normal: Vector3, kind: String, bullet := true, heard := true) -> void:
+	if kind == "none":
+		return
+	var tint: Color = {"body": Color(.35, .04, .03, .8), "wood": Color(.45, .34, .22, .7), "metal": Color(.35, .35, .35, .4),
+			"dirt": Color(.42, .37, .30, .8)}.get(kind, Color(.62, .60, .56, .75))
+	_puff(point, normal, tint, 5 if kind == "body" else 12, .5 if kind == "body" else .9)
+	if not bullet:
+		return
+	if kind == "metal":
+		_sparks(point, normal)
+	if kind != "body":
+		_mark(point, normal)
+	if heard:
+		Sfx.play_at({"body": "impact_body", "metal": "impact_metal"}.get(kind, "impact_hard"), point, -9, 32)
+
+
+## Gives a live grenade a body, and a sound when it bounces.
+func show_grenade(g: Grenade) -> void:
+	var m := GrenadeModel.new()
+	m.has_pin = false
+	g.add_child(m)
+	g.bounced.connect(func(speed: float) -> void: Sfx.play_at("grenade_bounce", g.global_position, minf(0, speed * 1.5 - 12), 22))
+
+
+func explode(at: Vector3) -> void:
+	var flash := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2.ONE * 3.4
+	flash.mesh = q
+	flash.material_override = _blast_mat
+	flash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(flash)
+	flash.global_position = at + Vector3.UP * .5
+	var light := OmniLight3D.new()
+	light.light_color = Color(1, .66, .34)
+	light.light_energy = 9
+	light.omni_range = 14
+	flash.add_child(light)
+	var tw := create_tween()
+	tw.tween_property(light, "light_energy", 0.0, .16)
+	tw.parallel().tween_property(flash, "scale", Vector3.ONE * 1.5, .09)
+	tw.parallel().tween_property(flash, "transparency", 1.0, .12)
+	tw.tween_callback(flash.queue_free)
+	_puff(at, Vector3.UP, Color(.50, .47, .43, .9), 16, 13.0, 5.0, 2.4)  # smoke that hangs
+	_puff(at, Vector3.UP, Color(.55, .48, .38, .95), 18, 5.0, 11.0, .8)  # dirt thrown up
+	_sparks(at + Vector3.UP * .1, Vector3.UP, 26, 16.0)
+	var down := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(at + Vector3.UP * .1, at + Vector3.DOWN * .6, Soldier.LAYER_WORLD))
+	if down:
+		_mark(down.position, down.normal, 2.4)
+
+
+func _puff(point: Vector3, normal: Vector3, tint: Color, amount: int, size: float, speed := 2.6, life := .7) -> void:
+	var p := CPUParticles3D.new()
+	p.local_coords = true  # otherwise they come out at the middle of the level
+	p.one_shot = true
+	p.explosiveness = .95 if size < 2 else 1.0
+	if size > 2:
+		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+		p.emission_sphere_radius = size * .07
+	p.amount = amount
+	p.lifetime = life
+	p.direction = normal
+	p.spread = 32 if speed < 3 else 75
+	p.initial_velocity_min = speed * .23
+	p.initial_velocity_max = speed
+	p.damping_min = 2.5
+	p.damping_max = 4
+	p.gravity = Vector3(0, -.8, 0)
+	p.scale_amount_min = .5
+	p.scale_amount_max = 1.2
+	var curve := Curve.new()
+	curve.add_point(Vector2(0, .25 if size < 2 else .5))
+	curve.add_point(Vector2(1, 1))
+	p.scale_amount_curve = curve
+	var fade := Gradient.new()
+	fade.set_color(0, tint)
+	fade.set_color(1, Color(tint, 0))
+	p.color_ramp = fade
+	var q := QuadMesh.new()
+	q.size = Vector2.ONE * .30 * size
+	q.material = _puff_material()
+	p.mesh = q
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(p)
+	p.global_position = point + normal * .03
+	p.emitting = true
+	get_tree().create_timer(life + .5).timeout.connect(p.queue_free)
+
+
+func _puff_material() -> StandardMaterial3D:
+	if not _puffs.has("m"):
+		var m := StandardMaterial3D.new()
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.vertex_color_use_as_albedo = true
+		m.albedo_texture = _spot([0, .5, 1], [Color(1, 1, 1, .8), Color(1, 1, 1, .35), Color(1, 1, 1, 0)])
+		m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		m.billboard_keep_scale = true
+		m.roughness = 1
+		_puffs["m"] = m
+	return _puffs["m"]
+
+
+func _sparks(point: Vector3, normal: Vector3, amount := 9, speed := 8.0) -> void:
+	var p := CPUParticles3D.new()
+	p.local_coords = true  # otherwise they come out at the middle of the level
+	p.one_shot = true
+	p.explosiveness = 1
+	p.amount = amount
+	p.lifetime = .28
+	p.direction = normal
+	p.spread = 55
+	p.initial_velocity_min = 3
+	p.initial_velocity_max = speed
+	var m := BoxMesh.new()
+	m.size = Vector3(.006, .006, .006)
+	m.material = Materials.glow(Color(1, .7, .3), 6)
+	p.mesh = m
+	add_child(p)
+	p.global_position = point + normal * .02
+	p.emitting = true
+	get_tree().create_timer(.6).timeout.connect(p.queue_free)
+
+
+func _mark(point: Vector3, normal: Vector3, width := .11) -> void:
+	var d: Decal
+	if _marks.size() >= MAX_MARKS:
+		d = _marks.pop_front()
+	else:
+		d = Decal.new()
+		d.texture_albedo = _mark_texture
+		d.distance_fade_enabled = true
+		add_child(d)
+	_marks.append(d)
+	d.size = Vector3(width, .12, width)
+	d.distance_fade_begin = 28 if width < 1 else 70
+	var side := normal.cross(Vector3.UP if absf(normal.y) < .9 else Vector3.RIGHT).normalized()
+	d.global_transform = Transform3D(Basis(side, normal, side.cross(normal)), point).rotated_local(Vector3.UP, randf() * TAU)
+
+
+func eject_shell(at: Transform3D) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = _shell_mesh
+	mi.material_override = _shell_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	mi.global_transform = at
+	mi.rotate_object_local(Vector3.RIGHT, PI / 2)
+	var v := at.basis * Vector3(randf_range(1.6, 2.4), randf_range(1.0, 1.7), randf_range(.1, .6))
+	_shells.append([mi, v, Vector3(randf(), randf(), randf()) * 18, 0.0])
+
+
+func _process(delta: float) -> void:
+	for s: Array in _shells:
+		s[3] += delta
+		s[1].y -= 9.8 * delta
+		s[0].global_position += s[1] * delta
+		s[0].rotate_x(s[2].x * delta)
+		s[0].rotate_z(s[2].z * delta)
+		if s[3] > .8:
+			s[0].queue_free()
+	_shells = _shells.filter(func(s: Array) -> bool: return s[3] <= .8)
