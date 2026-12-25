@@ -322,7 +322,7 @@ func _hold(left: Vector3, right: Vector3, chest: Transform3D) -> void:
 		var t := (st.reload_total - st.reload_left) / st.reload_total
 		var away := Vector3(-.08, -.26, .06) * smoothstep(.22, .45, t) * (1 - smoothstep(.50, .75, t))
 		rifle.magazine.position += away
-		var taken := HandModel.moved(HandModel.on("any", "shell"), rifle.mag_rest + away, true) if rifle.pumped else HandModel.moved(rifle.mag_hold, away, true)
+		var taken := HandModel.moved(HandModel.on("any", "shell"), rifle.mag_rest + away, true) if rifle.by_shell else HandModel.moved(rifle.mag_hold, away, true)
 		hold = HandModel.between(hold, taken, smoothstep(0, .18, t) * (1 - smoothstep(.82, 1, t)))
 	var hands := _body.hands
 	hands[1].take(rifle.right_hold)

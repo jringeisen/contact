@@ -38,6 +38,7 @@ var guns: Array[WeaponStats] = []  ## rifle, pistol
 var next_weapon: WeaponStats  ## rifle to swap in at the next spawn
 var next_sidearm: WeaponStats
 var game: Node  ## the Match, which owns scoring
+var born := 0  ## the tick of the last spawn
 var life := 0  ## counts spawns, so late messages about an earlier life can be told apart
 var seen_at := -1.0  ## the match tick a player elsewhere was looking at; -1 is now
 
@@ -163,6 +164,8 @@ func step(cmd: PlayerCommand, delta: float) -> void:
 	if not state.alive:  # held a live grenade too long
 		return
 	_step_weapon(cmd, delta)
+	if cmd.reward > 0:
+		game.use_reward(self, cmd.reward - 1)
 	state.eye_before = eye_now
 	state.since_damage += delta
 	if state.since_damage > REGEN_DELAY:
@@ -476,6 +479,13 @@ func _trace(from: Vector3, dir: Vector3, hurt: Dictionary) -> Dictionary:
 			victim = s
 			feet = was[0]
 			tall = was[1]
+	for sup: Support in game.supports:
+		if sup.owner.state.team == state.team:
+			continue
+		var d := sup.meet(from, dir, seen_at if seen_at >= 0.0 else game.now())
+		if d < reach:
+			game.hurt_support(sup, weapon.damage_at(d), self)
+			return {"point": from + dir * d, "normal": -dir, "kind": "air"}
 	if victim:
 		var at := from + dir * reach
 		if victim.state.team != state.team:

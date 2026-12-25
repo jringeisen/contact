@@ -69,9 +69,17 @@ func show_credits() -> void:
 	_clear()
 	var credits: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/credits.json"))
 	_title("Credits", "Gun models, changed for this game. License: %s, %s" % [credits.license, credits.license_url])
+	var list := VBoxContainer.new()
+	list.add_theme_constant_override("separation", 12)
+	list.size_flags_horizontal = SIZE_EXPAND_FILL
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(1200, 600)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.add_child(list)
+	_box.add_child(scroll)
 	for m: Dictionary in credits.models:
-		_box.add_child(_label("%s:  \"%s\" by %s" % [m.gun, m.title, m.author], 19))
-		_box.add_child(_label("%s.  %s" % [m.changes, m.url], 13, Color(.70, .73, .71)))
+		list.add_child(_label("%s:  \"%s\" by %s" % [m.gun, m.title, m.author], 19))
+		list.add_child(_label("%s.  %s" % [m.changes, m.url], 13, Color(.70, .73, .71)))
 	_gap(4)
 	_button("Back", show_start)
 	show()
@@ -415,5 +423,5 @@ func _slider(text: String, key: String, lo: float, hi: float, step: float, show_
 
 func _controls() -> void:
 	_gap(4)
-	_box.add_child(_label("WASD move   Shift sprint   Space jump (hold to boost)   C crouch, or slide while sprinting   R reload\nLeft click fire   Right click aim (or Q to toggle)\n1 rifle   2 pistol (or mouse wheel)   V melee   Esc pause\nG grenade: tap to throw, or hold to shorten the fuse", 16, Color(.8, .82, .8)))
+	_box.add_child(_label("WASD move   Shift sprint   Space jump (hold to boost)   C crouch, or slide while sprinting   R reload\nLeft click fire   Right click aim (or Q to toggle)\n1 rifle   2 pistol (or mouse wheel)   V melee   Esc pause\nG grenade: tap to throw, or hold to shorten the fuse\nKills in a row earn support: 3 recon at 3 kills, 4 airstrike at 5 (hold to aim), 5 helicopter at 7, 6 artillery at 10", 16, Color(.8, .82, .8)))
 	_gap(4)

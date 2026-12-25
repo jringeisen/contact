@@ -134,6 +134,17 @@ func firsts() -> void:
 		await watch(n + "aim", func() -> void: me.cmd.aim = true, 8)
 		me.cmd.aim = false
 		me.cmd.slot = 0
+		game.player.spawn(Vector3(-34, .05, 5), -PI / 2)
+		for kind in 4:
+			await watch(n + Support.NAMES[kind].to_lower(), func() -> void:
+				me.cmd.pitch = -.1
+				game.player.state.rewards[kind] = 1
+				game.current.use_reward(game.player, kind), 6)
+		await watch(n + "bomb", func() -> void: game._on_exploded(Vector3(-24, .1, 5), 1.3), 5)
+		for sup: Support in game.current.supports.duplicate():
+			if sup.kind == Support.Kind.HELICOPTER:
+				await watch(n + "fire from above", func() -> void: game.current.support_fired.emit(sup, Vector3(-20, 8, 5), Vector3(-28, 0, 5), Vector3.UP, "hard"), 4)
+				await watch(n + "helicopter shot down", func() -> void: game.current.hurt_support(sup, 5000, game.player), 10)
 	print("%s  nothing is prepared in the middle of a round (%d)" % ["FAIL" if late else "ok  ", late])
 	failures += int(late > 0)
 	game.leave_round()

@@ -232,7 +232,7 @@ func drop(what: Node3D, size: Vector3, middle: Vector3) -> RigidBody3D:
 ## How a death pushes the body: what hit() takes.
 static func blow(victim: Soldier, killer: Soldier, headshot: bool, how: String) -> Array:
 	var chest := victim.global_position + Vector3.UP * victim.height() * .65
-	if how == "grenade":
+	if how in ["grenade", "airstrike", "barrage"]:
 		var blast: Vector3 = victim.game.last_blast
 		var away := chest - blast
 		if away.length() > 12.0:

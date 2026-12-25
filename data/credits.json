@@ -57,6 +57,62 @@
    "author": "TastyTony",
    "url": "https://sketchfab.com/3d-models/low-poly-barrett-m82a1-9c7027e5a64e40e9ae927adb0872b6d8",
    "changes": "Tubes made rounder, new painted textures, bipod removed"
+  },
+  {
+   "gun": "Glock 18",
+   "title": "G18",
+   "author": "IVA",
+   "url": "https://sketchfab.com/3d-models/g18-fdd5cdd7b31c49f2b16a868ebdf4a75f",
+   "changes": "Split into moving parts, recolored black"
+  },
+  {
+   "gun": "Skorpion",
+   "title": "Submachine Gun (Scorpion-inspired)",
+   "author": "Kutejnikov",
+   "url": "https://opengameart.org/content/submachine-gun-scorpion-inspired",
+   "changes": "Split into moving parts"
+  },
+  {
+   "gun": "Benelli M4",
+   "title": "Shotgun BENELLI M4 Super 90 14\"",
+   "author": "drcrazzie",
+   "url": "https://sketchfab.com/3d-models/shotgun-benelli-m4-super-90-14-a4cb85ebf36c40f9af47dd3e38d340a2",
+   "changes": "Straightened and split into moving parts"
+  },
+  {
+   "gun": "FAMAS",
+   "title": "FAMAS",
+   "author": "Frostoise",
+   "url": "https://sketchfab.com/3d-models/famas-7d35e14ad8874d148ce9cc46e5765a6b",
+   "changes": "Split into moving parts, recolored black, sights added"
+  },
+  {
+   "gun": "SCAR-H",
+   "title": "Scar H Assault Rifle Black - free",
+   "author": "Rotuma",
+   "url": "https://sketchfab.com/3d-models/scar-h-assault-rifle-black-free-55a0a5c139114747a31eb878ba19acc0",
+   "changes": "Split into moving parts, metal made duller"
+  },
+  {
+   "gun": "M249",
+   "title": "M249 Machine Gun",
+   "author": "Kendrick Russell",
+   "url": "https://sketchfab.com/3d-models/m249-machine-gun-bf0105376a2d4c37926f3ce95316460d",
+   "changes": "Split into moving parts, carrying handle removed, metal made duller"
+  },
+  {
+   "gun": "Dragunov",
+   "title": "Dragunov SVD",
+   "author": "Vintar",
+   "url": "https://sketchfab.com/3d-models/dragunov-svd-e3520e52a0d547b6b7c7ff2726161702",
+   "changes": "Split into moving parts"
+  },
+  {
+   "gun": "M24",
+   "title": "M24 Bounty Hunter Sniper Rifle",
+   "author": "Naudaff3D",
+   "url": "https://sketchfab.com/3d-models/m24-bounty-hunter-sniper-rifle-d40e74e2259549f5b025807163f1028c",
+   "changes": "Split into moving parts, plain colors joined into one texture"
   }
  ]
 }

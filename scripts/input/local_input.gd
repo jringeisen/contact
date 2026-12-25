@@ -2,6 +2,9 @@ class_name LocalInput
 extends Node
 ## Turns keyboard and mouse into PlayerCommands for the person at this computer.
 
+signal nothing_to_call(kind: int)  ## asked for a reward that has not been earned
+
+const REWARD_KEYS := [KEY_3, KEY_4, KEY_5, KEY_6]  ## by Support.Kind
 const BASE_SENSITIVITY := 0.0022  ## radians per mouse count at sensitivity 1
 
 var soldier: Soldier
@@ -21,6 +24,9 @@ var _jump_queued := false
 var _slide_queued := false
 var _reload_queued := false
 var _melee_queued := false
+var _rewards := []  ## to call in, one a tick; see PlayerCommand.reward
+var choosing_strike := false  ## the airstrike key is held, to choose the place
+var strike_ok := false  ## and there is ground there; AirView says so
 var _slot := 0
 var _wheel_at := 0  ## when the wheel last switched guns, ms
 
@@ -38,6 +44,8 @@ func reset_view(p_yaw: float) -> void:
 	_fire_queued = false
 	_aim_toggle = false
 	_crouch_toggle = false
+	choosing_strike = false
+	_rewards.clear()
 	_slot = 0
 
 
@@ -71,6 +79,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_V: _melee_queued = true
 			KEY_1: _slot = 0
 			KEY_2: _slot = 1
+			KEY_3, KEY_4, KEY_5, KEY_6: _ask_reward(REWARD_KEYS.find(event.physical_keycode))
+	elif event is InputEventKey and not event.pressed and event.physical_keycode == REWARD_KEYS[Support.Kind.AIRSTRIKE]:
+		if choosing_strike and strike_ok:
+			_rewards.append(1 + Support.Kind.AIRSTRIKE)
+		choosing_strike = false
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+		choosing_strike = false
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		_fire_queued = true
 		_click_view = Vector2(yaw, pitch)
@@ -79,6 +94,18 @@ func _unhandled_input(event: InputEvent) -> void:
 		if Time.get_ticks_msec() - _wheel_at > 250:
 			_slot = 1 - _slot
 		_wheel_at = Time.get_ticks_msec()
+
+
+## Most rewards start at once. An airstrike shows where it would land until the key is let go.
+func _ask_reward(kind: int) -> void:
+	if not soldier.state.alive or soldier.game.over:
+		return
+	if soldier.state.rewards[kind] <= 0:
+		nothing_to_call.emit(kind)
+	elif kind == Support.Kind.AIRSTRIKE:
+		choosing_strike = true
+	else:
+		_rewards.append(1 + kind)
 
 
 func command(_delta: float) -> PlayerCommand:
@@ -97,6 +124,10 @@ func command(_delta: float) -> PlayerCommand:
 		c.reload = _reload_queued
 		c.grenade = Input.is_physical_key_pressed(KEY_G)
 		c.melee = _melee_queued
+		c.reward = _rewards.pop_front() if _rewards else 0
+	else:
+		_rewards.clear()
+		choosing_strike = false
 	c.slot = _slot
 	_jump_queued = false
 	_slide_queued = false

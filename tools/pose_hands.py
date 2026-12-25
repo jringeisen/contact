@@ -203,32 +203,41 @@ def solve(solid, web, fingers, palm, shape=CLOSED, touch=("Middle", "Ring", "Lit
     return x
 
 
+PISTOLS = ("glock", "deagle", "glock18")
+BY_SHELL = ("shotgun", "m1014")  # no magazine to hold
+
 # Trigger: its front face. web: top of the back of the grip. rake: how far the grip leans, degrees.
 RIGHT = {
     "m4": {"trigger": (.013, -.060), "web": (.078, -.043), "rake": 31}, "m16": {"trigger": (.013, -.066), "web": (.086, -.048), "rake": 30},
     "ak47": {"trigger": (.015, -.046), "web": (.092, -.042), "rake": 14}, "mp5": {"trigger": (.013, -.086), "web": (.079, -.071), "rake": 30},
     "shotgun": {"trigger": (.013, -.060)}, "m82": {"trigger": (.015, -.086), "web": (.086, -.080), "rake": 30},
     "glock": {"trigger": (.009, -.042), "web": (.084, -.026), "rake": 20}, "deagle": {"trigger": (.014, -.042), "web": (.090, -.032), "rake": 12},
+    "glock18": {"trigger": (.009, -.042), "web": (.084, -.026), "rake": 20}, "scorpion": {"trigger": (.013, -.054), "web": (.084, -.050), "rake": 10},
+    "famas": {"trigger": (.014, -.052), "web": (.076, -.050), "rake": 18}, "scar": {"trigger": (.015, -.072), "web": (.074, -.062), "rake": 33},
+    "m249": {"trigger": (.015, -.100), "web": (.092, -.090), "rake": 28}, "m1014": {"trigger": (.013, -.051), "web": (.080, -.062), "rake": 24},
+    "svd": {"trigger": (.016, -.052), "web": (.094, -.038), "rake": 20}, "m24": {"trigger": (.016, -.074)},
 }
 
 
 def right_hand(gun, solid):
     at = RIGHT[gun]
     shape = [.05, .15, .55, .25] + [0, .85, .95, .5] * 3 + [-.25, 0, .25, .2, .2]
-    if gun == "shotgun":  # no pistol grip: the hand comes from below and the thumb goes over the stock
+    if "web" not in at:  # no pistol grip: the hand comes from below and the thumb goes over the stock
         shape[16:] = [0, 0, .3, .3, .4]
-        return solve(solid, (.022, -.042, .106), (-.38, .02, -.92), (-.78, .62, -.1), shape,
-                tips={"Index_Tip": np.array([.001, at["trigger"][1], at["trigger"][0]]), "Thumb_Tip": np.array([-.010, -.014, .068])})
+        web, thumb = ((.022, -.042, .106), [-.010, -.014, .068]) if gun == "shotgun" else ((.020, -.052, .104), [-.012, -.024, .070])
+        return solve(solid, web, (-.38, .02, -.92), (-.78, .62, -.1), shape,
+                tips={"Index_Tip": np.array([.001, at["trigger"][1], at["trigger"][0]]), "Thumb_Tip": np.array(thumb)})
     z, y = at["web"]
-    a = np.radians(at["rake"] * .62) if gun not in ("glock", "deagle") else -.32  # pistols are aimed over the wrists
-    thumb = [-.022, y - (.004 if gun in ("glock", "deagle") else .020), z - (.046 if gun == "m82" else .060)]
+    a = np.radians(at["rake"] * .62) if gun not in PISTOLS else -.32  # pistols are aimed over the wrists
+    thumb = [-.022, y - (.004 if gun in PISTOLS else .020), z - (.046 if gun == "m82" else .060)]
     return solve(solid, (.004, at["web"][1], at["web"][0]), (-.28, -np.sin(a), -np.cos(a)), (-1, 0, -.12), shape,
             tips={"Index_Tip": np.array([.001, at["trigger"][1], at["trigger"][0]]), "Thumb_Tip": np.array(thumb)})
 
 
 # Left hand. fore: height and place of the hand under the fore-end, and half its width. under: where grips clamp on.
-FORE = {"m4": (-.043, -.225, .028), "m16": (-.044, -.235, .030), "ak47": (-.037, -.245, .024), "mp5": (-.044, -.205, .026), "shotgun": (-.050, -.330, .022), "m82": (-.040, -.290, .026)}
-UNDER = {"m4": -.0290, "m16": -.0290, "ak47": -.0190, "mp5": -.0250, "m82": -.0330}
+FORE = {"m4": (-.043, -.225, .028), "m16": (-.044, -.235, .030), "ak47": (-.037, -.245, .024), "mp5": (-.044, -.205, .026), "shotgun": (-.050, -.330, .022), "m82": (-.040, -.290, .026),
+        "famas": (-.0331, -.150, .027), "scar": (-.0285, -.225, .029), "m249": (-.0686, -.215, .032), "m1014": (-.0447, -.234, .020), "svd": (-.0180, -.360, .016), "m24": (-.0480, -.330, .017)}
+UNDER = {"m4": -.0290, "m16": -.0290, "ak47": -.0190, "mp5": -.0250, "m82": -.0330, "famas": -.0331, "scar": -.0285, "m249": -.0686}
 ALL = ["Palm"] + FINGERS + ["Thumb"]
 WRAP = [0, .6, .8, .4] * 4 + [-.1, 0, .2, .2, .2]
 
@@ -265,13 +274,17 @@ def left_hands(gun, parts, solid, right):
                 out[name] = solve(join(body, stick), (.006, top - .012, z - .038), (-.40, -.05, -.90), (-1, 0, -.2), shape=[0, .9, 1.0, .5] * 4 + WRAP[16:], touch=ALL)
             wedge = surface(slab([[-.352, -.0205], [-.236, -.0205], [-.234, -.0250], [-.306, -.0450], [-.330, -.0520], [-.349, -.0430], [-.354, -.0260]], .0225, (0, top + .0205, z + .262)))
             out["angled"] = solve(join(body, wedge), (w + .002, top - .016, z - .010), (-.62, .20, -.76), (-.35, .93, .1), **wrap)
-        if gun != "shotgun":
+        if gun not in BY_SHELL:
             m = parts["magazine"].reshape(-1, 3)
             low, high = m.min(0), m.max(0)
             y = low[1] * .62 + high[1] * .38
             back = m[np.abs(m[:, 1] - y) < .03][:, 2].max() if np.any(np.abs(m[:, 1] - y) < .03) else high[2]
             mag = mirrored(surface(parts["magazine"]))
             out["mag"] = solve(mag, (.014, y, back + .004), (-.30, .30, -.90), (-1, 0, -.1), shape=[0, .45, .7, .35] * 4 + WRAP[16:], touch=ALL)
+    elif gun == "scorpion":  # nothing ahead of the magazine to hold, so that is what the hand takes
+        mag = mirrored(surface(parts["magazine"]))
+        out["hold"] = solve(mag, (.014, -.052, -.022), (-.30, .10, -.95), (-1, 0, -.1), shape=[0, .45, .7, .35] * 4 + WRAP[16:], touch=ALL)
+        out["mag"] = out["hold"]
     else:
         other = HAND.skin(np.array(right))
         glove = surface(other[HAND.faces])
@@ -285,15 +298,21 @@ def left_hands(gun, parts, solid, right):
     # Working the action.
     body = mirrored(solid)
     over = dict(fingers=(-.72, -.28, -.55), palm=(-.35, -.93, .0), shape=[0, .6, .7, .4] * 4 + WRAP[16:], touch=FINGERS + ["Thumb"])
-    if gun in ("glock", "deagle"):
-        out["rack"] = solve(body, (.022, .026 if gun == "glock" else .040, .066), **over)
+    if gun in PISTOLS:
+        out["rack"] = solve(body, (.022, .040 if gun == "deagle" else .026, .066), **over)
     elif gun == "ak47":
         out["rack"] = solve(body, (.024, .056, -.075), **over)
     elif gun == "m4":
         out["rack"] = solve(body, (.040, .030, .118), (-.45, -.05, -.90), (-1, -.2, -.3), shape=[0, .7, .8, .4] * 4 + WRAP[16:], touch=["Index", "Thumb"], tips={"Index_Tip": np.array([.012, .024, .055])})
     elif gun == "mp5":
         out["rack"] = solve(body, (.055, .034, -.170), (-.45, .0, -.90), (-1, -.2, -.3), shape=[0, .7, .8, .4] * 4 + WRAP[16:], touch=["Index", "Thumb"], tips={"Index_Tip": np.array([.024, .030, -.213])})
-    elif gun in ("m16", "m82"):  # a slap on the bolt catch, on the left
+    elif gun == "famas":  # a finger on the handle under the carrying handle
+        out["rack"] = solve(body, (.062, .046, -.030), (-.55, .10, -.83), (-1, -.2, -.3), shape=[0, .5, .6, .3] * 4 + WRAP[16:], touch=["Index"], tips={"Index_Tip": np.array([.004, .050, -.070])})
+    elif gun == "m24":  # the right hand leaves the trigger for this one
+        knob = np.array([.046, -.036, .001])
+        out["work"] = solve(ball(knob, .010), knob + [.012, .012, .046], (-.25, -.12, -.96), (-.75, -.65, 0), shape=[0, .5, .6, .3] * 4 + [0, 0, .3, .4, .4], touch=["Index", "Middle", "Thumb"],
+                tips={"Index_Tip": knob + [-.002, .008, -.010], "Thumb_Tip": knob + [-.008, -.006, .006]})
+    elif gun in ("m16", "m82", "svd", "scar", "m249", "scorpion"):  # a slap on the bolt catch, on the left
         out["rack"] = solve(body, (.055, .020, .035), (-.25, -.05, -.96), (-1, 0, 0), shape=[0, .25, .3, .15] * 4 + WRAP[16:], touch=FINGERS)
     return out
 

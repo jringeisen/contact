@@ -132,8 +132,13 @@ func kills() -> void:
 			line += " | %d m: %d shots %.0f ms" % [d, at.size(), took[id][-1]]
 		check(not took[id].has(9999.0), line)
 	check(took.m4[0] >= 230 and took.m4[2] <= 335 and took.ak47[0] >= 230 and took.ak47[0] <= 335, "assault rifles kill in 230 to 335 ms")
-	check(took.mp5[0] < took.m4[0] and took.mp5[0] < took.ak47[0], "up close the MP5 is fastest of the automatics")
-	check(took.mp5[2] > took.m4[2] and took.mp5[2] > took.ak47[2], "at 35 m it is the slowest")
+	check(took.mp5[0] < took.m4[0] and took.mp5[0] < took.ak47[0], "up close the MP5 beats the assault rifles")
+	check(took.mp5[2] > took.m4[2] and took.mp5[2] > took.ak47[2], "at 35 m it is slower than both")
+	check(took.famas[0] <= took.m4[0] and took.famas[2] > took.m4[2], "the FAMAS is no slower than the M4 up close and loses to it at 35 m")
+	check(took.scorpion[0] <= took.mp5[0] and took.scorpion[2] > took.mp5[2], "the Skorpion is no slower than the MP5 up close and slower at 35 m")
+	check(took.m249[0] >= took.ak47[0], "the M249 does not outpace the AK-47 up close")
+	check(took.svd == [took.svd[0], took.svd[0], took.svd[0], took.svd[0]] and took.svd[0] > 0.0, "the Dragunov takes two shots to the body anywhere")
+	check(took.m24[0] == 0.0 and took.m24[2] == 0.0, "the M24 kills with one shot to the body")
 	check(took.m82 == [0.0, 0.0, 0.0, 0.0], "the Barrett kills with one shot to the body anywhere")
 
 

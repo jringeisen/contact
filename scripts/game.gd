@@ -8,6 +8,7 @@ var player: Soldier
 var input: LocalInput
 var view: FirstPersonView
 var effects: Effects
+var air: AirView
 var hud: Hud
 var menu := Menu.new()
 var armory := ArmoryScreen.new()
@@ -202,6 +203,9 @@ func _begin(info: Dictionary) -> void:
 	current.assisted.connect(func(helper: Soldier, _victim: Soldier) -> void:
 		if helper == player:
 			_earn("Assist", "assist"))
+	air = AirView.new()
+	air.setup(current, player, input, effects)
+	_round.add_child(air)
 	hud = Hud.new()
 	hud.setup(current, player, view.camera, input)
 	frame_info.watch(current, player, input, view)
@@ -246,10 +250,12 @@ func _rehearse() -> void:
 		if i < 2:
 			var eye := view.camera.global_transform
 			shown.rehearse(eye.origin - eye.basis.z * 2.5, eye.basis.x)
+			air.rehearse(eye.origin - eye.basis.z * 6.0)
 		view.rehearse(true)
 		await get_tree().process_frame
 	if is_instance_valid(shown) and effects == shown and current:
 		view.rehearse(false)
+		air.rehearsed()
 		shown.clear()
 	if is_instance_valid(cover):
 		var tw := cover.create_tween()
@@ -315,11 +321,11 @@ func _on_struck(at: Vector3, normal: Vector3, kind: String, s: Soldier) -> void:
 		Sfx.play_at("melee_hit", at, -2, 20)
 
 
-func _on_exploded(at: Vector3) -> void:
-	effects.explode(at)
+func _on_exploded(at: Vector3, size := 1.0) -> void:
+	effects.explode(at, size)
 	var d := at.distance_to(player.eye())
-	Sfx.play_at("explosion", at, 4, 90)
-	view.blast(d)
+	Sfx.play_at("explosion", at, 4, 90 * size, 1.0 / size)
+	view.blast(d / size)
 
 
 func _near_miss(from: Vector3, to: Vector3) -> void:
@@ -330,7 +336,7 @@ func _near_miss(from: Vector3, to: Vector3) -> void:
 
 func _on_killed(victim: Soldier, killer: Soldier, headshot: bool, how: String) -> void:
 	if killer == player and victim != player:
-		var what: String = {"grenade": "Blew up %s", "melee": "Struck down %s"}.get(how, "Headshot on %s" if headshot else "Killed %s")
+		var what: String = {"grenade": "Blew up %s", "melee": "Struck down %s", "airstrike": "Airstrike hit %s", "helicopter": "Helicopter hit %s", "barrage": "Barrage hit %s"}.get(how, "Headshot on %s" if headshot else "Killed %s")
 		_earn(what % victim.state.name, "kill", "headshot_bonus" if headshot else "", how == "shot")
 
 

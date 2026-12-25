@@ -8,6 +8,7 @@ const PISTOL_HIP := Vector3(.105, -.125, -.47)
 const PISTOL_LOWERED := Vector3(.10, -.17, -.36)
 const AIM_AT := -.165  ## how far ahead of the eye an aimed rifle sits
 const PISTOL_AIM_AT := -.54
+const BOLT_LIFT := 1.05  ## how far a bolt's handle turns, radians
 const RIGHT_ELBOW := Vector3(.22, -.46, -.02)  ## from the eye
 const LEFT_ELBOW := Vector3(-.24, -.46, -.02)
 
@@ -249,17 +250,17 @@ func _show_shot() -> void:
 	_shake = minf(1.0, _shake + .05 * strength)
 	if _shown.shows_flash and not _through_scope():
 		effects.muzzle_flash(rifle.muzzle, true)
-	if rifle.pumped:
-		_work_pump(_shown)
+	if rifle.pumped or rifle.bolted:
+		_work_action(_shown)
 	else:
 		effects.eject_shell(rifle.eject.global_transform)
 
 
-## Working the pump is heard, and only then does the empty shell come out.
-func _work_pump(fired_with: WeaponStats) -> void:
-	await get_tree().create_timer(.22, false).timeout
+## Working the pump or bolt is heard, and only then does the empty case come out.
+func _work_action(fired_with: WeaponStats) -> void:
+	await get_tree().create_timer(.40 if rifle.bolted else .22, false).timeout
 	if soldier.state.alive and _shown == fired_with:
-		Sfx.play_ui("pump", -5)
+		Sfx.play_ui("rack" if rifle.bolted else "pump", -5)
 		effects.eject_shell(rifle.eject.global_transform)
 
 
@@ -361,7 +362,7 @@ func _pose_gun(delta: float, view: Vector2, speed: float, aim: float) -> void:
 
 	var loose := 1.0 - aim * .88
 	var pistol := rifle.pistol
-	var pos := (PISTOL_HIP if pistol else HIP).lerp(Vector3(0, -rifle.sight_y, PISTOL_AIM_AT if pistol else (AIM_AT - .12 if rifle.pumped else AIM_AT)), aim)
+	var pos := (PISTOL_HIP if pistol else HIP).lerp(Vector3(0, -rifle.sight_y, PISTOL_AIM_AT if pistol else AIM_AT - rifle.ahead), aim)
 	pos += Vector3(0, -.018, .015) * st.crouch_amount * (1 - aim)
 	var rot := Vector3(-rifle.sight_tilt * aim, .035 * (1 - aim), 0)
 	var t := Tuning.feedback()
@@ -406,31 +407,48 @@ func _pose_gun(delta: float, view: Vector2, speed: float, aim: float) -> void:
 
 	# The action: driven back by each shot, or worked by the left hand on a pump.
 	rifle.magazine.position = rifle.mag_rest
-	rifle.magazine.visible = not rifle.pumped
+	rifle.magazine.visible = not rifle.by_shell
 	var hold := rifle.left_hold
 	var pulled_back := 0.0
+	var lifted := 0.0  # a bolt's handle, turned up to unlock it
+	var grasp := 0.0  # the right hand on that handle
 	if rifle.pumped:
 		var since := 60.0 / _shown.rounds_per_minute - st.fire_cooldown
 		if st.fire_cooldown > 0.0:
 			pulled_back = smoothstep(.16, .30, since) * (1 - smoothstep(.36, .52, since))
 			rot += Vector3(.05, 0, -.05) * pulled_back
 			pos.z += .012 * pulled_back
+	elif rifle.bolted:
+		if st.fire_cooldown > 0.0:
+			var moved := _pose_bolt(60.0 / _shown.rounds_per_minute - st.fire_cooldown + _ahead())
+			pulled_back = moved.x
+			lifted = moved.y
+			grasp = moved.z
+			rot += Vector3(.03, .04, -.10) * grasp * (1 - aim)
 	elif st.ammo == 0 and rifle.locks_open:
 		pulled_back = 1.0
 	elif rifle.cycles:
 		pulled_back = clampf(_kick * 39, 0, 1)
-	_tipped = lerpf(_tipped, 1.0 if rifle.pumped and st.reloading() else 0.0, 1 - exp(-delta * 12))
+	_tipped = lerpf(_tipped, 1.0 if rifle.by_shell and st.reloading() else 0.0, 1 - exp(-delta * 12))
 	pos += Vector3(-.050, .050, .020) * _tipped
 	rot += Vector3(.30, .25, -1.45) * _tipped
 	if st.reloading():
-		var moved: Array = _pose_shells(st) if rifle.pumped else _pose_reload(st, pulled_back)
+		var moved: Array = _pose_shells(st) if rifle.by_shell else _pose_reload(st, pulled_back)
 		pos += moved[0]
 		rot += moved[1]
 		pulled_back = moved[2]
 		hold = moved[3]
+		if rifle.bolted:
+			lifted = moved[4]
+			grasp = moved[5]
 	elif rifle.pumped:
 		hold = HandModel.moved(hold, Vector3(0, 0, rifle.bolt_travel * pulled_back))
 	rifle.bolt.position.z = rifle.bolt_travel * pulled_back
+	if rifle.bolted:
+		rifle.bolt.rotation.z = BOLT_LIFT * lifted
+		var knob := Vector3(.046, -.036, 0)
+		var gone := knob.rotated(Vector3.BACK, rifle.bolt.rotation.z) - knob + Vector3(0, 0, rifle.bolt.position.z)
+		_right_hand.take(HandModel.between(rifle.right_hold, HandModel.moved(rifle.work_hold, gone), grasp))
 	# Reloads and blows can stop at any point; the hands then travel back rather than jump.
 	var doing := [act in [PlayerState.Act.SWITCH, PlayerState.Act.MELEE], st.reloading()]
 	var again := st.reloading() and st.reload_left > _reload_left + .05
@@ -485,6 +503,9 @@ func _pose_reload(st: PlayerState, pulled_back: float) -> Array:
 	rifle.magazine.visible = not (t > .64 and t < .92)
 	var reach := smoothstep(.05, .30, t) * (1 - smoothstep(1.36, 1.62, t))
 	var hold := HandModel.between(rifle.left_hold, HandModel.moved(rifle.mag_hold, out, true), reach)
+	if rifle.bolted:
+		var b := _pose_bolt(t - 1.50) if empty else Vector3.ZERO
+		return [Vector3(-.035, .030, .035) * tip, turn, b.x, hold, b.y, b.z]
 	if empty:  # work the action by hand
 		var rack := smoothstep(1.7, 1.92, t) * (1 - smoothstep(2.14, 2.4, t))
 		var draw := 1.0 if rifle.locks_open else smoothstep(1.92, 2.06, t)
@@ -493,6 +514,14 @@ func _pose_reload(st: PlayerState, pulled_back: float) -> Array:
 		hold = HandModel.between(hold, HandModel.moved(rifle.rack_hold, pull), rack)
 		turn += Vector3(.08, 0, .25) * rack
 	return [Vector3(-.035, .030, .035) * tip, turn, pulled_back, hold]
+
+
+## Working a bolt, by the time since the shot: how far back it is, how far its handle is up,
+## and how much of the right hand is on it.
+func _pose_bolt(since: float) -> Vector3:
+	return Vector3(smoothstep(.38, .52, since) * (1 - smoothstep(.58, .74, since)),
+			smoothstep(.27, .38, since) * (1 - smoothstep(.74, .84, since)),
+			smoothstep(.13, .27, since) * (1 - smoothstep(.84, 1.0, since)))
 
 
 ## Loading a shotgun: roll it over and thumb one shell after another into the tube.

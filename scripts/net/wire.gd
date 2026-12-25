@@ -19,7 +19,7 @@ static func pack_commands(round_id: int, commands: Array) -> PackedByteArray:
 		for i in FLAGS.size():
 			bits |= int(cmd.get(FLAGS[i])) << i
 		b.put_u16(bits)
-		b.put_u8(cmd.slot)
+		b.put_u8(cmd.slot | cmd.reward << 1)
 		b.put_u8(cmd.life & 255)
 		b.put_half(cmd.move.x)
 		b.put_half(cmd.move.y)
@@ -44,7 +44,9 @@ static func unpack_commands(data: PackedByteArray, round_id: int) -> Array:
 		var bits := b.get_u16()
 		for i in FLAGS.size():
 			cmd.set(FLAGS[i], bits >> i & 1 == 1)
-		cmd.slot = b.get_u8() & 1
+		var held := b.get_u8()
+		cmd.slot = held & 1
+		cmd.reward = mini(held >> 1, Support.NAMES.size())
 		cmd.life = b.get_u8()
 		cmd.move = Vector2(b.get_half(), b.get_half())
 		cmd.yaw = b.get_float()
@@ -84,7 +86,7 @@ static func pack_match(round_id: int, m: Match, me: Soldier, done: int) -> Packe
 		b.put_u8(mini(st.deaths, 255))
 		b.put_u8(st.move)
 	b.put_u32(done)
-	b.put_var([me.life, me.state.health, me.state.since_damage, me.state.respawn_in, me.save()])
+	b.put_var([me.life, me.state.health, me.state.since_damage, me.state.respawn_in, me.save(), me.state.streak, me.state.rewards])
 	return b.data_array
 
 

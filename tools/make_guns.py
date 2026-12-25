@@ -43,7 +43,7 @@ GUNS = {
                 parts=dict(rail=["2.0"], magazine=["0.15"], barrel=["0.20"], bolt=["0.0"], stock=["0.3", "0.6", "0.36"])),
     "shotgun": dict(turn=MUZZLE_PLUS_X, length=.970, trigger="0.3", bore="0.7",
                     parts=dict(bolt=["0.8", "0.4"], barrel=["0.6", "0.7", "0.10", "0.9"])),
-    "m16": dict(turn=AS_IS, level=True, length=1.000, trigger="0.22", bore="6.0",
+    "m16": dict(turn=AS_IS, level="6.0", length=1.000, trigger="0.22", bore="6.0",
                 parts=dict(magazine=["4.*"], bolt=["1.0"], barrel=["6.0"], front=["5.*"], sight=["7.*"]),
                 cut=[("6.0", .0508, "device", "ahead"), ("0.8", .6638, "stock", "behind")]),
     "m82": dict(turn=MUZZLE_PLUS_X, length=1.448, trigger="0.13", bore="4.8",
@@ -53,6 +53,21 @@ GUNS = {
                   parts=dict(magazine=["1.*"], bolt=["2.2", "2.4", "2.10", "2.3"], barrel=["2.5"])),
     "deagle": dict(turn=FLIP, length=.273, trigger="1.0", bore="0.0", drop=["26.*", "27.*"],
                    parts=dict(magazine=["23.*", "24.*", "25.*"], bolt=["%d.*" % i for i in range(15, 23)])),
+    "glock18": dict(turn=FLIP, length=.204, trigger="2.7", bore="2.5", drop=["0.*"],
+                    parts=dict(magazine=["1.*"], bolt=["2.2", "2.4", "2.10", "2.3", "2.13", "2.9"], barrel=["2.5"])),
+    "m249": dict(turn=FLIP, length=.920, trigger="0.94", bore="0.83", drop=["0.126", "0.128"],  # the carrying handle stands in the way of the sights
+                 parts=dict(magazine=["0.0", "0.1"], barrel=["0.83"], sight=["0.59", "0.80", "0.7"]), cut=[("0.83", .050, "device", "ahead")]),
+    "m1014": dict(turn=AS_IS, level=(.0522, -.0689, 1), move=(0, -.017), length=.885, trigger="1.22", bore="0.1",
+                  parts=dict(bolt=["0.11", "0.13"], device=["0.1"], loader=["1.%d" % i for i in range(1, 16)])),
+    "svd": dict(turn=FLIP, move=(.0196, 0), length=1.225, trigger="0.13", bore="0.7", parts=dict(magazine=["0.9"], bolt=["0.6"]), cut=[("0.7", .072, "device", "ahead")]),
+    "m24": dict(turn=MUZZLE_PLUS_X, length=1.090, trigger="4.0", bore="2.1", same=dict(Screw="Gun_Metal", Zinc="Gun_Metal", Scope="Gun_Metal"),
+                parts=dict(magazine=["6.0"], bolt=["8.1"], barrel=["2.1"], scope=["9.*", "10.*", "11.*", "12.*"]),
+                cut=[("8.0", .7527, "bolt", "behind"), ("2.1", .4627, "body", "behind")]),
+    "scar": dict(turn=FLIP, length=.900, trigger="0.37", bore="0.24",
+                 parts=dict(magazine=["0.16", "0.26", "0.27", "0.44", "0.45"], device=["0.24"], barrel=["0.25"], sight=[box(y=(.0495, 1))] + ["0.%d" % i for i in (7, 28, 30, 31, 32, 33, 34, 35, 38, 41, 42, 43)])),
+    "famas": dict(turn=MUZZLE_PLUS_X, length=.757, trigger="0.12", bore="0.17", parts=dict(magazine=["0.4"], bolt=["0.15"], barrel=["0.17"]),
+                  cut=[("0.17", .042, "device", "ahead")]),
+    "scorpion": dict(turn=MUZZLE_PLUS_X, length=.300, trigger="1.22", bore="1.33", parts=dict(magazine=["2.*"], bolt=["0.*"], barrel=["1.33"])),
 }
 
 
@@ -62,6 +77,12 @@ def load(folder):
         return np.frombuffer(raw, kind, at[1], at[0]).reshape(-1, width)
     return [dict(mat=p["mat"], P=get(p["pos"], "<f4", 3).astype(float), N=get(p["nor"], "<f4", 3).astype(float),
                  U=get(p["uv"], "<f4", 2).astype(float), I=get(p["idx"], "<u4", 3).astype(int)) for p in json.load(open(folder + "/d.json"))]
+
+
+def sheet(mat, spec):
+    """What a material's pictures are filed under; materials that share them become one."""
+    name = mat["base"] or mat["name"]
+    return spec.get("same", {}).get(name, name)
 
 
 def pieces(P, I):
@@ -139,7 +160,7 @@ def shape(gun, folder):
     spec = GUNS[gun]
     found, names = [], []
     for i, p in enumerate(load(folder)):
-        name = p["mat"]["base"] or p["mat"]["name"]  # materials that share textures become one
+        name = sheet(p["mat"], spec)
         if name not in names:
             names.append(name)
         v = np.hstack([p["P"], p["N"], p["U"]])[p["I"]]
@@ -156,9 +177,12 @@ def shape(gun, folder):
         f[2][..., :3] = f[2][..., :3] @ spec["turn"].T
         f[2][..., 3:6] = f[2][..., 3:6] @ spec["turn"].T
     if spec.get("level"):  # the source points slightly up and to one side
-        bore = next(f[2] for f in found if f[0] == spec["bore"]).reshape(-1, 8)[:, :3]
-        z = np.linalg.svd(bore - bore.mean(0), full_matrices=False)[2][0]
-        z *= np.sign(z[2])
+        if isinstance(spec["level"], tuple):  # the way from muzzle to butt, measured
+            z = spec["turn"] @ np.array(spec["level"]) / np.linalg.norm(spec["level"])
+        else:  # along the longest side of this piece
+            bore = next(f[2] for f in found if f[0] == spec["level"]).reshape(-1, 8)[:, :3]
+            z = np.linalg.svd(bore - bore.mean(0), full_matrices=False)[2][0]
+            z *= np.sign(z[2])
         x = np.cross([0, 1, 0], z)
         x /= np.linalg.norm(x)
         for f in found:
@@ -174,6 +198,7 @@ def shape(gun, folder):
         centre[:2] = (lo[0] + hi[0]) / 2, hi[1] - .0112 / k
     lo, hi = reach(piece[spec["trigger"]])
     move = np.array([centre[0], centre[1], (lo[2] + hi[2]) / 2 - .0145 / k])
+    move[1:] -= np.array(spec.get("move", (0, 0))) / k  # up and back, where those pieces are not quite on the bore or trigger
     muzzle = (ends[0][2] - move[2]) * k
     for f in found:
         f[2][..., :3] = (f[2][..., :3] - move) * k
@@ -205,14 +230,25 @@ def squeeze(nodes, axis, start, end, by):
 def textures(gun, folder, names, used):
     for p in load(folder):
         m = p["mat"]
-        if m["base"] not in names or names.index(m["base"]) not in used:
+        name = sheet(m, GUNS[gun])
+        if name != (m["base"] or m["name"]) or names.index(name) not in used:
             continue
-        i = names.index(m["base"])
+        i = names.index(name)
         used.remove(i)
-        base, orm, bump = (Image.open(os.path.join(folder, m[k].replace(".ktx2", ".jpg"))).convert("RGB") for k in ("base", "mr", "nrm"))
+        base = picture(folder, m["base"], [255 * c ** (1 / 2.2) for c in m["color"][:3]])
+        orm = picture(folder, m["mr"], [255, 255, 255])
+        orm = Image.merge("RGB", [c.point(lambda v, f=f: round(v * f)) for c, f in zip(orm.split(), (1, m["rough"], m["metal"]))])
+        bump = picture(folder, m["nrm"], [128, 128, 255])
         base, orm = LOOK.get(gun, lambda b, o, name: (b, o))(shrink(base, 2048), shrink(orm, 2048), m["name"])
         size = 1024 if gun == "deagle" else 2048  # three small sheets for one pistol
         save(gun, i, shrink(base, size), orm, shrink(bump, size))
+
+
+def picture(folder, name, plain):
+    """A material's picture, or a small plain one where it has none."""
+    if name is None:
+        return Image.new("RGB", (16, 16), tuple(round(c) for c in plain))
+    return Image.open(os.path.join(folder, name.replace(".ktx2", ".jpg"))).convert("RGB")
 
 
 def shrink(im, size):
@@ -234,7 +270,23 @@ def black_glock(base, orm, _name):
     return Image.fromarray(np.clip(b, 0, 255).astype(np.uint8)), orm
 
 
-LOOK = {"glock": black_glock}
+def black_famas(base, orm, _name):
+    """The source is a pale grey with bright scratches; the real one is matt black with little wear."""
+    grey = np.asarray(base).astype(np.float32).mean(2)
+    grey = np.clip(36 + (grey - np.median(grey)) * .22, 14, 80)
+    return Image.fromarray(grey[..., None].repeat(3, 2).astype(np.uint8)), orm
+
+
+def worn_steel(base, orm, _name):
+    """The source is polished enough to mirror a blue sky. Service guns are duller."""
+    b = np.asarray(base).astype(np.float32)
+    grey = (b @ np.float32([.3, .59, .11]))[..., None]
+    o = np.asarray(orm).astype(np.float32)
+    o[..., 1] = 95 + o[..., 1] * .6
+    return tuple(Image.fromarray(a.clip(0, 255).astype(np.uint8)) for a in (grey + (b - grey) * .4, o))
+
+
+LOOK = {"glock": black_glock, "glock18": black_glock, "famas": black_famas, "m249": worn_steel, "scar": worn_steel}
 
 
 def main():

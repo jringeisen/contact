@@ -16,7 +16,9 @@ const SCOPE_Y := .0790
 ##   tip: end of the bare barrel; own: length of the gun's own muzzle device. wide: size of devices against a rifle's.
 ##   heel: top, back and bottom of the butt. tube: height of the bare tube left without a stock.
 ##   under: underside where grips clamp on. hand: middle of the left hand along the fore-end, as in tools/pose_hands.py.
-##   travel: how far the action moves. port: where empty cases come out.
+##   ahead: how much further from the eye it is aimed. travel: how far the action moves. port: where empty cases come out.
+const OWN_RAIL := ["mp5", "m249", "scar", "m1014"]  ## a sight clamps straight onto these
+
 const PLACES := {
 	"m4": {"iron": [.0621, .055, .0654, -.322], "rail": [.0315, -.098, .070, -.010], "tip": -.463, "own": .031, "under": -.0290, "hand": -.225,
 			"travel": .050, "heel": [.0225, .3440, -.108], "tube": -.0020, "port": Vector3(.020, .004, -.040)},
@@ -26,12 +28,28 @@ const PLACES := {
 			"travel": .075, "heel": [.0030, .3270, -.080], "tube": -.0120, "port": Vector3(.018, .012, -.070)},
 	"mp5": {"iron": [.0600, .065, .0548, -.285], "rail": [.0610, -.094, -.012, -.050], "tip": -.326, "own": .006, "under": -.0250, "hand": -.205,
 			"travel": .070, "heel": [.0210, .3650, -.116], "tube": -.0060, "port": Vector3(.022, .015, -.050)},
-	"shotgun": {"iron": [.0165, .000, .0150, -.590], "rail": [.0170, -.140, .000, -.060], "tip": -.602, "own": .0, "under": -.0400, "hand": -.330,
+	"shotgun": {"iron": [.0165, .000, .0150, -.590], "rail": [.0170, -.140, .000, -.060], "ahead": .120, "tip": -.602, "own": .0, "under": -.0400, "hand": -.330,
 			"travel": .085, "heel": [-.0450, .3660, -.168], "port": Vector3(.018, -.008, -.090)},
 	"m82": {"iron": [.0820, 0, .0820, -1], "rail": [.0440, -.130, .060, -.030], "tip": -.975, "own": .070, "wide": 1.7, "under": -.0330, "hand": -.290,
 			"travel": .090, "heel": [.0250, .4000, -.115], "port": Vector3(.030, .010, -.080)},
 	"glock": {"iron": [.0154, .085, .0140, -.070], "rail": [.0154, 0, 0, .066], "tip": -.078, "own": .0,
 			"travel": .036, "port": Vector3(.014, .010, .010)},
+	"glock18": {"iron": [.0154, .085, .0140, -.085], "rail": [.0154, 0, 0, .066], "tip": -.093, "own": .0,
+			"travel": .036, "port": Vector3(.014, .010, .010)},
+	"scorpion": {"iron": [.0335, .0345, .0335, -.118], "rail": [.0400, -.075, .010, -.030], "tip": -.2035, "own": .0, "under": -.0200, "hand": -.066,
+			"travel": .045, "port": Vector3(.012, .022, -.060)},
+	"famas": {"iron": [.0985, .090, .0900, -.170], "rail": [.1075, -.075, .015, -.030], "tip": -.3154, "own": .042, "under": -.0331, "hand": -.150,
+			"travel": .045, "heel": [.0460, .3990, -.070], "port": Vector3(.030, .008, .180)},
+	"scar": {"iron": [.0879, .097, .0885, -.331], "rail": [.0485, -.300, .000, -.040], "tip": -.4584, "own": .0466, "under": -.0285, "hand": -.225,
+			"travel": .060, "heel": [.0270, .3950, -.128], "port": Vector3(.022, .010, -.060)},
+	"m249": {"iron": [.0642, .146, .0580, -.455], "rail": [.0519, -.110, .080, -.020], "tip": -.5103, "own": .050, "ahead": .110, "under": -.0686, "hand": -.215,
+			"travel": .0, "heel": [.0190, .3597, -.130], "port": Vector3(.036, -.010, -.020)},
+	"m1014": {"iron": [.0270, .018, .0284, -.489], "rail": [.0201, -.137, -.017, -.070], "tip": -.5247, "own": .040, "under": -.0449, "hand": -.234,
+			"travel": .050, "heel": [-.0292, .3203, -.1326], "port": Vector3(.020, .0, -.047)},
+	"svd": {"iron": [.0800, 0, .0800, -1], "rail": [.0, 0, 0, 0], "tip": -.818, "own": .072, "under": -.0180, "hand": -.360,
+			"travel": .060, "heel": [.0200, .3350, -.108], "port": Vector3(.014, .018, -.140)},
+	"m24": {"iron": [.0600, 0, .0600, -1], "rail": [.0255, -.160, -.020, -.080], "tip": -.7627, "own": .0, "under": -.0480, "hand": -.330,
+			"travel": .078, "heel": [-.0210, .3273, -.1395], "port": Vector3(.018, .005, -.060)},
 	"deagle": {"iron": [.0287, .080, .0287, -.140], "rail": [.0200, 0, 0, -.060], "tip": -.148, "own": .0,
 			"travel": .040, "port": Vector3(.016, .015, .010)},
 }
@@ -42,6 +60,7 @@ var id := "m4"
 var fitted := {}  ## slot -> attachment id
 var pistol := false
 var sight_y := .06  ## height of the aiming line above the bore
+var ahead := 0.0  ## how much further than others it is held from the eye when aimed
 var sight_tilt := 0.0  ## radians it climbs towards the muzzle
 var muzzle_z := -.5
 var fore := -.262  ## how far ahead the left hand holds, or a grip is clamped on
@@ -49,11 +68,14 @@ var right_hold: Array  ## how the hands take the gun, see HandModel
 var left_hold: Array
 var mag_hold: Array  ## left hand on the magazine
 var rack_hold: Array  ## left hand working the action
+var work_hold: Array  ## right hand on the knob of a bolt action
 var mag_rest := Vector3.ZERO
 var bolt_travel := .05
 var cycles := true  ## the action is seen moving with each shot; some handles stay still
 var locks_open := true  ## action stays back on an empty magazine
-var pumped := false  ## worked by the left hand after each shot, and loaded one shell at a time
+var pumped := false  ## worked by the left hand after each shot
+var bolted := false  ## worked by the right hand after each shot
+var by_shell := false  ## loaded one shell at a time
 
 var magazine := Node3D.new()
 var bolt := Node3D.new()
@@ -205,23 +227,27 @@ func _ready() -> void:
 	_screw = _mat(Color(.42, .42, .43), .9, .7)
 	pistol = Armory.sidearm(id)
 	pumped = Armory.weapon(id).fire_mode == "pump"
+	bolted = Armory.weapon(id).fire_mode == "bolt"
+	by_shell = Armory.weapon(id).get("reload_style", "") == "per_shell"
 	_place = PLACES[id]
 	var iron: Array = _place.iron
 	sight_tilt = (iron[2] - iron[0]) / (iron[1] - iron[3])
 	sight_y = iron[0] + sight_tilt * iron[1]
+	ahead = _place.get("ahead", 0.0)
 	fore = 0.0 if pistol else float(_place.hand)
 	right_hold = HandModel.on(id, "right")
 	left_hold = HandModel.on(id, _part("grip") if _part("grip") in ["vert", "stub", "angled"] else "hold")
 	mag_hold = HandModel.on(id, "mag")
 	rack_hold = HandModel.on(id, "rack")
+	work_hold = HandModel.on(id, "work")
 	bolt_travel = _place.travel
-	cycles = id not in ["m4", "mp5", "shotgun"]
-	locks_open = id in ["m16", "m82", "glock", "deagle"]
+	cycles = id not in ["m4", "mp5", "shotgun", "m24"]
+	locks_open = id in ["m16", "m82", "glock", "deagle", "glock18", "svd", "scar", "scorpion", "m249", "m1014"]
 	for n: Node3D in [magazine, bolt, muzzle, eject]:
 		add_child(n)
 	_build()
 	magazine.position = mag_rest
-	magazine.visible = not pumped  # a loose shell, seen only while loading
+	magazine.visible = not by_shell  # a loose shell, seen only while loading
 	muzzle.position = Vector3(0, 0, muzzle_z)
 	eject.position = _place.port
 
@@ -232,12 +258,14 @@ func _build() -> void:
 	var longer: float = {"long": .070, "short": -.060}.get(barrel, 0.0)
 	if pistol:
 		longer = .030 if barrel == "long" else 0.0
-	elif id == "mp5":  # hardly any barrel to take off
+	elif id in ["mp5", "scorpion"]:  # hardly any barrel to take off
 		longer = maxf(longer, -.020)
 	var gone := []
 	gone.append_array(["sight", "scope"] if optic else ["rail"])
 	if _part("muzzle"):
 		gone.append("device")
+	if _part("magazine") != "loader":
+		gone.append("loader")
 	if _part("stock") in ["light", "none"]:
 		gone.append("stock")
 	var gun := (load("res://models/guns/%s.glb" % id) as PackedScene).instantiate()
@@ -273,6 +301,12 @@ func _build() -> void:
 					m.position.z -= longer
 		add_child(m)
 	gun.free()
+	if id == "famas" and not optic:
+		_channel_sights()
+	elif id == "m24":  # the rest of the bolt, seen when it is drawn back
+		_holder(Vector3.ZERO, 1.0, bolt)
+		_spun([[-.092, .0070], [-.090, .0082], [-.004, .0082]], _screw)
+		_done()
 	if id == "m16":  # takes the same magazine as the M4
 		_borrow_magazine("m4", Vector3(0, -.0085, 0))
 	_fit_magazine(_part("magazine"))
@@ -294,6 +328,20 @@ func _borrow_magazine(from: String, shift: Vector3) -> void:
 	gun.free()
 
 
+## The FAMAS model has no sights. The real ones sit low between the walls of the carrying handle.
+func _channel_sights() -> void:
+	var iron: Array = _place.iron
+	_holder(Vector3(0, iron[0], iron[1]))
+	for s: float in [-1.0, 1.0]:  # a plate with a hole to look through
+		_box(Vector3(.0070, .0120, .0016), .0003, _black, Vector3(s * .0056, -.0020, 0))
+	_box(Vector3(.0050, .0060, .0016), .0002, _black, Vector3(0, -.0051, 0))
+	_box(Vector3(.0050, .0014, .0016), .0002, _black, Vector3(0, .0032, 0))
+	_done()
+	_holder(Vector3(0, iron[2], iron[3]))
+	_box(Vector3(.0017, .0080, .0020), .0002, _black, Vector3(0, -.0040, 0))
+	_done()
+
+
 ## Starts a holder for one attachment; the helpers build into it until _done().
 func _holder(at := Vector3.ZERO, size := 1.0, parent: Node3D = self) -> void:
 	_into = Node3D.new()
@@ -313,12 +361,12 @@ func _fit_optic(kind: String) -> void:
 	var rail: Array = _place.rail
 	var up: float = rail[0]
 	if pistol:  # on the Glock it rides on the slide
-		_holder(Vector3(0, up, rail[3]), 1.0, bolt if id == "glock" else self)
+		_holder(Vector3(0, up, rail[3]), 1.0, bolt if id in ["glock", "glock18"] else self)
 		_mini_dot()
 	else:
 		up -= RAIL_TOP
 		_holder(Vector3(0, up, 0))
-		if id != "mp5":  # which has a mount of its own
+		if id not in OWN_RAIL:
 			_rail(rail[1], rail[2])
 		if id == "ak47":  # the rail stands clear of the cover on an arm from the left side
 			_side([[-.070, -.0300], [.010, -.0300], [.016, -.0220], [.016, .0260], [-.076, .0260], [-.076, -.0220]], .0040, .0008, _anodised, -.0205)
@@ -393,7 +441,7 @@ func _muzzle_device(kind: String) -> float:
 
 
 func _fit_magazine(kind: String) -> void:
-	if id == "shotgun":
+	if by_shell:
 		_shells(kind)
 		return
 	var box: MeshInstance3D = magazine.get_child(0)
@@ -430,10 +478,10 @@ func _shells(kind: String) -> void:
 	_shell(Vector3.ZERO, Vector3.ZERO)
 	_done()
 	if kind == "ext":
-		_holder(Vector3(0, -.0270, 0))
+		_holder(Vector3(0, -.0270 if id == "shotgun" else -.0300, 0))
 		_spun([[_place.tip + .004, .0090], [_place.tip + .008, .0120], [-.470, .0120]], _steel)
 		_done()
-	elif kind == "loader":
+	elif kind == "loader" and id == "shotgun":  # the other has one of its own
 		_holder(Vector3(-.0200, -.0300, -.072))
 		_box(Vector3(.0050, .0340, .1120), .0012, _polymer, Vector3(.0020, 0, 0))
 		for i in 5:
