@@ -22,18 +22,20 @@ and `PLACES` in `scripts/view/rifle_model.gd` says where hands, sights and attac
 | `scripts/level` | The level, built from code. |
 | `scripts/view`, `scripts/ui` | Cameras, models, effects, sound, HUD and menus. These read the rules' state and never change it. |
 | `data/weapons.json` | Copy of the project's weapon table: stats, attachments, levels, prices and pay, plus the grenade and melee numbers under `equipment`. |
-| `data/tuning.json` | Every movement number: speeds, slide, thrust jump, wall run, mantle. |
+| `data/tuning.json` | Every movement number, and how aiming, spread and recoil behave for all guns. |
 | `data/credits.json` | The artists shown on the Credits screen. |
 | `scripts/profile.gd` | The player's money, rifles, levels and fittings, saved to `user://profile.json`. |
 
-## Movement and tuning
+## Movement, gunplay and tuning
 
 `scripts/sim/mover.gd` holds sprinting, sliding, thrust jumps, wall runs and mantling. What it remembers between ticks is listed in `PlayerState.MOVEMENT`, so that a tick can be played again online.
 Everything runs 60 times a second whatever the frame rate.
 
+`Soldier._step_weapon` holds firing and reloading. Time left over from one shot counts towards the next, so guns keep their listed rate. Each gun's recoil follows its `recoil_pattern` in the weapon table, `[up, side]` per shot; the second half repeats. Fully aimed shots go exactly where the sight points, from where the player last saw it. For that, nothing in `FirstPersonView` may turn the camera away from `LocalInput`, and the aimed gun is held with its sight in the middle. `WeaponStats.LOADED_AT` must match the moment the magazine goes in on screen.
+
 - **F3** shows speed, movement state, frame time, spread, recoil, damage and how long the last kill took.
 - **F4** switches thrust jump and wall run on or off, when playing alone. `advanced_movement` in the tuning file is the same switch.
-- **F6** pauses, writes a copy of the numbers to `user://tuning.json` and shows it in Finder. Saving that file changes a game you play alone at once. Delete it to go back; a copy from another version is ignored.
+- **F6** pauses, writes a copy of the numbers, each gun's included, to `user://tuning.json` and shows it in Finder. Saving that file changes a game you play alone at once. Delete it to go back; a copy from another version is ignored.
 - When playing together, everyone uses the host's numbers, fixed when the round starts.
 
 ## Playing together
@@ -53,8 +55,10 @@ One player hosts and the others join; there is no server elsewhere. `Session` is
     godot --headless --fixed-fps 60 --path . res://tests/rules.tscn
     godot --headless --fixed-fps 60 --path . res://tests/controls.tscn
     godot --headless --fixed-fps 60 --path . res://tests/moves.tscn
+    godot --headless --fixed-fps 60 --path . res://tests/guns.tscn
+    godot --headless --fixed-fps 60 --path . res://tests/aim.tscn
 
-`moves` measures every way of moving. Run it with `--fixed-fps 30` and `144` too: the fingerprint on the last line must be the same.
+`aim` follows a click from the mouse to the screen and the bullet; run it at several rates. `moves` and `guns` measure every way of moving and every gun. Run them with `--fixed-fps 30` and `144` too: the fingerprint on the last line must be the same.
 
 Two copies of the game playing each other, here with 40 ms delay each way, 10 ms jitter and 1% of packets lost:
 
@@ -95,6 +99,6 @@ Install the 4.7.2 export templates in Godot, then:
 
 Then, on a Mac with the Developer ID certificate, sign it and have Apple scan it, so that it opens without a warning:
 
-    tools/sign-mac.sh Contact-mac.zip Contact-0.8.0.zip
+    tools/sign-mac.sh Contact-mac.zip Contact-0.9.0.zip
 
-The signed zip goes on this repository's Releases page, under a tag such as `v0.8.0`.
+The signed zip goes on this repository's Releases page, under a tag such as `v0.9.0`.
