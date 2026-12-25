@@ -526,7 +526,7 @@ func _choose_destination() -> void:
 		var points := game.level.patrol_points
 		for i in 8:
 			goal = points[_rng.randi() % points.size()]
-			if (goal.z > 12.0) == (_lane > 0) and (goal.z < -12.0) == (_lane < 0):
+			if (goal.z > game.level.lane) == (_lane > 0) and (goal.z < -game.level.lane) == (_lane < 0):
 				break
 	_go_to(goal)
 

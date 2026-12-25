@@ -91,7 +91,7 @@ func _step(delta: float) -> void:
 					s.step(cmd, delta)
 			elif brain:
 				s.step(brain.command(delta), delta)
-			if not Level.PLAY_AREA.grow(0.5).has_point(s.global_position):
+			if not level.has_room(s.global_position):
 				rescues += 1
 				respawn(s)
 		else:
@@ -166,8 +166,7 @@ func strike_spot(eye: Vector3, look: Vector3) -> Vector3:
 	if hit.is_empty():
 		return Vector3.INF
 	var at: Vector3 = hit.position + hit.normal * .4
-	at.x = clampf(at.x, -Level.HALF_X, Level.HALF_X)
-	at.z = clampf(at.z, -Level.HALF_Z, Level.HALF_Z)
+	at = level.inside(at)
 	var down := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(at, at + Vector3.DOWN * 60.0, Soldier.LAYER_WORLD))
 	return down.position if down else Vector3.INF
 
@@ -181,8 +180,8 @@ func strike_line(look: Vector3) -> Vector3:
 ## Sends something down on a place. It goes off on whatever is on top there.
 func drop(sup: Support, spot: Vector3, seconds: float) -> void:
 	var f := Support.Falling.new()
-	var top := Vector3(clampf(spot.x, -Level.HALF_X, Level.HALF_X), Support.SKY, clampf(spot.z, -Level.HALF_Z, Level.HALF_Z))
-	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(top, top + Vector3.DOWN * 60.0, Soldier.LAYER_WORLD))
+	var top := level.inside(Vector3(spot.x, level.sky, spot.z))
+	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(top, top + Vector3.DOWN * (level.sky + 15.0), Soldier.LAYER_WORLD))
 	f.at = hit.position + Vector3.UP * .1 if hit else Vector3(top.x, .1, top.z)
 	f.lands = tick + roundi(seconds * Support.TICKS)
 	f.by = sup.owner
@@ -206,7 +205,7 @@ func clear(from: Vector3, to: Vector3) -> bool:
 
 
 func open_sky(from: Vector3) -> bool:
-	return clear(from, Vector3(from.x, Support.SKY, from.z))
+	return clear(from, Vector3(from.x, level.sky, from.z))
 
 
 ## Hurts enemies and whoever caused it, unless spared; less with distance, and not through walls.
@@ -307,7 +306,7 @@ func _spawn_value(at: Vector3, s: Soldier) -> float:
 	value -= absf(nearest - t.spawn_best_from_enemy) * .5
 	value += 5.0 if friend < 20.0 else 0.0
 	value += at.x * (-.35 if s.state.team == 0 else .35)  # rather towards their own end
-	value -= 7.0 if absf(at.z) < 12.0 else 0.0  # and in an outer lane; the middle fills by itself
+	value -= 7.0 if absf(at.z) < level.lane else 0.0  # and in an outer lane; the middle fills by itself
 	for g in grenades:
 		if g.global_position.distance_to(at) < 9.0:
 			value -= 300.0

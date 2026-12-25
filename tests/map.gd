@@ -25,10 +25,10 @@ func lane(z: float) -> int:
 
 
 func _ready() -> void:
-	var level := Level.new()
+	var level := Levels.make(OS.get_environment("LEVEL"))
 	add_child(level)
 	var map := get_world_3d().navigation_map
-	while NavigationServer3D.map_get_path(map, Vector3(-44, 0, 5), Vector3(44, 0, 5), true).is_empty():
+	while not level.walkable():
 		await get_tree().physics_frame
 	while LevelSurvey.of(level) == null:
 		await get_tree().physics_frame

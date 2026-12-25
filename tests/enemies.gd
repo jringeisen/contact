@@ -30,9 +30,9 @@ func ticks(n: int) -> void:
 
 func _ready() -> void:
 	seed(3)
-	level = Level.new()
+	level = Levels.make(OS.get_environment("LEVEL"))
 	add_child(level)
-	while NavigationServer3D.map_get_path(get_world_3d().navigation_map, Vector3(-44, 0, 5), Vector3(44, 0, 5), true).is_empty():
+	while not level.walkable():
 		await ticks(1)
 	while LevelSurvey.of(level) == null:
 		await ticks(1)

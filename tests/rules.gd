@@ -33,10 +33,10 @@ func new_match() -> void:
 
 
 func _ready() -> void:
-	level = Level.new()
+	level = Levels.make(OS.get_environment("LEVEL"))
 	add_child(level)
 	var deadline := Time.get_ticks_msec() + 15000  # the navigation map is prepared on another thread
-	while NavigationServer3D.map_get_path(get_world_3d().navigation_map, Vector3(-44, 0, 5), Vector3(44, 0, 5), true).is_empty() and Time.get_ticks_msec() < deadline:
+	while not level.walkable() and Time.get_ticks_msec() < deadline:
 		await ticks(1)
 	await ticks(5)
 	var parts := OS.get_cmdline_user_args()

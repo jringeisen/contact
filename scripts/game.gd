@@ -23,6 +23,7 @@ var _menu_time := 0.0
 var _since_tune := 0.0
 var _steady := SteadyFrames.new()
 var _cover: Control  ## hides the first pictures of a round
+var _building: Control  ## says that a level is being built
 var _away := false  ## another app is in front
 var _ui := CanvasLayer.new()
 
@@ -49,20 +50,60 @@ func _ready() -> void:
 	menu.show_loading()
 	await get_tree().process_frame
 	await get_tree().process_frame
-	level = Level.new()
-	level.process_mode = Node.PROCESS_MODE_PAUSABLE
-	add_child(level)
+	_use_level(Settings.level)
 	add_child(_menu_camera)
 	_menu_camera.fov = 50
 	Settings.changed.connect(apply_quality)
+	menu.level_picked.connect(_on_level_picked)
 	# The window only reaches its full-screen size some time after launch.
 	get_viewport().size_changed.connect(_scale_view)
-	apply_quality()
 	_connect_session()
 	menu.play_pressed.connect(start_round)
 	menu.resume_pressed.connect(func() -> void: set_paused(false))
 	menu.quit_round_pressed.connect(leave_round)
 	leave_round()
+
+
+## Puts up a level in place of the one there is. Takes a moment.
+func _use_level(id: String) -> void:
+	id = Levels.known(id)
+	if level and level.id == id:
+		return
+	if level:
+		level.free()  # at once, so that its walls do not end up in the new one's ways
+	level = Levels.make(id)
+	level.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(level)
+	apply_quality()
+
+
+## The level that the next round is played in.
+func _next_level() -> String:
+	return Levels.known(session.lobby.get("level", "") if session.active() and not session.hosting else Settings.level)
+
+
+## Between rounds, brings the next level behind the menu, and says so meanwhile.
+func _prepare_level() -> void:
+	if current or level == null or level.id == _next_level():
+		return
+	if not is_instance_valid(_building):
+		await _say_building()
+		if current == null:
+			_use_level(_next_level())
+
+
+## Covers the screen until the level is up. It is drawn before this returns.
+func _say_building() -> void:
+	_building = _cover_with("Building %s…" % Levels.ALL[_next_level()].name)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_building.queue_free()
+
+
+func _on_level_picked() -> void:
+	if session.hosting:
+		session.share_lobby()
+	_prepare_level()
 
 
 func apply_quality() -> void:
@@ -119,6 +160,10 @@ func _limit_frames() -> void:
 
 ## Starts a round. When playing together, only the host does this.
 func start_round() -> void:
+	if is_instance_valid(_building):
+		return
+	if level.id != _next_level():  # picked since the last round; `_begin` puts it up
+		await _say_building()
 	if session.active():
 		if session.hosting:
 			session.start_round()
@@ -129,12 +174,13 @@ func start_round() -> void:
 		var side: Dictionary = Sides.ALL[sides[team]]
 		for i in [Settings.teammates, Settings.enemies][team]:
 			roster.append({"name": side.names[i], "team": team, "bot": true, "guns": [[side.rifle, {}], ["glock", {}]]})
-	_begin({"salt": randi(), "sides": sides, "limit": 30, "roster": roster, "you": 0})
+	_begin({"salt": randi(), "level": Settings.level, "sides": sides, "limit": 30, "roster": roster, "you": 0})
 
 
 ## Sets up a round from its plan; see Session.start_round for what is in it.
 func _begin(info: Dictionary) -> void:
 	_drop_round()
+	_use_level(info.level)
 	get_tree().paused = false
 	paused = false
 	armory.hide()
@@ -229,19 +275,8 @@ func _begin(info: Dictionary) -> void:
 func _rehearse() -> void:
 	if is_instance_valid(_cover):
 		_cover.queue_free()
-	var cover := ColorRect.new()
+	var cover := _cover_with("Get ready")
 	_cover = cover
-	cover.color = Color(.05, .06, .06)
-	cover.set_anchors_preset(Control.PRESET_FULL_RECT)
-	cover.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var words := Label.new()
-	words.text = "Get ready"
-	words.add_theme_font_size_override("font_size", 40)
-	words.set_anchors_preset(Control.PRESET_FULL_RECT)
-	words.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	words.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	cover.add_child(words)
-	_ui.add_child(cover)
 	var shown := effects
 	await get_tree().process_frame
 	for i in 5:
@@ -263,6 +298,23 @@ func _rehearse() -> void:
 		tw.tween_callback(cover.queue_free)
 
 
+## Covers the screen with a few words.
+func _cover_with(text: String) -> ColorRect:
+	var cover := ColorRect.new()
+	cover.color = Color(.05, .06, .06)
+	cover.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cover.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var words := Label.new()
+	words.text = text
+	words.add_theme_font_size_override("font_size", 40)
+	words.set_anchors_preset(Control.PRESET_FULL_RECT)
+	words.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	words.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	cover.add_child(words)
+	_ui.add_child(cover)
+	return cover
+
+
 func _give_to_bot(s: Soldier) -> void:
 	var brain := BotBrain.new(s, current, Settings.bot_skill)
 	current.brains[s] = brain
@@ -276,6 +328,7 @@ func _connect_session() -> void:
 	menu.session = session
 	session.round_ready.connect(_begin)
 	session.lobby_changed.connect(menu.refresh_lobby)
+	session.lobby_changed.connect(_prepare_level)
 	session.joined.connect(func() -> void:
 		if current:  # the host went back to the lobby
 			_to_menu()
@@ -405,6 +458,7 @@ func _to_menu() -> void:
 	paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_menu_camera.make_current()
+	_prepare_level()
 
 
 func _drop_round() -> void:
@@ -424,8 +478,7 @@ func _process(delta: float) -> void:
 		_scale_view()
 	if _menu_camera.current:
 		_menu_time += delta
-		var a := sin(_menu_time * .05) * .5 + .9
-		_menu_camera.look_at_from_position(Vector3(sin(a) * 40, 9 + sin(_menu_time * .07) * 2, cos(a) * 26), Vector3(0, 2.5, 0))
+		_menu_camera.global_transform = level.menu_view(_menu_time)
 
 
 ## Picks up saved changes to the tuning file, but never in the middle of playing together.
