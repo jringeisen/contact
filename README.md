@@ -9,7 +9,8 @@ This version has one level (Kestrel Yard), six long guns and two pistols to buy 
 
 Open this folder in Godot 4.7.2 and press Play (F5). Nothing is downloaded:
 `tools/make_textures.py` and `tools/make_audio.py` (Python with numpy and Pillow) generate the textures and sounds.
-`tools/make_soldiers.py` (also needs scipy) turns Jon's "82nd Airborne paratrooper" and "Spetsnaz soldier" 3D models into the soldiers in `models/`.
+`tools/make_soldiers.py` (also needs scipy) turns Jon's "82nd Airborne paratrooper" 3D model into the soldier in `models/`.
+`tools/make_baked_soldier.py` (also needs Blender's `bpy`) does it from a Blender version, as for the "Spetsnaz soldier": a lighter mesh, with the detail baked into two pictures. His `.glb` is too large to keep here. `SoldierBody` uses the pictures when `models/<name>_color.png` exists.
 The gun models are by other artists (see `CREDITS.md`, which must stay with the game). `tools/make_guns.py` turns their downloads into `models/guns/`,
 and `PLACES` in `scripts/view/rifle_model.gd` says where hands, sights and attachments go on each.
 `scripts/sides.gd` lists the two sides. The player picks one, and the enemy is the other.
@@ -146,6 +147,6 @@ Install the 4.7.2 export templates in Godot, then:
 
 Then, on a Mac with the Developer ID certificate, sign it and have Apple scan it, so that it opens without a warning:
 
-    tools/sign-mac.sh Contact-mac.zip Contact-0.14.0.zip
+    tools/sign-mac.sh Contact-mac.zip Contact-0.15.0.zip
 
-The signed zip goes on this repository's Releases page, under a tag such as `v0.14.0`.
+The signed zip goes on this repository's Releases page, under a tag such as `v0.15.0`.

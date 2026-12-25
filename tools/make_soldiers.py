@@ -1,10 +1,10 @@
-"""Turns Jon's 3D Builds soldiers into game models: models/paratrooper.glb and models/spetsnaz.glb.
+"""Turns Jon's 3D Builds soldier into a game model: models/paratrooper.glb.
 
-Sources, each saved beside this script as <name>.mesh.txt (project/preview.mesh.txt in the artifact):
+The source is saved beside this script as <name>.mesh.txt (project/preview.mesh.txt in the artifact):
     paratrooper  "82nd Airborne paratrooper"  https://claude.ai/artifact/UVgfRsqfQCVj3fd56W8HC9
-    spetsnaz     "Spetsnaz soldier"           https://claude.ai/artifact/7AviQNetuRgfKdcNatUGKw
-Each is a 1:10 figure in parts, about 20,000 triangles, and both have the same joints.
-This gives them real size, smooth shading, texture coordinates, bones, and drawn sleeve patches.
+It is a 1:10 figure in parts, about 20,000 triangles. The Spetsnaz soldier has the same joints, but
+comes from a Blender version: see make_baked_soldier.py.
+This gives it real size, smooth shading, texture coordinates, bones, and drawn sleeve patches.
 
     python3 tools/make_soldiers.py      (needs numpy, scipy and Pillow)
 """
@@ -35,32 +35,30 @@ def span(*runs):
 #   joined   other camouflaged pieces to shade as one surface with the rest of their run
 #   smooth   skin, eyes and goggles, which have no weave
 #   redrawn  patch artwork, replaced by a picture
-#   wires    the piece with the radio's cable and aerial. They are too thin to survive in the light
-#            mesh, so what is left of them (inside the "loose" boxes, in mm) is dropped and
-#            "redrawn_wires" are drawn as tubes: points in mm, then the radius at each end
-#   centre   the point between the feet, in the file's units of 0.025 mm
+#   loose    for each piece, boxes (in mm) that hold the broken remains of cables and tubes too thin
+#            to survive in the light mesh. What is in them is dropped
+#   wires    those cables, drawn again as tubes: the piece whose color they take, the bone they
+#            follow ("torso head" for one that follows the head at its top), points in mm, and the
+#            radius at each end
+#   face     the skin, if the eyes are drawn on it: the light mesh nearly closes his eyelids
+#   unit     millimetres to one unit of the file. It differs from file to file: compare the size of
+#            a part that has not changed, such as the knee pads
+#   centre   the point between the feet, in the file's units
 MODELS = {
     "paratrooper": {
         "bones": [(4, "torso"), (8, "thigh_*"), (12, "thigh_*"), (15, "torso"), (18, "torso"), (22, "upper_arm_*"), (26, "upper_arm_*"), (30, "pelvis"),
-                  (31, "pelvis"), (35, "shin_*"), (39, "shin_*"), (42, "head"), (44, "foot_*"), (47, "head"), (48, "head"), (49, "torso"),
-                  (53, "forearm_*"), (57, "forearm_*"), (58, "head"), (60, "foot_*"), (62, "shin_*"), (64, "head"), (66, "hand_*"), (67, "head"),
-                  (74, "upper_arm_*"), (78, "head")],
-        "bends": span((0, 3), (5, 12), (19, 30), (32, 39), (50, 57)), "joined": span((13, 18), (45, 47)),
-        "smooth": span((40, 42), (58, 58), (63, 63), (67, 67), (75, 78)), "redrawn": {69, 70, 71, 73, 74}, "centre": [1438, 761, 0],
-        "wires": 4, "loose": [((-12, -17, 141.4), (-6, 5, 160)), ((-20, 8, 134.4), (-15, 14, 165))],
-        "redrawn_wires": [([(-8.8, -14.4, 141), (-10, -13.2, 145), (-9, -10.8, 149), (-7.4, -7.4, 151.8), (-8.4, -3, 154.2), (-9, .6, 155.4), (-8.5, 3, 157)], .36, .36),
-                          ([(-17.4, 10, 133.6), (-17.4, 10.3, 138), (-17.5, 11, 150), (-17.7, 12.2, 162)], .5, .25)],
-    },
-    "spetsnaz": {
-        "bones": [(1, "torso"), (5, "torso"), (9, "thigh_*"), (13, "thigh_*"), (15, "torso"), (19, "upper_arm_*"), (23, "upper_arm_*"), (27, "pelvis"),
-                  (28, "pelvis"), (30, "head"), (31, "head"), (33, "foot_*"), (37, "shin_*"), (41, "shin_*"), (42, "head"), (46, "forearm_*"), (50, "forearm_*"),
-                  (52, "foot_*"), (54, "shin_*"), (55, "head"), (57, "hand_*"), (59, "head"), (66, "upper_arm_*"), (70, "head")],
-        "bends": span((2, 13), (16, 27), (34, 41), (43, 50)), "joined": {29, 30},
-        "smooth": {58, 59, 67, 68, 69, 70}, "redrawn": {60, 62, 63, 65, 66}, "centre": [1422, 846, 0],
-        "wires": 0, "loose": [((6, -17, 139.9), (11, 5, 160)), ((10.4, -17, 125), (13, -15, 132)), ((-21, 8, 138.4), (-16, 14, 170))],
-        "redrawn_wires": [([(8.6, -16, 139.4), (7.2, -15.8, 143), (8.8, -13.6, 147), (7.4, -10.8, 150.4), (8.6, -6, 153.2), (9.6, -1, 155.2), (8.6, 2.4, 157)], .37, .37),
-                          ([(9.4, -16.2, 135.6), (11.6, -16, 132), (13.6, -14.6, 128), (15.6, -12.8, 125)], .35, .35),
-                          ([(-18.6, 10.2, 137.6), (-18.6, 10.5, 141), (-18.7, 11.4, 155), (-18.8, 12.6, 168)], .5, .25)],
+                  (31, "pelvis"), (35, "shin_*"), (39, "shin_*"), (42, "head"), (44, "foot_*"), (47, "head"), (48, "torso"),
+                  (52, "forearm_*"), (56, "forearm_*"), (57, "torso"), (58, "head"), (59, "head"), (61, "foot_*"), (63, "shin_*"), (65, "head"),
+                  (67, "hand_*"), (68, "head"), (69, "forearm_*"), (74, "upper_arm_*"), (76, "pelvis"), (80, "upper_arm_*"), (83, "torso"), (84, "head"), (88, "head")],
+        "bends": span((0, 3), (5, 12), (19, 30), (32, 39), (49, 56)), "joined": span((13, 18), (45, 47)),
+        "smooth": span((40, 42), (59, 59), (64, 64), (68, 69), (84, 88)), "redrawn": {57, 72, 73, 74, 78, 80, 85, 86, 87, 88}, "face": (40, 41), "unit": .0251, "centre": [1432, 758, 0],
+        "loose": {4: [((-12.5, -17, 141.4), (-6, 6, 160)), ((-20, 8, 134.4), (-15, 14, 165))], 58: [((1.5, -12.5, 158.5), (6, -10.5, 160.5))]},
+        "wires": [(4, "torso", [(-8.8, -14.4, 141), (-10, -13.2, 145), (-10, -11.4, 148.6), (-11.4, -7, 152.2), (-11.6, -2.5, 153.45), (-11.6, 2, 153.4), (-11.2, 5.4, 152.7)], .36, .36),
+                  (4, "torso", [(-17.4, 10, 133.6), (-17.4, 10.3, 138), (-17.5, 11, 150), (-17.7, 12.2, 162)], .5, .25),
+                  (57, "torso", [(8, 16.4, 145.4), (9.9, 13.9, 147.4), (11, 11.6, 148.1), (11.6, 5, 152.8), (11.6, -2.5, 153.35), (11, -11, 149), (10.2, -14.2, 141.4)], .45, .45),
+                  (57, "torso", [(10.2, -14.2, 141.6), (10.3, -14.7, 139.6), (10.4, -15.2, 138.3)], .75, .6),
+                  (58, "head", [(11, -1.8, 161.6), (9.8, -5.4, 159.4), (6.4, -9.8, 158.9), (3.2, -11.6, 159.3)], .36, .3),
+                  (59, "head", [(4, -11.2, 159.25), (3.4, -11.5, 159.3), (2.2, -12, 159.3), (1.6, -12.1, 159.3)], .8, .6)],
     },
 }
 WEAVE = .45  # metres one repeat of the fabric texture covers
@@ -77,11 +75,11 @@ def joint(bone):
     return to_game([x if side == "l" else -x, y, z])
 
 
-def without_wires(p, f, model):
-    """Drops the broken remains of thin wires from the radio piece."""
-    middle = (p[f].mean(1) - model["centre"]) * .025
+def without_loose(p, f, model, piece):
+    """Drops the broken remains of thin wires from a piece."""
+    middle = (p[f].mean(1) - model["centre"]) * model["unit"]
     lost = np.zeros(len(f), bool)
-    for low, high in model["loose"]:
+    for low, high in model["loose"][piece]:
         lost |= ((middle > low) & (middle < high)).all(1)
     return f[~lost]
 
@@ -125,9 +123,9 @@ def load(name):
         c = m["copies"][0]["color"]
         f = np.cumsum(m["corners"]).reshape(-1, 3)
         f = f[np.linalg.norm(np.cross(p[f[:, 1]] - p[f[:, 0]], p[f[:, 2]] - p[f[:, 0]]), axis=1) > 0]  # slivers with no area
-        if len(pieces) == model["wires"]:
-            f = without_wires(p, f, model)
-        pieces.append((to_game((p - model["centre"]) * .025), f, [(c >> s & 255) / 255 for s in (16, 8, 0)]))
+        if len(pieces) in model["loose"]:
+            f = without_loose(p, f, model, len(pieces))
+        pieces.append((to_game((p - model["centre"]) * model["unit"]), f, [(c >> s & 255) / 255 for s in (16, 8, 0)]))
     return pieces
 
 
@@ -162,11 +160,38 @@ def weights(p, bone, bends):
 
 # Where the patches sit on the left and right sleeves: a point, then the directions across and out.
 SEATS = {
-    "paratrooper": ((np.array([27.84, 1.21, 139.69]), np.array([0, .9995, .0317]), np.array([.9490, -.0100, .3150])),
-                    (np.array([-27.5, 1.19, 140.11]), np.array([0, -.9984, -.0566]), np.array([-.9249, -.0215, .3795]))),
-    "spetsnaz": ((np.array([27.54, 1.22, 139.59]), np.array([0, .9984, .0570]), np.array([.9592, -.0161, .2823])),
-                 (np.array([-27.38, 1.19, 140.11]), np.array([0, -.9984, -.0570]), np.array([-.9592, -.0161, .2823]))),
+    "paratrooper": ((np.array([28.13, 1.21, 139.79]), np.array([0, .9995, .0317]), np.array([.9490, -.0100, .3150])),
+                    (np.array([-27.96, 1.18, 140.3]), np.array([0, -.9984, -.0566]), np.array([-.9249, -.0215, .3795]))),
 }
+CHEST = np.array([-3.6, -15.66, 136.3]), np.array([1, 0, 0]), np.array([0, -1, 0])  # the tape on the paratrooper's chest
+
+
+EYE = 3.1, 166.05  # across and up, of the middle of the paratrooper's left eye
+LIDS = [(-1.38, -.22), (-.85, .2), (-.1, .42), (.7, .34), (1.42, 0), (.8, -.38), (0, -.51), (-.8, -.44)]  # from the model
+
+
+def eyes(skin, picture):
+    """Eyes laid on the skin, for the light mesh has no room for them. Yields place and picture point."""
+    def front(x, z):  # how far forward the skin is there
+        a, b, c = skin[:, 0], skin[:, 1], skin[:, 2]
+        d = (b[:, 2] - c[:, 2]) * (a[:, 0] - c[:, 0]) + (c[:, 0] - b[:, 0]) * (a[:, 2] - c[:, 2])
+        with np.errstate(all="ignore"):
+            u = ((b[:, 2] - c[:, 2]) * (x - c[:, 0]) + (c[:, 0] - b[:, 0]) * (z - c[:, 2])) / d
+            v = ((c[:, 2] - a[:, 2]) * (x - c[:, 0]) + (a[:, 0] - c[:, 0]) * (z - c[:, 2])) / d
+            hit = (u >= 0) & (v >= 0) & (u + v <= 1)
+        w = 1 - u - v
+        return (u * a[:, 1] + v * b[:, 1] + w * c[:, 1])[hit].min()
+    rings = [[(0, 0)] * 8, [(x * .6, y * .6) for x, y in LIDS], [(x * 1.25, y * 1.45) for x, y in LIDS]]
+    for side in (1, -1):
+        for inner, outer in zip(rings, rings[1:]):
+            for i in range(8):
+                j = (i + 1) % 8
+                for tri in ((inner[i], outer[j], outer[i]), (inner[i], inner[j], outer[j])):
+                    if len(set(tri)) < 3:
+                        continue
+                    for x, y in tri[::side]:
+                        at = side * (EYE[0] + x), EYE[1] + y
+                        yield (at[0], front(*at) - .07, at[1]), picture(x, y)
 
 
 def box(x, y):
@@ -177,7 +202,7 @@ def patches(name):
     """Draws a soldier's sleeve patches as one picture. Returns, for each: bone, place,
     outline in mm, and how to turn a point on the patch into a point on the picture."""
     W, H = 1024, 512
-    im = Image.new("RGB", (W, H), "#5f6546" if name == "paratrooper" else "#8c8860")
+    im = Image.new("RGB", (W, H), "#5f6546")
     d = ImageDraw.Draw(im)
     white = "#d8d5ca"
 
@@ -209,22 +234,33 @@ def patches(name):
                 x, y = flag(.9 + c * .54 + row % 2 * .27, 2.05 - row * .25)
                 d.ellipse([x - 5, y - 5, x + 5, y + 5], white)
         banner = box(4.1, 2.45)
-    else:
-        k = H / 7.8
-        at, rect = canvas(0, k, 3.4, 3.6)
-        d.polygon([at(*p) for p in [(-2.9, 3), (2.9, 3), (2.9, -.8), (0, -3.45), (-2.9, -.8)]], "#2f3a2a")
-        d.polygon([at(*p) for p in [(-2.3, -.3), (-1.2, 1.2), (-.6, .5), (.4, 2.2), (2.3, -.3)]], "#a9a37c")
-        d.polygon([at(*p) for p in [(-1.5, -.9), (1.5, -.9), (0, -2.3)]], "#a9a37c")
-        unit = [(-3.3, -1), (0, -4), (3.3, -1), (3.3, 3.4), (-3.3, 3.4)]
-        flag, frect = canvas(460, 560 / 8.2, 4.1, 2.8)
-        d.rectangle([455, 0, W, H], "#3d422c")
-        for y, color in ((1.65, white), (0, "#2b4479"), (-1.65, "#982c2c")):
-            d.rectangle(frect(-3.8, y - .85, 3.8, y + .85), color)
-        banner = box(4.1, 2.8)
+        tape, _ = canvas(395, 60, 4.9, 7.42)  # the tape on his chest, under the flag in the picture
+        d.rectangle([385, 378, W, H], "#8a7c5e")
+        im2 = Image.new("RGB", (W, H + 128), "#7d5946")  # his left eye, in a strip below
+        im2.paste(im, (0, 0))
+        im, H, d = im2, H + 128, ImageDraw.Draw(im2)
+        eye, erect = canvas(10, 80, 2, (H - 64) / 80)
+        shape = [eye(*p) for p in LIDS]
+        mask = Image.new("L", im.size)
+        ImageDraw.Draw(mask).polygon(shape, 255)
+        ball = Image.new("RGB", im.size, "#cbc3b6")
+        b = ImageDraw.Draw(ball)
+        b.ellipse(erect(-.6, -.6, .6, .6), "#2e2016")
+        b.ellipse(erect(-.53, -.53, .53, .53), "#5c3f27")
+        b.ellipse(erect(-.24, -.24, .24, .24), "#120d0a")
+        b.ellipse(erect(.1, .12, .26, .28), "#f4f0ea")
+        im.paste(ball, (0, 0), mask)
+        d.line(shape[:5], "#33241b", 11, "curve")  # lashes along the upper lid
+        d.line(shape[4:] + shape[:1], "#6b4738", 5, "curve")
+        d.text(tape(0, 0), "U.S. ARMY", "#2b2a22", ImageFont.load_default(88), "mm", stroke_width=2, stroke_fill="#2b2a22")
     im.save(OUT / f"{name}_patches.png")
     size = np.array([W, H])
     left, right = SEATS[name]
-    return [("upper_arm_l", left, unit, lambda x, y: at(x, y) / size), ("upper_arm_r", right, banner, lambda x, y: flag(x, y) / size)]
+    out = [("upper_arm_l", left, unit, lambda x, y: at(x, y) / size), ("upper_arm_r", right, banner, lambda x, y: flag(x, y) / size)]
+    if name == "paratrooper":
+        out.append(("head", None, None, lambda x, y: eye(x, y) / size))
+        out.append(("torso", CHEST, box(4.9, 1.1), lambda x, y: tape(x, y) / size))
+    return out
 
 
 def build(name):
@@ -270,15 +306,24 @@ def build(name):
                 ids2, share = weights(pos, bone, i in model["bends"])
                 surfaces["smooth" if i in model["smooth"] else "cloth"].append((pos, corner_n[at * 3:(at + m) * 3], uv, np.tile(color, (m * 3, 1)), ids2, share))
             at += m
-    color = pieces[model["wires"]][2]
-    for points, r0, r1 in model["redrawn_wires"]:
+    for piece, bones, points, r0, r1 in model["wires"]:
         tri, nor = wire(points, r0, r1)
         n = len(tri)
-        ids = np.tile([BONES.index("torso"), BONES.index("head")], (n, 1))
+        bones = bones.split()
+        ids = np.tile([BONES.index(bones[0]), BONES.index(bones[-1])], (n, 1))
         # A cable to the headset follows the head at its top end.
-        share = smoothstep(150, 156, tri[:, 2]) if points[-1][2] == 157 else np.zeros(n)
+        share = smoothstep(150, 156, tri[:, 2]) if len(bones) == 2 else np.zeros(n)
+        color = pieces[piece][2]
         surfaces["smooth"].append((to_game(tri), to_game(nor) * 100, np.zeros((n, 2)), np.tile(color, (n, 1)), ids, share))
-    for bone, (o, x, z), outline, picture in patches(name):
+    for bone, seat, outline, picture in patches(name):
+        if seat is None:
+            skin = np.vstack([pieces[i][0][pieces[i][1]] for i in model["face"]]) * 100
+            pos, uv = zip(*eyes(np.stack([-skin[..., 0], skin[..., 2], skin[..., 1]], -1), picture))
+            pos = to_game(pos)
+            n = len(pos)
+            surfaces["patches"].append((pos, np.tile([0, 0, -1.0], (n, 1)), np.array(uv), np.ones((n, 3)), *weights(pos, bone, False)))
+            continue
+        o, x, z = seat
         y = np.cross(z, x)
         fan = [p for i in range(1, len(outline) - 1) for p in (outline[0], outline[i], outline[i + 1])]
         pos = to_game(np.array([o + x * a + y * b + z * 1.08 for a, b in fan]))
