@@ -164,9 +164,12 @@ func _warehouse() -> void:
 			long.append([13 + m * wx - 1.0, 13 + m * wx + 1.0, 1.1, 2.4])
 		for wx: float in [2.4, 6.4, 10.2]:
 			long.append([13 + m * wx - 1.1, 13 + m * wx + 1.1, 4.25, 5.6])
+	# The north side has no ground windows: a clear wall to run along between its doors.
+	var plain := long.filter(func(o: Array) -> bool: return o[2] != 1.1)
 	for z: float in [-Z, Z]:
-		b.wall(brick, Vector3(-X, 0, z), Vector3(X, 0, z), H, .35, long)
-		for o: Array in long:
+		var holes := plain if z < 0 else long
+		b.wall(brick, Vector3(-X, 0, z), Vector3(X, 0, z), H, .35, holes)
+		for o: Array in holes:
 			var cx: float = (o[0] + o[1]) / 2 - 13
 			var w: float = o[1] - o[0]
 			b.block(dark_concrete, cx, o[3], z, Vector3(w + .3, .2, .45))
@@ -271,6 +274,12 @@ func _rail_lane() -> void:
 		_pallets(side * 24.5, -16.0)
 		_crate(side * 12.0, 0, -28.6, 1.4, .1)
 		_crate(side * 13.5, 0, -28.4, 1.1, -.2)
+		# Closes the view along the north edge, and cover between the tracks.
+		_container(side * 21, 0, -29.3, PI / 2, GREY)
+		_barrier(side * 13.5, -22.4, PI / 2)
+		_barrier(side * 21.5, -21.6, PI / 2)
+		_pallets(side * 30.0, -21.0)
+		_barrier(side * 30.0, -13.4, 0)
 	_boxcar(0, -25.5, dark_paint)
 	_container(0, 0, -15.2, 0, SAND)
 	# Pipes waiting to be loaded, in the middle of the lane.
@@ -340,8 +349,14 @@ func _container_yard() -> void:
 		_drum(side * 25.2, 21.4, yellow)
 		_pallets(side * 16.8, 21.4)
 		_crate(side * 33.6, 0, 23.0, 1.3, .3)
+		# Between the middle and this lane.
+		_container(side * 26, 0, 12.0, PI / 2, RED if west else BLUE)
+		_barrier(side * 31.0, 9.5, 0)
+		# The back row is one long face to run along. A crate closes the gap behind it.
+		_container(side * 6.05, 0, 27.4, 0, GREY if west else SAND)
+		_crate(side * 18.0, 0, 30.2, 1.8, .1)
 	_container(0, 0, 20.4, PI / 2, RED, true)
-	_container(0, 0, 28.9, 0, BLUE)
+	_container(0, 0, 27.4, 0, BLUE)
 	_crate(0, 0, 14.4, 1.2, .5)
 
 

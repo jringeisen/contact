@@ -71,6 +71,10 @@ func _ready() -> void:
 			place.call(Vector3(-11.5, .05, 1), -PI / 2 - .1, .05),
 		"rail": func() -> void: place.call(Vector3(-22, .05, -22), -PI / 2 + .1, .02),
 		"yard": func() -> void: place.call(Vector3(-24.5, .05, 14), -PI / 2 - .5, .02),
+		"north_wall": func() -> void: place.call(Vector3(-10.5, .05, -10.4), -PI / 2, .02),
+		"south_row": func() -> void: place.call(Vector3(-17.5, .05, 24.6), -PI / 2 - .1, .02),
+		"north_edge": func() -> void: place.call(Vector3(-34, .05, -29), -PI / 2 - .05, .02),
+		"divide": func() -> void: place.call(Vector3(-35.5, .05, 13), -PI / 2, .02),
 		"reload": func() -> void:
 			place.call(Vector3(-20, .05, 12), -PI / 2, 0.0)
 			p.state.ammo = 5
