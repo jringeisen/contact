@@ -1,7 +1,7 @@
 class_name SoldierBody
 extends Node3D
-## One of Jon's soldier models on a skeleton. Built by tools/make_soldiers.py; both share
-## the same joints. SoldierView works out where each part of the body goes, and this moves
+## One of Jon's soldier models on a skeleton. Built by tools/make_soldiers.py, or by
+## tools/make_baked_soldier.py from a Blender version; both share the same joints. SoldierView works out where each part of the body goes, and this moves
 ## the bones there.
 
 ## The figure's proportions, in metres, in the terms SoldierView poses with.
@@ -41,8 +41,8 @@ func _init(p_side: String) -> void:
 		_bones[_skeleton.get_bone_name(i)] = i
 	var mesh: MeshInstance3D = scene.find_children("*", "MeshInstance3D", true, false)[0]
 	if not _materials.has(model):
-		_materials[model] = [_cloth(), _smooth(), _patches(model)]
-	for i in 3:
+		_materials[model] = [_baked(model)] if ResourceLoader.exists("res://models/%s_color.png" % model) else [_cloth(), _smooth(), _patches(model)]
+	for i in mesh.mesh.get_surface_count():
 		mesh.set_surface_override_material(i, _materials[model][i])
 	mesh.custom_aabb = AABB(Vector3(-1.2, -.3, -1.2), Vector3(2.4, 2.6, 2.4))  # the pose moves well outside the modelled box
 
@@ -121,4 +121,17 @@ static func _patches(model: String) -> StandardMaterial3D:
 	m.albedo_color = Color(.68, .68, .68)
 	m.roughness = .95
 	m.metallic_specular = .3
+	return m
+
+
+## A soldier made from a Blender version: his colors and folds are in pictures of their own.
+static func _baked(model: String) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = load("res://models/%s_color.png" % model)
+	m.albedo_color = Color(.68, .68, .68)
+	m.normal_enabled = true
+	m.normal_texture = load("res://models/%s_normal.png" % model)
+	m.roughness = .85
+	m.metallic_specular = .35
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	return m

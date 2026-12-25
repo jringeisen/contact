@@ -1,10 +1,10 @@
-"""Turns Jon's 3D Builds soldiers into game models: models/paratrooper.glb and models/spetsnaz.glb.
+"""Turns Jon's 3D Builds soldier into a game model: models/paratrooper.glb.
 
-Sources, each saved beside this script as <name>.mesh.txt (project/preview.mesh.txt in the artifact):
+The source is saved beside this script as <name>.mesh.txt (project/preview.mesh.txt in the artifact):
     paratrooper  "82nd Airborne paratrooper"  https://claude.ai/artifact/UVgfRsqfQCVj3fd56W8HC9
-    spetsnaz     "Spetsnaz soldier"           https://claude.ai/artifact/7AviQNetuRgfKdcNatUGKw
-Each is a 1:10 figure in parts, about 20,000 triangles, and both have the same joints.
-This gives them real size, smooth shading, texture coordinates, bones, and drawn sleeve patches.
+It is a 1:10 figure in parts, about 20,000 triangles. The Spetsnaz soldier has the same joints, but
+comes from a Blender version: see make_baked_soldier.py.
+This gives it real size, smooth shading, texture coordinates, bones, and drawn sleeve patches.
 
     python3 tools/make_soldiers.py      (needs numpy, scipy and Pillow)
 """
@@ -59,17 +59,6 @@ MODELS = {
                   (57, "torso", [(10.2, -14.2, 141.6), (10.3, -14.7, 139.6), (10.4, -15.2, 138.3)], .75, .6),
                   (58, "head", [(11, -1.8, 161.6), (9.8, -5.4, 159.4), (6.4, -9.8, 158.9), (3.2, -11.6, 159.3)], .36, .3),
                   (59, "head", [(4, -11.2, 159.25), (3.4, -11.5, 159.3), (2.2, -12, 159.3), (1.6, -12.1, 159.3)], .8, .6)],
-    },
-    "spetsnaz": {
-        "bones": [(1, "torso"), (5, "torso"), (9, "thigh_*"), (13, "thigh_*"), (15, "torso"), (19, "upper_arm_*"), (23, "upper_arm_*"), (27, "pelvis"),
-                  (28, "pelvis"), (30, "head"), (31, "head"), (33, "foot_*"), (37, "shin_*"), (41, "shin_*"), (42, "head"), (46, "forearm_*"), (50, "forearm_*"),
-                  (52, "foot_*"), (54, "shin_*"), (55, "head"), (57, "hand_*"), (59, "head"), (66, "upper_arm_*"), (70, "head")],
-        "bends": span((2, 13), (16, 27), (34, 41), (43, 50)), "joined": {29, 30},
-        "smooth": {58, 59, 67, 68, 69, 70}, "redrawn": {60, 62, 63, 65, 66}, "unit": .025, "centre": [1422, 846, 0],
-        "loose": {0: [((6, -17, 139.9), (11, 5, 160)), ((10.4, -17, 125), (13, -15, 132)), ((-21, 8, 138.4), (-16, 14, 170))]},
-        "wires": [(0, "torso head", [(8.6, -16, 139.4), (7.2, -15.8, 143), (8.8, -13.6, 147), (7.4, -10.8, 150.4), (8.6, -6, 153.2), (9.6, -1, 155.2), (8.6, 2.4, 157)], .37, .37),
-                  (0, "torso", [(9.4, -16.2, 135.6), (11.6, -16, 132), (13.6, -14.6, 128), (15.6, -12.8, 125)], .35, .35),
-                  (0, "torso", [(-18.6, 10.2, 137.6), (-18.6, 10.5, 141), (-18.7, 11.4, 155), (-18.8, 12.6, 168)], .5, .25)],
     },
 }
 WEAVE = .45  # metres one repeat of the fabric texture covers
@@ -173,8 +162,6 @@ def weights(p, bone, bends):
 SEATS = {
     "paratrooper": ((np.array([28.13, 1.21, 139.79]), np.array([0, .9995, .0317]), np.array([.9490, -.0100, .3150])),
                     (np.array([-27.96, 1.18, 140.3]), np.array([0, -.9984, -.0566]), np.array([-.9249, -.0215, .3795]))),
-    "spetsnaz": ((np.array([27.54, 1.22, 139.59]), np.array([0, .9984, .0570]), np.array([.9592, -.0161, .2823])),
-                 (np.array([-27.38, 1.19, 140.11]), np.array([0, -.9984, -.0570]), np.array([-.9592, -.0161, .2823]))),
 }
 CHEST = np.array([-3.6, -15.66, 136.3]), np.array([1, 0, 0]), np.array([0, -1, 0])  # the tape on the paratrooper's chest
 
@@ -215,7 +202,7 @@ def patches(name):
     """Draws a soldier's sleeve patches as one picture. Returns, for each: bone, place,
     outline in mm, and how to turn a point on the patch into a point on the picture."""
     W, H = 1024, 512
-    im = Image.new("RGB", (W, H), "#5f6546" if name == "paratrooper" else "#8c8860")
+    im = Image.new("RGB", (W, H), "#5f6546")
     d = ImageDraw.Draw(im)
     white = "#d8d5ca"
 
@@ -266,18 +253,6 @@ def patches(name):
         d.line(shape[:5], "#33241b", 11, "curve")  # lashes along the upper lid
         d.line(shape[4:] + shape[:1], "#6b4738", 5, "curve")
         d.text(tape(0, 0), "U.S. ARMY", "#2b2a22", ImageFont.load_default(88), "mm", stroke_width=2, stroke_fill="#2b2a22")
-    else:
-        k = H / 7.8
-        at, rect = canvas(0, k, 3.4, 3.6)
-        d.polygon([at(*p) for p in [(-2.9, 3), (2.9, 3), (2.9, -.8), (0, -3.45), (-2.9, -.8)]], "#2f3a2a")
-        d.polygon([at(*p) for p in [(-2.3, -.3), (-1.2, 1.2), (-.6, .5), (.4, 2.2), (2.3, -.3)]], "#a9a37c")
-        d.polygon([at(*p) for p in [(-1.5, -.9), (1.5, -.9), (0, -2.3)]], "#a9a37c")
-        unit = [(-3.3, -1), (0, -4), (3.3, -1), (3.3, 3.4), (-3.3, 3.4)]
-        flag, frect = canvas(460, 560 / 8.2, 4.1, 2.8)
-        d.rectangle([455, 0, W, H], "#3d422c")
-        for y, color in ((1.65, white), (0, "#2b4479"), (-1.65, "#982c2c")):
-            d.rectangle(frect(-3.8, y - .85, 3.8, y + .85), color)
-        banner = box(4.1, 2.8)
     im.save(OUT / f"{name}_patches.png")
     size = np.array([W, H])
     left, right = SEATS[name]
