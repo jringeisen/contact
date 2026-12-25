@@ -159,11 +159,12 @@ func _pick_spawn(s: Soldier) -> Transform3D:
 	var team := s.state.team
 	var survey := LevelSurvey.of(level) if s.life > 0 else null
 	var choices := []
+	var side := 1.0 if randf() < .5 else -1.0  # which outer lane, so that a round does not settle in one
 	for spot: Transform3D in level.spawns[team]:
-		choices.append([_spawn_value(spot.origin, s) + 4.0, spot])
+		choices.append([_spawn_value(spot.origin, s) + 4.0 + (8.0 if spot.origin.z * side > 0 else 0.0), spot])
 	if survey:
 		for spot: LevelSurvey.Spot in survey.spawn_spots:
-			choices.append([_spawn_value(spot.at, s), Transform3D(Basis(Vector3.UP, spot.yaw), spot.at)])
+			choices.append([_spawn_value(spot.at, s) + (8.0 if spot.at.z * side > 0 else 0.0), Transform3D(Basis(Vector3.UP, spot.yaw), spot.at)])
 	choices.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
 	for c: Array in choices:
 		if not _watched(c[1].origin, team):
@@ -204,9 +205,9 @@ func _watched(at: Vector3, team: int) -> bool:
 	for other in soldiers:
 		if other.state.team == team or not other.state.alive:
 			continue
-		for soon: float in [0.0, .8]:
-			var eye := other.eye() + other.velocity * soon
-			for h: float in [.7, 1.05, 1.65]:
+		var beside := (at - other.global_position).cross(Vector3.UP).normalized() * .3
+		for eye: Vector3 in [other.eye(), other.eye() + beside, other.eye() - beside, other.eye() + other.velocity * .3, other.eye() + other.velocity * .8]:
+			for h: float in [.4, .7, .99, 1.3, 1.65]:
 				if space.intersect_ray(PhysicsRayQueryParameters3D.create(eye, at + Vector3.UP * h, Soldier.LAYER_WORLD)).is_empty():
 					return true
 	return false

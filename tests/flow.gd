@@ -103,7 +103,9 @@ func _on_spawn(s: Soldier) -> void:
 	for o in game.soldiers:
 		if o.state.team != s.state.team and o.state.alive:
 			near = minf(near, o.global_position.distance_to(s.global_position))
-			seen = seen or sees(o, s)
+			if sees(o, s):
+				seen = true
+				print("      back in sight at %s of someone at %s, eye %s, moving %s, tick %d" % [s.global_position, o.global_position, o.eye(), o.velocity, game.tick - born.get(o, 0)])
 	gaps.append(near)
 	watched += int(seen)
 

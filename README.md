@@ -22,7 +22,7 @@ and `PLACES` in `scripts/view/rifle_model.gd` says where hands, sights and attac
 | `scripts/level` | The level, built from code. |
 | `scripts/view`, `scripts/ui` | Cameras, models, effects, sound, HUD and menus. These read the rules' state and never change it. |
 | `data/weapons.json` | Copy of the project's weapon table: stats, attachments, levels, prices and pay, plus the grenade and melee numbers under `equipment`. |
-| `data/tuning.json` | Every movement number, how aiming, spread and recoil behave for all guns, and how loud and strong the feedback is. |
+| `data/tuning.json` | Every movement number, how aiming, spread and recoil behave for all guns, how loud and strong the feedback is, and how respawns and bots behave (`match`). |
 | `data/credits.json` | The artists shown on the Credits screen. |
 | `scripts/profile.gd` | The player's money, rifles, levels and fittings, saved to `user://profile.json`. |
 
@@ -37,6 +37,13 @@ Everything runs 60 times a second whatever the frame rate.
 - **F4** switches thrust jump and wall run on or off, when playing alone. `advanced_movement` in the tuning file is the same switch.
 - **F6** pauses, writes a copy of the numbers, each gun's included, to `user://tuning.json` and shows it in Finder. Saving that file changes a game you play alone at once. Delete it to go back; a copy from another version is ignored.
 - When playing together, everyone uses the host's numbers, fixed when the round starts. The `feedback` numbers stay each player's own.
+
+## Respawns and bots
+
+`LevelSurvey` measures the finished level in the first second of a round: cover and the sides it protects, ledges to climb, walls to vault, and places to come back at. It needs no hand-placed marks, so a changed level is measured again by itself.
+
+- `Match._pick_spawn` takes the best place that no living enemy can see. The first spawn of a round is always at the team's own end.
+- `BotBrain` uses the same commands as a player. It goes behind cover when hurt or reloading, sometimes goes round the side, and slides, thrusts, climbs and wall runs. The Settings slider moves it between the `easy` and `hard` numbers.
 
 ## Sound
 
@@ -62,6 +69,11 @@ One player hosts and the others join; there is no server elsewhere. `Session` is
     godot --headless --fixed-fps 60 --path . res://tests/guns.tscn
     godot --headless --fixed-fps 60 --path . res://tests/aim.tscn
     godot --headless --fixed-fps 60 --path . res://tests/feedback.tscn
+    godot --headless --fixed-fps 60 --path . res://tests/enemies.tscn
+    godot --headless --fixed-fps 60 --path . res://tests/flow.tscn -- 200 1
+    godot --headless --path . res://tests/map.tscn
+
+`enemies` times duels, tries every climb and vault, and checks the use of cover. `flow` plays a round of bots (seconds, seed) and reports respawns, kills and moves used. `map` measures views, cover and walls.
 
 `aim` follows a click from the mouse to the screen and the bullet; run it at several rates. `feedback` checks that no pose jumps and that each kind of hit is marked; `res://tests/feedback.tscn -- ears`, without `--fixed-fps`, measures what reaches each ear. `moves` and `guns` measure every way of moving and every gun. Run them with `--fixed-fps 30` and `144` too: the fingerprint on the last line must be the same.
 
@@ -104,6 +116,6 @@ Install the 4.7.2 export templates in Godot, then:
 
 Then, on a Mac with the Developer ID certificate, sign it and have Apple scan it, so that it opens without a warning:
 
-    tools/sign-mac.sh Contact-mac.zip Contact-0.10.0.zip
+    tools/sign-mac.sh Contact-mac.zip Contact-0.11.0.zip
 
-The signed zip goes on this repository's Releases page, under a tag such as `v0.10.0`.
+The signed zip goes on this repository's Releases page, under a tag such as `v0.11.0`.
