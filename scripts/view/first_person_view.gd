@@ -36,6 +36,7 @@ var _last_view := Vector2.ZERO
 var _kick := 0.0
 var _kick_v := 0.0
 var _twist := 0.0
+var _early := 0.0  ## time left for the tick to catch up with a shot already shown
 var _dip := 0.0
 var _shake := 0.0
 var _dead := 0.0
@@ -157,8 +158,20 @@ func _reach(arm: Node3D, hand: HandModel, elbow: Vector3) -> void:
 
 
 func _on_fired(_from: Vector3, hits: Array) -> void:
+	if _early > 0.0:
+		_early = 0.0
+	else:
+		_show_shot()
+	for h: Dictionary in hits:
+		effects.tracer(rifle.muzzle.global_position, h.point)
+
+
+## Everything about a shot that does not depend on what it hits. On a fast screen this
+## can come a frame or two before the tick that fires, so that a click never waits.
+func _show_shot() -> void:
+	Sfx.play_ui(Sfx.shot_of(_shown), -7, Sfx.shot_pitch(_shown))
 	var strength := sqrt(_shown.recoil_up / .42)
-	_kick_v += 1.35 * strength
+	_kick_v += 1.35 * strength * Tuning.gunplay().view_kick
 	_twist = randf_range(-1, 1)
 	_shake = minf(1.0, _shake + .05 * strength)
 	if _shown.shows_flash and not _through_scope():
@@ -167,8 +180,6 @@ func _on_fired(_from: Vector3, hits: Array) -> void:
 		_work_pump(_shown)
 	else:
 		effects.eject_shell(rifle.eject.global_transform)
-	for h: Dictionary in hits:
-		effects.tracer(rifle.muzzle.global_position, h.point)
 
 
 ## Working the pump is heard, and only then does the empty shell come out.
@@ -189,7 +200,12 @@ func _process(delta: float) -> void:
 	if soldier.weapon != _shown:
 		_show_weapon()
 	_time += delta
+	_early = maxf(0.0, _early - delta)
+	if input.click_waiting() and _early == 0.0 and soldier.ready_to_shoot():
+		_early = .05
+		_show_shot()
 	var st := soldier.state
+	var aim := _smooth(soldier.shown_aim())
 	var feet := soldier.get_global_transform_interpolated().origin
 	var speed := Vector2(soldier.velocity.x, soldier.velocity.z).length() if st.on_floor and st.move != PlayerState.Move.SLIDE or st.move == PlayerState.Move.WALL else 0.0
 
@@ -212,21 +228,20 @@ func _process(delta: float) -> void:
 	_dip = lerpf(_dip, 0, 1 - exp(-delta * 9))
 	_shake = move_toward(_shake, 0, delta * 3.2)
 	var ease_dead := _dead * _dead * (3 - 2 * _dead)
-	var bob_y := absf(sin(_bob)) * .028 * _bob_amount * (1 - .75 * st.aim_amount)
-	global_position = feet + Vector3.UP * (lerpf(soldier.eye_height(), .28, ease_dead) + bob_y - _dip)
+	var bob_y := absf(sin(_bob)) * .028 * _bob_amount
+	global_position = feet + Vector3.UP * (lerpf(soldier.eye_height(), .28, ease_dead) + (bob_y - _dip) * (1 - aim))
 	var view := Vector2(input.yaw, input.pitch)
 	global_rotation = Vector3(view.y, view.x, 0)
-	camera.rotation = Vector3(
-			sin(_time * 47) * .006 * _shake,
-			sin(_time * 39 + 1) * .006 * _shake,
-			sin(_bob) * .0035 * _bob_amount + _tilt + ease_dead * .9 + sin(_time * 31) * .008 * _shake)
+	# Shaking only rolls and shifts the camera. If it turned, shots would miss the crosshair.
+	camera.position = Vector3(sin(_time * 39 + 1), sin(_time * 47), 0) * .008 * _shake * (1 - aim)
+	camera.rotation = Vector3(0, 0, sin(_bob) * .0035 * _bob_amount + _tilt + ease_dead * .9 + sin(_time * 31) * .008 * _shake)
 
-	var zoom := lerpf(1.0, _shown.aim_zoom(), _smooth(st.aim_amount)) * lerpf(1.0, .94, maxf(_sprint, _slid * (1 - st.aim_amount)))
+	var zoom := lerpf(1.0, _shown.aim_zoom(), aim) * lerpf(1.0, .94, maxf(_sprint, _slid * (1 - aim))) * (1 - _kick * .25)
 	camera.fov = rad_to_deg(2 * atan(tan(deg_to_rad(Settings.fov) / 2) * 9.0 / 16.0 / zoom))
-	_pose_gun(delta, view, speed)
+	_pose_gun(delta, view, speed, aim)
 
 
-func _pose_gun(delta: float, view: Vector2, speed: float) -> void:
+func _pose_gun(delta: float, view: Vector2, speed: float, aim: float) -> void:
 	var st := soldier.state
 	_gun.visible = st.alive and not _through_scope()
 	var turn := Vector2(wrapf(view.x - _last_view.x, -PI, PI), view.y - _last_view.y) / maxf(delta, .001)
@@ -242,7 +257,6 @@ func _pose_gun(delta: float, view: Vector2, speed: float) -> void:
 		_kick += _kick_v * h
 	_twist = lerpf(_twist, 0, 1 - exp(-delta * 14))
 
-	var aim := _smooth(st.aim_amount)
 	var loose := 1.0 - aim * .88
 	var pistol := rifle.pistol
 	var pos := (PISTOL_HIP if pistol else HIP).lerp(Vector3(0, -rifle.sight_y, PISTOL_AIM_AT if pistol else (AIM_AT - .12 if rifle.pumped else AIM_AT)), aim)
@@ -251,14 +265,14 @@ func _pose_gun(delta: float, view: Vector2, speed: float) -> void:
 	pos += Vector3(sin(_bob) * .011, -absf(cos(_bob)) * .010, 0) * _bob_amount * loose
 	pos += Vector3(sin(_time * .9) * .0016, sin(_time * 1.7) * .0022, 0) * loose
 	pos += Vector3(_sway.x * .28, -_sway.y * .28, 0) * loose
-	rot += Vector3(_sway.y * .9, _sway.x * .9, _sway.x * 1.2) * loose
+	rot += Vector3(_sway.y * .9, _sway.x * .9, _sway.x * 1.2) * (1 - aim)
 	pos = pos.lerp((PISTOL_LOWERED if pistol else LOWERED) + Vector3(sin(_bob) * .03, absf(sin(_bob)) * .018, 0), _sprint)
 	rot = rot.lerp(Vector3(-.45, .25, .10 + sin(_bob) * .05) if pistol else Vector3(-.28, .85, .12 + sin(_bob) * .05), _sprint)
 	if not st.on_floor:
 		pos.y -= clampf(soldier.velocity.y * .004, -.03, .03) * loose
 	pos.z += _kick * lerpf(1.0, .75, aim)
 	pos.y += _kick * .05
-	rot.x += _kick * lerpf(.75, .12, aim)
+	rot.x += _kick * .75 * (1 - aim)
 	rot.z += _twist * _kick * lerpf(.8, .25, aim)
 
 	# Putting one gun away and drawing the other; clearing the way for a throw; a blow with the gun.
@@ -310,6 +324,10 @@ func _pose_gun(delta: float, view: Vector2, speed: float) -> void:
 	_left_hand.take(hold)
 	_left_hand.visible = _low < .15
 	_left_arm.visible = _left_hand.visible
+	if act == PlayerState.Act.NONE and not st.reloading():
+		# However the gun moves, its sight stays on the line the bullet takes.
+		var sight := pos + Basis.from_euler(rot) * Vector3(0, rifle.sight_y, 0)
+		pos -= Vector3(sight.x, sight.y, 0) * aim * (1 - _sprint)
 	_gun.position = pos
 	_gun.rotation = rot
 	var back := _gun.transform.affine_inverse()

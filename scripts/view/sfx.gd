@@ -29,6 +29,17 @@ func _ready() -> void:
 	wind.play()
 
 
+## The sound of a gun, and how high it is played.
+func shot_of(gun: WeaponStats) -> String:
+	if gun.heard_from < WeaponStats.HEARD_FROM:
+		return "shot_quiet"
+	return {"m82": "shot_heavy", "deagle": "shot_heavy", "shotgun": "shot_shotgun", "glock": "shot_pistol", "mp5": "shot_pistol"}.get(gun.id, "shot_%d" % (randi() % 3))
+
+
+func shot_pitch(gun: WeaponStats) -> float:
+	return {"ak47": .86, "m16": 1.08, "m82": .85, "deagle": 1.35, "mp5": .88}.get(gun.id, 1.0)
+
+
 func _stream(sound: String) -> AudioStream:
 	if not _streams.has(sound):
 		_streams[sound] = load("res://audio/%s.wav" % sound)

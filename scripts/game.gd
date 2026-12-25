@@ -247,13 +247,9 @@ func _on_fired(from: Vector3, hits: Array, s: Soldier) -> void:
 		effects.impact(h.point, h.normal, h.kind, true, h == hits[0])
 	var gun := s.weapon
 	var quiet := gun.heard_from < WeaponStats.HEARD_FROM
-	var sound: String = "shot_quiet" if quiet else {"m82": "shot_heavy", "deagle": "shot_heavy", "shotgun": "shot_shotgun", "glock": "shot_pistol", "mp5": "shot_pistol"}.get(gun.id, "shot_%d" % (randi() % 3))
-	var pitch: float = {"ak47": .86, "m16": 1.08, "m82": .85, "deagle": 1.35, "mp5": .88}.get(gun.id, 1.0)
-	if s == player:
-		Sfx.play_ui(sound, -7, pitch)
-	else:
+	if s != player:  # their own is played with the rest of the shot, in FirstPersonView
 		var d := from.distance_to(player.eye())
-		Sfx.play_at(sound, from, -4, 55, pitch)
+		Sfx.play_at(Sfx.shot_of(gun), from, -4, 55, Sfx.shot_pitch(gun))
 		if d > 25 and not quiet:
 			Sfx.play_at("shot_far", from, -8, 80)
 		if s.state.team != player.state.team:
@@ -381,7 +377,10 @@ func _tune(delta: float) -> void:
 	if _since_tune > .5 and not session.active():
 		_since_tune = 0.0
 		if Tuning.poll() and hud:
-			hud.notice("Movement settings reloaded")
+			for s in current.soldiers:
+				for g in s.guns:
+					g.fill(g.id, g.build)
+			hud.notice("Settings reloaded")
 
 
 ## Switches thrust jump and wall run, to compare with staying on the ground.
