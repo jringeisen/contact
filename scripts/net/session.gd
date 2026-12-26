@@ -509,7 +509,44 @@ func _from_host(channel: int, data: PackedByteArray) -> void:
 				_happened(what[2], what[3])
 
 
+## A player who joins trusts nothing the host sends. Before an event is acted on,
+## this checks it is one we know, is long enough for its handler, and that every
+## soldier or point id in it is in range. So a buggy or hostile host cannot make
+## this client read past the ends of its own arrays; an unknown or malformed
+## event is dropped. (Other fields are left to the handlers, as before.)
+func _valid_event(e: Array) -> bool:
+	if e.is_empty() or not e[0] is String:
+		return false
+	var least := {
+		"fired": 4, "struck": 5, "hurt": 3, "spawn": 6, "hit": 5, "killed": 5,
+		"assisted": 3, "grenade": 6, "smoke": 3, "flash": 2, "blinded": 2,
+		"exploded": 3, "rocket": 5, "rocket_ended": 6, "earned": 2, "support": 8,
+		"support_ended": 3, "support_hit": 2, "support_hurt": 3, "support_fired": 6,
+		"incoming": 5, "point": 4, "finished": 3, "seat_named": 3,
+	}
+	if not least.has(e[0]) or e.size() < least[e[0]]:
+		return false
+	var ns: int = _replica.soldiers.size()
+	var np: int = _replica.points.size()
+	var sid := func(i: int) -> bool: return e[i] is int and e[i] >= 0 and e[i] < ns
+	match e[0]:
+		"fired", "struck", "spawn", "hit", "grenade", "rocket", "rocket_ended", "seat_named":
+			return sid.call(1)
+		"support", "incoming":
+			return sid.call(3)
+		"killed", "assisted":
+			return sid.call(1) and sid.call(2)
+		"support_ended":
+			return e[2] is int and e[2] < ns  # a negative id means "nobody", which the handler allows
+		"point":
+			return e[1] is int and e[1] >= 0 and e[1] < np and e[3] is Array \
+					and e[3].all(func(id: Variant) -> bool: return id is int and id >= 0 and id < ns)
+	return true
+
+
 func _happened(tick: int, e: Array) -> void:
+	if not _valid_event(e):
+		return
 	var r := _replica
 	var all := r.soldiers
 	match e[0]:
