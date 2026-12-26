@@ -48,7 +48,7 @@ func _init(p_side: String) -> void:
 		_materials[model] = [_baked(model)] if ResourceLoader.exists("res://models/%s_color.png" % model) else [Materials.file_colours(_cloth()), Materials.file_colours(_smooth()), _patches(model)]
 	for i in mesh.mesh.get_surface_count():
 		mesh.set_surface_override_material(i, _materials[model][i])
-	mesh.custom_aabb = AABB(Vector3(-1.2, -.3, -1.2), Vector3(2.4, 2.6, 2.4))  # the pose moves well outside the modelled box
+	mesh.custom_aabb = AABB(Vector3(-1.2, -.6, -1.2), Vector3(2.4, 2.9, 3.2))  # the pose moves well outside the modelled box
 
 	_undo["pelvis"] = Transform3D(Basis.IDENTITY, PELVIS)
 	_undo["torso"] = Transform3D(Basis.IDENTITY, TORSO)

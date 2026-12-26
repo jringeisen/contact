@@ -58,7 +58,8 @@ static func step(s: Soldier, cmd: PlayerCommand, delta: float) -> void:
 	elif st.move == PlayerState.Move.SLIDE and not st.on_floor:
 		_end_slide(st)
 
-	var want_low := cmd.crouch and st.move != PlayerState.Move.LADDER or st.move == PlayerState.Move.SLIDE or st.low_left > 0.0
+	_lie(s, cmd, delta)
+	var want_low := st.prone_amount > 0.0 or cmd.prone and st.on_floor and st.move == PlayerState.Move.NORMAL or cmd.crouch and st.move != PlayerState.Move.LADDER or st.move == PlayerState.Move.SLIDE or st.low_left > 0.0
 	if not want_low and st.crouch_amount > 0.0 and not s.can_stand():
 		want_low = true
 	var hurry := 2.0 if st.move != PlayerState.Move.NORMAL else 1.0
@@ -107,7 +108,7 @@ static func step(s: Soldier, cmd: PlayerCommand, delta: float) -> void:
 static func _run(s: Soldier, cmd: PlayerCommand, move: Vector2, wish: Vector3, sprint: float, delta: float) -> void:
 	var t := Tuning.movement()
 	var st := s.state
-	var speed: float = sprint if st.sprinting else s.weapon.walk_speed * lerpf(1.0, t.crouch_scale, st.crouch_amount)
+	var speed: float = sprint if st.sprinting else s.weapon.walk_speed * lerpf(lerpf(1.0, t.crouch_scale, st.crouch_amount), t.prone_scale, st.prone_amount)
 	speed *= lerpf(1.0, s.weapon.aim_walk_speed / s.weapon.walk_speed, st.aim_amount)
 	if move.y < 0.0:
 		speed *= t.backward_scale
@@ -130,8 +131,10 @@ static func _run(s: Soldier, cmd: PlayerCommand, move: Vector2, wish: Vector3, s
 			flat = flat.normalized() * fast
 	s.velocity.x = flat.x
 	s.velocity.z = flat.z
+	if st.prone_amount > 0.0:
+		_drag_legs(s, delta)
 
-	if st.jump_ask > 0.0 and st.coyote > 0.0 and not cmd.crouch and (st.crouch_amount < .5 or s.can_stand()):
+	if st.jump_ask > 0.0 and st.coyote > 0.0 and not cmd.crouch and st.prone_amount == 0.0 and (st.crouch_amount < .5 or s.can_stand()):
 		if st.wall_normal != Vector3.ZERO and not st.on_floor:
 			_jump_off_wall(s, delta)
 		else:
@@ -185,6 +188,65 @@ static func _landing_soon(s: Soldier) -> bool:
 	if s.velocity.y >= 0.0:
 		return false
 	return not _ray(s, s.global_position + Vector3.UP * .1, Vector3.DOWN * (.1 - s.velocity.y * Tuning.movement().jump_buffer)).is_empty()
+
+
+# --- Lying down ----------------------------------------------------------------
+
+## Goes down once crouched, if the ground behind has room for a body, and turns the legs
+## after the view. Where they cannot follow, the body twists, and gets up if that is too much.
+static func _lie(s: Soldier, cmd: PlayerCommand, delta: float) -> void:
+	var t := Tuning.movement()
+	var st := s.state
+	var here := s.global_position
+	var down := cmd.prone and (st.on_floor or st.coyote > 0.0) and st.move == PlayerState.Move.NORMAL
+	if st.prone_amount == 0.0:
+		if not down or st.crouch_amount < .6:
+			return
+		for off: float in [0.0, .4, -.4, .8, -.8, 1.15, -1.15]:  # with the legs to one side if need be
+			st.lie_yaw = wrapf(st.yaw + off, -PI, PI)
+			st.lie_rise = s.room_to_lie(here, st.lie_yaw)
+			if st.lie_rise != INF:
+				break
+		if st.lie_rise == INF:
+			st.lie_yaw = 0.0
+			st.lie_rise = 0.0
+			return
+		s.moved.emit("prone")
+	else:
+		var off := angle_difference(st.lie_yaw, st.yaw)
+		if absf(off) > .001:
+			var next := wrapf(st.lie_yaw + clampf(off, -t.prone_turn * delta, t.prone_turn * delta), -PI, PI)
+			var rise := s.room_to_lie(here, next)
+			if rise != INF:
+				st.lie_yaw = next
+				st.lie_rise = rise
+			elif absf(off) > t.prone_twist:
+				down = false
+		if not down and not s.fits(here, Soldier.CROUCH_HEIGHT, Soldier.LAYER_WORLD):
+			down = true  # under something
+	st.prone_amount = move_toward(st.prone_amount, 1.0 if down else 0.0, delta * t.prone_rate)
+
+
+## Crawling stops where the legs would go into a wall or over an edge.
+static func _drag_legs(s: Soldier, delta: float) -> void:
+	var st := s.state
+	var flat := Vector3(s.velocity.x, 0, s.velocity.z)
+	if flat.length() < .01:
+		return
+	var here := s.global_position
+	var rise := s.room_to_lie(here + flat * delta, st.lie_yaw)
+	if rise == INF:
+		if s.room_to_lie(here, st.lie_yaw) == INF:
+			return  # caught already, so anything that gets them out will do
+		var ahead := Basis(Vector3.UP, st.lie_yaw) * Vector3.FORWARD
+		flat = ahead * maxf(0.0, flat.dot(ahead))
+		rise = s.room_to_lie(here + flat * delta, st.lie_yaw)
+		if rise == INF:
+			flat = Vector3.ZERO
+			rise = st.lie_rise
+		s.velocity.x = flat.x
+		s.velocity.z = flat.z
+	st.lie_rise = rise
 
 
 # --- Sliding -------------------------------------------------------------------
@@ -380,7 +442,7 @@ static func _mantle(s: Soldier, delta: float) -> void:
 ## Takes hold of a ladder when walking into it, or out over the edge at its top.
 static func _try_ladder(s: Soldier, wish: Vector3) -> bool:
 	var st := s.state
-	if st.ladder_wait > 0.0 or st.busy() or wish.length() < .3:
+	if st.prone_amount > 0.0 or st.ladder_wait > 0.0 or st.busy() or wish.length() < .3:
 		return false
 	var ladders: Array[Ladder] = s.game.level.ladders
 	for i in ladders.size():

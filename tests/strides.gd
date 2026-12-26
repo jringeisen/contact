@@ -96,6 +96,8 @@ func _ready() -> void:
 		var turn := 0.0
 		var dice := RandomNumberGenerator.new()  # its own, so that a new sound elsewhere does not change the walk
 		dice.seed = 3
+		var lying := RandomNumberGenerator.new()
+		lying.seed = 5
 		for t in 3600:
 			if t % 24 == 0:
 				p.cmd.move = Vector2(dice.randi_range(-1, 1), dice.randi_range(-1, 1))
@@ -106,6 +108,8 @@ func _ready() -> void:
 				p.cmd.fire = dice.randf() < .3
 				p.cmd.slot = int(dice.randf() < .15)
 				turn = dice.randf_range(-.06, .06)
+			if t % 72 == 0:
+				p.cmd.prone = lying.randf() < .3
 			p.cmd.jump = t % 97 == 0
 			p.cmd.yaw += turn
 			p.cmd.pitch = sin(t * .013) * .9
@@ -114,7 +118,7 @@ func _ready() -> void:
 				was = {}
 			await get_tree().physics_frame
 			v._process(1 / 60.0)
-			if a.state.aim_amount == 1 and not a.state.reloading() and not a.state.busy() and v._aim > .97:
+			if a.state.aim_amount == 1 and not a.state.reloading() and not a.state.busy() and v._aim > .97 and a.state.prone_amount == 0.0:
 				off = maxf(off, (-v.rifle.basis.orthonormalized().z).angle_to(Basis.from_euler(Vector3(a.state.pitch, 0, 0)) * Vector3.FORWARD))
 			var at := {"left foot": v._feet[0].position, "right foot": v._feet[1].position, "head": v._pelvis.transform * v._torso.transform * v._head.position, "hips": v._pelvis.position,
 					"left hand": v._body.hands[0].position, "right hand": v._body.hands[1].position}

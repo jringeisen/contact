@@ -318,8 +318,7 @@ func _look_for_enemies() -> void:
 
 func can_see(s: Soldier) -> bool:
 	var space := me.get_world_3d().direct_space_state
-	for h: float in [s.eye_height(), s.height() * 0.55]:
-		var at := s.global_position + Vector3.UP * h
+	for at: Vector3 in [s.eye(), s.heart(.55)]:
 		var q := PhysicsRayQueryParameters3D.create(me.eye(), at, Soldier.LAYER_WORLD)
 		if space.intersect_ray(q).is_empty() and not game.smoky(me.eye(), at):
 			return true
@@ -328,7 +327,7 @@ func can_see(s: Soldier) -> bool:
 
 func _fight(c: PlayerCommand, delta: float) -> void:
 	_shoot(c, delta)
-	var dist := me.eye().distance_to(_target.global_position + Vector3.UP * _target.height() * 0.68)
+	var dist := me.eye().distance_to(_target.heart())
 	_strafe_time -= delta
 	if _strafe_time <= 0.0:
 		_strafe_time = _rng.randf_range(0.5, 1.4)
@@ -345,7 +344,7 @@ func _fight(c: PlayerCommand, delta: float) -> void:
 
 ## Turns to the enemy in sight and fires in bursts once it has reacted.
 func _shoot(c: PlayerCommand, delta: float) -> void:
-	var aim_at := _target.global_position + Vector3.UP * _target.height() * 0.68
+	var aim_at := _target.heart()
 	var dist := me.eye().distance_to(aim_at)
 	_error_time -= delta
 	if _error_time <= 0.0:

@@ -435,6 +435,17 @@ func _steady(a: Soldier, e: Soldier, sup: Support) -> void:
 		await ticks(1)
 	var went := hands._sight.x - before.x
 	check(went > .5 and went < 1.0, "going part of the way with them (%.2f of 1.5 m)" % went)
+	# Someone lying down can be hit, and a near miss counts for them as well.
+	e.state.crouch_amount = 1.0
+	e.state.prone_amount = 1.0
+	var eye := a.eye()
+	var dir := (e.along_body(.5) - eye).normalized()
+	check(Soldier._meet_body(eye, dir, e.global_position, e.height(), e.lie()) < INF, "a body on the ground can be hit from the air")
+	var miss := e.along_body(.1) + e.lie().cross(dir).normalized() * (Soldier.LIE_RADIUS + .15)
+	var past := (miss - eye).normalized()
+	check(Soldier._meet_body(eye, past, e.global_position, e.height(), e.lie()) == INF and Soldier._meet_body(eye, past, e.global_position, e.height(), e.lie(), .25) < INF, "and a near miss counts for it too")
+	e.state.prone_amount = 0.0
+	e.state.crouch_amount = 0.0
 	e.global_position = home
 	e.reset_physics_interpolation()
 	hands.queue_free()

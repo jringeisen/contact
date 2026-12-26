@@ -4,7 +4,7 @@ extends RefCounted
 ## the host, and the state of the match back.
 
 const SEND_AGAIN := 8  ## commands in each packet, so one lost packet loses nothing
-const FLAGS := ["fire", "aim", "sprint", "crouch", "jump", "reload", "grenade", "melee", "jump_held", "slide", "special"]
+const FLAGS := ["fire", "aim", "sprint", "crouch", "jump", "reload", "grenade", "melee", "jump_held", "slide", "special", "prone"]
 
 
 ## `commands` is [[number, PlayerCommand], ...] with numbers one apart.
@@ -85,6 +85,10 @@ static func pack_match(round_id: int, m: Match, me: Soldier, done: int) -> Packe
 		b.put_u8(mini(st.kills, 255))
 		b.put_u8(mini(st.deaths, 255))
 		b.put_u8(st.move)
+		b.put_u8(int(st.prone_amount * 255))
+		b.put_u8(int(st.mount * 255))
+		b.put_half(st.lie_yaw)
+		b.put_half(st.lie_rise)
 	b.put_u8(m.points.size())
 	for p in m.points:
 		b.put_u8((p.team + 1) | int(p.here[0] > 0) << 2 | int(p.here[1] > 0) << 3)
@@ -96,7 +100,7 @@ static func pack_match(round_id: int, m: Match, me: Soldier, done: int) -> Packe
 
 ## {tick, score, soldiers: [{...}], points: [{...}], done, me}, or empty if it is from another round.
 static func unpack_match(data: PackedByteArray, round_id: int, count: int) -> Dictionary:
-	if data.size() < 8 + count * 36 + 9 or data[0] != round_id or data[7] != count:
+	if data.size() < 8 + count * 42 + 9 or data[0] != round_id or data[7] != count:
 		return {}
 	var b := StreamPeerBuffer.new()
 	b.data_array = data
@@ -115,6 +119,10 @@ static func unpack_match(data: PackedByteArray, round_id: int, count: int) -> Di
 		row.kills = b.get_u8()
 		row.deaths = b.get_u8()
 		row.move = mini(b.get_u8(), PlayerState.Move.ABOARD)
+		row.prone_amount = b.get_u8() / 255.0
+		row.mount = b.get_u8() / 255.0
+		row.lie_yaw = b.get_half()
+		row.lie_rise = b.get_half()
 		out.soldiers.append(row)
 	var points := b.get_u8()
 	if b.get_available_bytes() < points * 3 + 8:
