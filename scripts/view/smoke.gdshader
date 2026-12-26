@@ -17,7 +17,7 @@ uniform float radius = 1.0;
 uniform float thick = 1.0;
 uniform float age = 0.0;
 uniform vec3 sun_way = vec3(0.0, 1.0, 0.0);
-uniform vec3 sun_light : source_color = vec3(1.0);
+uniform vec3 sun_light = vec3(1.0);  // no colour hint: the number is right as it is
 uniform float baked = 0.0;  // 1 where the level's light is known
 uniform vec3 plain_light = vec3(0.6);
 
@@ -62,7 +62,11 @@ void fragment() {
 	float len = (to - from) / float(STEPS);
 	// Starting each line a little further along hides the steps.
 	float t = from + len * fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
-	vec3 round_light = mix(plain_light, light_at(middle, vec3(0.0), vec3(0.0, 1.0, 0.0)) * 0.6 + light_at(middle, vec3(0.0), -dir) * 0.6, baked);
+	// The room's light a little above the can, from around it: at the floor there is next to none.
+	vec3 lamp = middle + vec3(0.0, min(1.6, max(0.4, (high.y - middle.y) * 0.5)), 0.0);
+	vec3 side = normalize(vec3(-dir.x, 0.001, -dir.z));
+	vec3 around = light_at(lamp, vec3(0.0), vec3(0.0, 1.0, 0.0)) + light_at(lamp, vec3(0.0), side) + light_at(lamp, vec3(0.0), vec3(-side.z, 0.0, side.x));
+	vec3 round_light = mix(plain_light, around * 0.6 + 0.01, baked);
 	float clear = 1.0;
 	vec3 sum = vec3(0.0);
 	for (int i = 0; i < STEPS; i++) {
@@ -78,5 +82,10 @@ void fragment() {
 		t += len;
 	}
 	ALPHA = 1.0 - clear;
-	ALBEDO = 0.62 * sum / max(ALPHA, 0.001);
+	vec3 colour = 0.62 * sum / max(ALPHA, 0.001);
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	// OpenGL (Intel Macs) expects ALBEDO as sRGB, the others linear.
+	colour = mix(colour * 12.92, 1.055 * pow(max(colour, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), colour));
+#endif
+	ALBEDO = colour;
 }

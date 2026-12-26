@@ -199,6 +199,21 @@ func host() -> void:
 	await hear("threw")
 	check(thrown == [1, 1], "sees their grenade fly and go off")
 
+	# Smoke and flash. They choose smoke, pay for it as they throw it, and both have the same cloud.
+	await hear("chose_smoke")
+	put(her, Vector3(-44, .05, -28), PI)
+	say("smoke")
+	await hear("smoked")
+	check(m.smokes.size() == 1 and her.state.specials == 0 and her.state.grenades == 1, "they throw smoke")
+	say("cloud", [m.smokes[0].at, m.smokes[0].began, m.smokes[0].low, m.smokes[0].high] if m.smokes else [])
+	await hear("saw_cloud")
+	check(her.next_kit.get("throw", her.kit.get("throw")) == "frag" and her.next_kit.gear == {"face": "mask_skull"}, "and tell us what they wear")
+	m.smokes.clear()
+	m._flash(her.eye() + her.view_basis() * Vector3(0, 0, -3), me)
+	check(her.state.blind > 3, "a flash blinds them (%.1f s)" % her.state.blind)
+	say("flash")
+	await hear("saw_flash")
+
 	# A rocket each way: theirs brings down a helicopter, and then ours is seen by them.
 	put(her, Vector3(-44, .05, -28), PI)
 	put(me, Vector3(44, .05, 25), 0)
@@ -285,6 +300,7 @@ func host() -> void:
 	her = m.soldiers[1]
 	var b := m.points[1]
 	check(m.points.size() == 3 and m.score_limit == Modes.limit("points"), "a round for three points")
+	check(her.state.health == 125 and her.state.rewards == [0, 1, 0, 0] and me.state.health == 100, "they paid for armor and an airstrike")
 	put(me, level_end(0), 0)
 	put(her, foothold(b), 0)
 	say("points")
@@ -438,6 +454,37 @@ func join(args: PackedStringArray) -> void:
 	check(me.state.grenades == 1, "one grenade left")
 	say("threw")
 
+	Profile.money = 12_200
+	Profile.buy_gear("mask_skull")
+	Profile.choose_throw("smoke")
+	game._on_armory_closed()
+	await wait(.5)
+	Profile.money = 200
+	say("chose_smoke")
+	await hear("smoke")
+	check(await until(func() -> bool: return me.state.specials == 1 and me.state.grenades == 1, 4), "carries smoke from the next spawn")
+	check(me.kit.gear == {"face": "mask_skull"}, "and wears a mask")
+	seen[0] = 0
+	seen[1] = 0
+	await wait(.5)
+	before = r.corrections
+	key(KEY_F, true)
+	await wait(.6)
+	key(KEY_F, false)
+	check(await until(func() -> bool: return r.smokes.size() == 1, 6), "own smoke goes off")
+	await wait(.5)
+	check(seen == [1, 0] and r.grenades.is_empty() and Profile.money == 50, "once, and paid for once ($%d left)" % Profile.money)
+	check(r.corrections == before, "with nothing to correct")
+	say("smoked")
+	var cloud: Array = await hear("cloud")
+	check(cloud == [r.smokes[0].at, r.smokes[0].began, r.smokes[0].low, r.smokes[0].high], "and it is the same cloud")
+	say("saw_cloud")
+	await hear("flash")
+	check(await until(func() -> bool: return me.state.blind > 2.0, 3), "is blinded by a flash")
+	check(await until(func() -> bool: return me.state.blind == 0.0, 5), "and sees again")
+	Profile.choose_throw("frag")
+	say("saw_flash")
+
 	await hear("launcher")
 	Profile.money = 99999
 	Profile.buy("rpg7")
@@ -550,12 +597,19 @@ func join(args: PackedStringArray) -> void:
 	check(await until(func() -> bool: return r.over, 10), "sees the round end")
 	check(Profile.money == purse + 250, "is paid for finishing")
 	check(await until(func() -> bool: return game.current == null, 10) and game.menu._screen == game.menu.show_lobby, "goes back to the lobby")
+	Profile.money = 5000
+	Profile.buy_boost("armor")
+	Profile.buy_boost("airstrike")
+	game._on_armory_closed()
+	await wait(.4)
 	say("in_lobby")
 
 	await hear("points")
 	check(await until(func() -> bool: return game.current != null and game.current.points.size() == 3, 10), "is in a round for three points")
 	r = game.current
 	me = game.player
+	check(await until(func() -> bool: return me.state.health == 125 and me.state.rewards == [0, 1, 0, 0], 4), "with the armor and the airstrike they paid for")
+	check(Profile.boosts.is_empty(), "which are used up")
 	check(s.lobby.mode == "points" and r.score_limit == Modes.limit("points"), "as the host chose")
 	var turns := []
 	r.point_changed.connect(func(p: ControlPoint, team: int, by: Array) -> void:

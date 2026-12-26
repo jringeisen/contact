@@ -140,7 +140,7 @@ func _ready() -> void:
 		"warn": func() -> void: game.current.throw_grenade(game.current.soldiers[-1], p.global_position + Vector3(4, .3, -2), Vector3.ZERO, 1.4),
 	}
 	# Smoke in the open between the player and an enemy, from inside it, and indoors; and a flash wearing off.
-	for shot: Array in [["smoke", Vector3(-34, .05, 9.0), -PI / 2 - .1, Vector3(-26, .1, 10)], ["smoke_in", Vector3(-27.5, .05, 9.8), -PI / 2 - .1, Vector3(-26, .1, 10)], ["smoke_room", Vector3(-11.5, .05, 1), -PI / 2 - .1, Vector3(-4, .1, 1.5)]]:
+	for shot: Array in [["smoke", Vector3(-26, .05, -22), -PI / 2 + .1, Vector3(-15, .1, -22.5)], ["smoke_in", Vector3(-17.5, .05, -22), -PI / 2 + .1, Vector3(-15, .1, -22.5)], ["smoke_room", Vector3(-11.5, .05, 1), -PI / 2 - .1, Vector3(-4, .1, 1.5)]]:
 		if shot[0] in only:
 			game.current.smokes.clear()
 			_pose_enemy(Vector3(-20, .05, 11.3), PI / 2)
@@ -148,6 +148,20 @@ func _ready() -> void:
 			game.current.go_off("smoke", shot[3], p)
 			await frames(200)
 			await save(shot[0])
+	if "dressed" in only:  # everything bought, on the player on someone else, and as the one who shot the player
+		var gun := func(id: String, finish: String, stars: int) -> Array: return [id, {"attachments": {}, "marks": {}, "finish": finish, "stars": stars}]
+		p.carry_next([gun.call("m4", "tiger", 3), p.loadout()[1], Shop.allowed_kit({"throw": "flash", "gear": {"g": "gloves_red"}})])
+		place.call(Vector3(-34, .05, 9.0), -PI / 2 - .1, -.02)
+		game.current.spawned.emit(p)
+		var o: Soldier = game.current.soldiers[-1]
+		o.carry_next([gun.call("ak47", "gold", 2), o.loadout()[1], Shop.allowed_kit({"gear": {"a": "cover_digital", "b": "mask_skull", "c": "gloves_red", "d": "patch_star"}})])
+		o.spawn(Vector3(-31.2, .05, 8.7), PI / 2)
+		game.current.spawned.emit(o)
+		await frames(60)
+		await save("dressed")
+		game.current.apply_damage(p, o, 500, false)
+		await frames(20)
+		await save("dressed_killer")
 	if "blinded" in only:
 		game.current.go_off("flash", p.eye() - p.view_basis().z * 4.0, p)
 		await frames(150)

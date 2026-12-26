@@ -99,6 +99,7 @@ static func file_colours(m: StandardMaterial3D) -> Material:
 ## A gun's own material with a finish over it (see Shop). `mat` may be shared, so it is copied.
 static func finished(mat: StandardMaterial3D, finish: String) -> ShaderMaterial:
 	var m: StandardMaterial3D = mat.duplicate()
+	m.remove_meta("lit")  # the copy has the bare gun's stand-in
 	m.set_meta("finish", finish)
 	var s := _stand_in(m, false, true)
 	s.set_meta("plain", m)

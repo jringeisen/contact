@@ -90,10 +90,11 @@ func rehearse(at: Vector3, right: Vector3) -> void:
 	launch(at, at, right)
 
 
-## Takes away everything there is.
+## Takes away everything there is, but for smoke that is really there.
 func clear() -> void:
 	for c in get_children():
-		c.queue_free()
+		if not c is SmokeView:
+			c.queue_free()
 	_marks.clear()
 	_shells.clear()
 	_trail = null
