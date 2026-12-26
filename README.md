@@ -3,7 +3,7 @@
 **To play:** download the newest zip from the Releases page of this repository, open it, and move Contact to your Applications folder. It needs a Mac, Apple or Intel.
 
 A first-person shooter for the Mac, built with [Godot 4.7.2](https://godotengine.org) and GDScript.
-This version has one level (Kestrel Yard), thirteen long guns and three pistols to buy and upgrade, grenades, melee, rewards for kills in a row, bots, and play together over a network.
+This version has two levels (Kestrel Yard, a rail freight yard, and Talon Down, a desert town with a downed helicopter), thirteen long guns and three pistols to buy and upgrade, grenades, melee, rewards for kills in a row, bots, and play together over a network.
 
 ## Work on it
 
@@ -50,8 +50,10 @@ Everything runs 60 times a second whatever the frame rate.
 
 - Set its numbers in `_init`: `half`, `lid`, `walk_top`, `sky`, `circle`, `lane`. They are explained at the top of `level.gd`. The minimap, respawns, bots and rewards read them.
 - Fill in `_build` (which also fills `spawns`), `_backdrop`, `_light` and `_patrol`.
-- Take its picture for the level screen, and crop it to 840 x 480 as `pictures/<id>.jpg`: `LEVEL=<id> godot --path . res://tests/shots.tscn -- <folder> card`.
-- `LEVEL=<id>` before a test runs it there. `flow`, `map`, `bench` and `enemies.tscn -- ways` suit any level; the others stand soldiers at places in Kestrel Yard.
+- Take its picture for the level screen, 840 x 480, as `pictures/<id>.jpg`: `LEVEL=<id> godot --path . res://tests/look.tscn -- <folder> "card=<eye x,y,z>><target x,y,z>"`, or the menu's view with `res://tests/shots.tscn -- <folder> card`.
+- `LEVEL=<id>` before a test runs it there. `flow`, `map`, `bench`, `perf`, `enemies.tscn -- ways high`, `streaks.tscn -- worth 14` and `together.py` suit any level; the others stand soldiers at places in Kestrel Yard. `levels` goes back and forth between all of them.
+- To see a place as a player does: `res://tests/shots.tscn -- <folder> at=<name>:<x>,<y>,<z>,<yaw>,<pitch>`, with `--fixed-fps 60`.
+- For small round things such as sandbags, turn `casts` off and add a `shade`, a box that only casts the shadow. They cost far less that way.
 
 Only one level exists at a time. `Game._use_level` swaps it, behind the menu when one is picked. When playing together the host picks, and everyone else's game builds the same one.
 
@@ -171,6 +173,6 @@ Install the 4.7.2 export templates in Godot, then:
 
 Then, on a Mac with the Developer ID certificate, sign it and have Apple scan it, so that it opens without a warning:
 
-    tools/sign-mac.sh Contact-mac.zip Contact-0.17.0.zip
+    tools/sign-mac.sh Contact-mac.zip Contact-0.18.0.zip
 
-The signed zip goes on this repository's Releases page, under a tag such as `v0.17.0`.
+The signed zip goes on this repository's Releases page, under a tag such as `v0.18.0`.

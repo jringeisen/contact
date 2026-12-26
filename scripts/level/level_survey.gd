@@ -46,18 +46,17 @@ static func of(level: Level) -> LevelSurvey:
 static func make(level: Level) -> void:
 	var tree := level.get_tree()
 	var world := level.get_world_3d()
-	# The ways of a level that was just taken away last until the next tick.
-	await tree.physics_frame
-	await tree.physics_frame
-	var waited := 0
+	var late := Time.get_ticks_msec() + 15000
 	while is_instance_valid(level) and not level.walkable():
-		waited += 1
-		if waited == 300:
+		if Time.get_ticks_msec() > late:
 			push_error("%s: bots cannot walk from one end to the other" % level.id)
+			late += 1000000
 		await tree.physics_frame
+	if not is_instance_valid(level):
+		return
 	var made := LevelSurvey.new()
 	made._level = level
-	if is_instance_valid(level) and await made._measure(tree, world.direct_space_state, world.navigation_map):
+	if await made._measure(tree, world.direct_space_state, world.navigation_map):
 		level.survey = made
 
 

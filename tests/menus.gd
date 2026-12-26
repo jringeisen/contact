@@ -23,6 +23,8 @@ func _ready() -> void:
 	get_viewport().disable_3d = true  # only the menus matter here
 	Settings.player_name = "Jon"
 	await shot("start")
+	game.menu.show_levels()
+	await shot("levels")
 	game.menu.show_together()
 	await shot("together_looking")
 	game.session.finder._heard("192.168.1.20", JSON.stringify({"name": "Sam", "port": 24650, "key": 7, "version": Session.version()}))

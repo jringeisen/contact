@@ -42,6 +42,7 @@ var roof: Material
 var yellow: Material
 var dark_paint: Material
 var glass: Material
+var _region: NavigationRegion3D
 var _rng := RandomNumberGenerator.new()
 
 
@@ -114,10 +115,14 @@ func inside(at: Vector3) -> Vector3:
 	return Vector3(clampf(at.x, -half.x, half.x), at.y, clampf(at.z, -half.y, half.y))
 
 
-## Whether the ways are ready, so that bots can walk from one end to the other.
+## Whether the ways are ready, so that bots can walk from one end to the other. For some
+## ticks the server still answers with those of the level before.
 func walkable() -> bool:
+	var map := get_world_3d().navigation_map
 	var to: Vector3 = spawns[1][0].origin
-	var path := NavigationServer3D.map_get_path(get_world_3d().navigation_map, spawns[0][0].origin, to, true)
+	if NavigationServer3D.map_get_iteration_id(map) == 0 or NavigationServer3D.map_get_closest_point_owner(map, to) != _region.get_rid():
+		return false
+	var path := NavigationServer3D.map_get_path(map, spawns[0][0].origin, to, true)
 	return path.size() > 0 and path[-1].distance_to(to) < 1.5
 
 
@@ -157,12 +162,12 @@ func _navigation() -> void:
 	nav.agent_max_climb = .3
 	nav.agent_max_slope = 44
 	nav.filter_baking_aabb = AABB(Vector3(-half.x, -.5, -half.y), Vector3(half.x * 2, walk_top + .5, half.y * 2))
-	var region := NavigationRegion3D.new()
-	add_child(region)
+	_region = NavigationRegion3D.new()
+	add_child(_region)
 	var source := NavigationMeshSourceGeometryData3D.new()
 	NavigationServer3D.parse_source_geometry_data(nav, source, self)
 	NavigationServer3D.bake_from_source_geometry_data(nav, source)
-	region.navigation_mesh = nav
+	_region.navigation_mesh = nav
 
 
 # --- Light ------------------------------------------------------------------

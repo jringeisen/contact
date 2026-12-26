@@ -482,7 +482,10 @@ func _crash() -> void:
 	# And pushed up in front of the nose.
 	var nose := lies * Vector3(0, 0, -7.6)
 	_berm(PackedVector3Array([nose - way * 2.4 + across * 3.1, nose - way * .3 + across * 2.0, nose + way * .7, nose - way * .3 - across * 2.0, nose - way * 2.4 - across * 3.1]), 1.6, .86)
-	_berm(PackedVector3Array([Vector3(-5.6, 0, -4.4), Vector3(-4.2, 0, -3.3), Vector3(-2.7, 0, -4.0)]), 1.3, .9)
+	# Banks beside the foot of the boom, so that one steps on to it from the end.
+	for side: float in [-1.0, 1.0]:
+		var foot := Vector3(-4.0, 0, -4.4) + Vector3(.86, 0, -.52) * side * 1.45
+		_berm(PackedVector3Array([foot + Vector3(.2, 0, .34), foot + Vector3(-.95, 0, -1.55), foot + Vector3(-2.0, 0, -3.3)]), 1.1, .9)
 	# Pieces thrown clear.
 	var olive := Materials.get_material("paint", Color(.24, .27, .20), 2.0)
 	for p: Array in [[8.8, -8.9, .5, 1.5], [12.4, -6.0, 2.0, 1.1], [3.4, -8.4, 1.1, .9], [-8.6, -.6, .2, 1.0], [2.2, 7.6, .9, 1.3], [-11.0, 5.0, 2.6, .8], [14.4, -2.2, .3, .9]]:
@@ -582,12 +585,15 @@ func _rubble(xf: Transform3D, r: float, mat: Material) -> void:
 
 ## Courses of filled bags, `n` long and `high` up: waist-high cover.
 func _sandbags(xf: Transform3D, n: int, high: int) -> void:
+	b.casts = false
 	for y in high:
 		for i in n - (y % 2):
 			var x := (i - (n - 1) / 2.0 + .5 * (y % 2)) * .58
 			for z: float in ([-.17, .17] if y < 2 else [0.0]):
 				b.mesh(bags, _bag, xf * Transform3D(Basis(Vector3.UP, _rng.randf_range(-.09, .09)) * Basis.from_scale(Vector3(.64, .28, .40)), Vector3(x, .12 + y * .225, z + _rng.randf_range(-.02, .02))))
-	b.solid("fabric", xf * Transform3D(Basis.IDENTITY, Vector3(0, high * .1125 + .01, 0)), Vector3(n * .58 + .04, high * .225 + .04, .55))
+	b.casts = true
+	b.shade(bags, xf * Transform3D(Basis.IDENTITY, Vector3(0, high * .1125 - .01, 0)), Vector3(n * .58 - .12, high * .225 - .02, .40))
+	b.solid("dirt", xf * Transform3D(Basis.IDENTITY, Vector3(0, high * .1125 + .01, 0)), Vector3(n * .58 + .04, high * .225 + .04, .55))
 
 
 func _awning(xf: Transform3D, x: float, z: float, wide: float, deep: float, mat: Material) -> void:

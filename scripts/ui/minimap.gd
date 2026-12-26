@@ -15,6 +15,7 @@ var input: LocalInput
 var _sweeps := {}  ## recon Support -> sweeps shown
 var pings := {}  ## enemy -> [where they fired, age]
 
+var _half: Vector2  ## of the level. The last frame of a round may come after the level is gone.
 var _picture := SubViewport.new()
 
 
@@ -34,19 +35,20 @@ func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
 	custom_minimum_size = Vector2.ONE * RADIUS * 2
 	size = custom_minimum_size
+	_half = game.level.half
 	# The level never changes, so its plan is drawn once and then reused.
 	_picture.size = Vector2i(_span() * PX_PER_M)
 	_picture.disable_3d = true
 	_picture.render_target_update_mode = SubViewport.UPDATE_ONCE
 	add_child(_picture)
 	var plan := Plan.new()
-	plan.half = game.level.half
+	plan.half = _half
 	plan.shapes = _footprints()
 	_picture.add_child(plan)
 
 
 func _span() -> Vector2:
-	return (game.level.half + Vector2.ONE * BORDER) * 2
+	return (_half + Vector2.ONE * BORDER) * 2
 
 
 ## Ground outline of everything that blocks a person: [polygon, height], lowest first.

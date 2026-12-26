@@ -34,6 +34,12 @@ func _ready() -> void:
 	while LevelSurvey.of(level) == null:
 		await get_tree().physics_frame
 	space = get_world_3d().direct_space_state
+	var missing := 0
+	for body in level.find_children("*", "StaticBody3D", true, false):
+		var kind: String = body.get_meta("surface", "hard")
+		if not ResourceLoader.exists("res://audio/step_%s0.wav" % ("" if kind == "hard" else kind + "_")):
+			print("FAIL  no footstep sound for ", kind)
+			missing += 1
 	var survey := LevelSurvey.of(level)
 	var w := int(level.half.x)
 	var d := int(level.half.y)
@@ -131,4 +137,4 @@ func _ready() -> void:
 				row += "3" if solid(at + Vector3.UP * 2.3) else ("2" if solid(at + Vector3.UP * 1.3) else ("1" if solid(at + Vector3.UP * .6) else "0"))
 			rows.append(row)
 		FileAccess.open(args[0], FileAccess.WRITE).store_string(JSON.stringify({"plan": rows, "open": open, "walls": kept, "cross": cross, "longest": longest}))
-	get_tree().quit()
+	get_tree().quit(mini(missing, 1))

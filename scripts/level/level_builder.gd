@@ -9,6 +9,7 @@ var root: Node3D
 var casts := true  ## whether the next pieces cast a shadow; turn off for flat trim on something that does
 var _tools := {}
 var _trim := {}  ## the same, for pieces that cast none
+var _shades := {}  ## seen by nothing but the sun
 var _bodies := {}
 var _axis := 0  ## world axis the current face looks along
 
@@ -18,7 +19,10 @@ func _init(p_root: Node3D) -> void:
 
 
 func _tool(mat: Material) -> SurfaceTool:
-	var tools := _tools if casts else _trim
+	return _tool_in(_tools if casts else _trim, mat)
+
+
+func _tool_in(tools: Dictionary, mat: Material) -> SurfaceTool:
 	if not tools.has(mat):
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -48,7 +52,17 @@ func _kind(mat: Material) -> String:
 
 ## A box centred on xf.
 func box(mat: Material, xf: Transform3D, size: Vector3, collide := true) -> void:
-	var st := _tool(mat)
+	_box(_tool(mat), xf, size)
+	if collide:
+		solid(_kind(mat), xf, size)
+
+
+## The shadow of a box, without the box: a cheap stand-in for something round drawn with `casts` off.
+func shade(mat: Material, xf: Transform3D, size: Vector3) -> void:
+	_box(_tool_in(_shades, mat), xf, size)
+
+
+func _box(st: SurfaceTool, xf: Transform3D, size: Vector3) -> void:
 	var h := size / 2
 	for axis in 3:
 		for side: float in [-1.0, 1.0]:
@@ -64,8 +78,6 @@ func box(mat: Material, xf: Transform3D, size: Vector3, collide := true) -> void
 			st.set_normal((xf.basis * n).normalized())
 			for i: int in [0, 2, 1, 0, 3, 2]:
 				_corner(st, xf * q[i])
-	if collide:
-		solid(_kind(mat), xf, size)
 
 
 ## Picks which way the texture is laid on the next face: flat along the nearest
@@ -179,6 +191,7 @@ func bar(mat: Material, p: Vector3, q: Vector3, thick: float) -> void:
 func finish() -> void:
 	_emit(_tools, GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
 	_emit(_trim, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+	_emit(_shades, GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY)
 
 
 func _emit(tools: Dictionary, shadow: GeometryInstance3D.ShadowCastingSetting) -> void:
