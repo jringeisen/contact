@@ -200,8 +200,11 @@ func carry(m: Match) -> void:
 		_event(["support_ended", sup.id, by.state.id if by else -1]))
 	m.support_hit.connect(func(by: Soldier, down: bool) -> void:
 		_event(["support_hit", down], func(p: Dictionary) -> bool: return p.seat == by.state.id))
+	m.support_hurt.connect(func(sup: Support) -> void:
+		_event(["support_hurt", sup.id, sup.health], func(p: Dictionary) -> bool: return p.seat == sup.owner.state.id))
 	m.support_fired.connect(func(sup: Support, from: Vector3, to: Vector3, normal: Vector3, kind: String) -> void:
-		_event(["support_fired", sup.id, from, to, normal, kind], Callable(), SHOTS))
+		# A gunner's own computer shows their shots at once.
+		_event(["support_fired", sup.id, from, to, normal, kind], func(p: Dictionary) -> bool: return not sup.crewed or p.seat != sup.owner.state.id, SHOTS))
 	m.incoming.connect(func(f: Support.Falling) -> void:
 		_event(["incoming", f.at, f.lands, f.by.state.id, f.kind]))
 	m.point_changed.connect(func(p: ControlPoint, team: int, by: Array) -> void:
@@ -213,7 +216,7 @@ func carry(m: Match) -> void:
 
 
 func _support(sup: Support) -> Array:
-	return ["support", sup.id, sup.kind, sup.owner.state.id, sup.began, sup.at, sup.along]
+	return ["support", sup.id, sup.kind, sup.owner.state.id, sup.began, sup.at, sup.along, sup.crewed]
 
 
 func _send_state() -> void:
@@ -529,11 +532,16 @@ func _happened(tick: int, e: Array) -> void:
 		"earned":
 			r.reward_earned.emit(r.me, e[1])
 		"support":
-			r.show_support(e[1], e[2], all[e[3]], e[4], e[5], e[6])
+			r.show_support(e[1], e[2], all[e[3]], e[4], e[5], e[6], e[7])
 		"support_ended":
 			r.at_tick(tick, r.end_support.bind(e[1], all[e[2]] if e[2] >= 0 else null))
 		"support_hit":
 			r.support_hit.emit(r.me, e[1])
+		"support_hurt":
+			for sup in r.supports:
+				if sup.id == e[1]:
+					sup.health = e[2]
+					r.support_hurt.emit(sup)
 		"support_fired":
 			r.at_tick(tick, func() -> void:
 				for sup in r.supports:

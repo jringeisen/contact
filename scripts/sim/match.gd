@@ -16,6 +16,7 @@ signal reward_earned(soldier: Soldier, kind: int)
 signal support_called(sup: Support)
 signal support_ended(sup: Support, by: Soldier)  ## `by` shot it down, or null
 signal support_hit(shooter: Soldier, down: bool)
+signal support_hurt(sup: Support)  ## one with a gunner in it has lost health
 signal support_fired(sup: Support, from: Vector3, to: Vector3, normal: Vector3, kind: String)
 signal incoming(f: Support.Falling)
 signal rocket_launched(rocket: Rocket)
@@ -105,8 +106,11 @@ func _step(delta: float) -> void:
 				for cmd: PlayerCommand in brain.due(s):
 					s.step(cmd, delta)
 			elif brain:
-				s.step(brain.command(delta), delta)
-			if not level.has_room(s.global_position):
+				var cmd: PlayerCommand = brain.command(delta)
+				if s.state.move == PlayerState.Move.ABOARD and brain is BotBrain:
+					cmd = PlayerCommand.new()  # it sits still until it is put down
+				s.step(cmd, delta)
+			if s.state.move != PlayerState.Move.ABOARD and not level.has_room(s.global_position):
 				rescues += 1
 				respawn(s)
 		else:
@@ -147,7 +151,7 @@ func _step_points(delta: float) -> void:
 		p.here = [0, 0]
 		var on := []
 		for s in soldiers:
-			if s.state.alive and p.inside(s.global_position):
+			if s.state.on_foot() and p.inside(s.global_position):
 				p.here[s.state.team] += 1
 				on.append(s)
 		if p.step(delta) != ControlPoint.Change.NONE:
@@ -215,9 +219,16 @@ func now() -> float:
 	return tick
 
 
+## The tick that things in the air are at for someone who was looking at tick `seen`, or -1.
+func sky_tick(seen: float) -> float:
+	return clampf(seen, tick - REMEMBER, tick) if seen >= 0.0 else float(tick)
+
+
 ## Calls in something earned earlier. Nothing happens if there is none, or no place for it.
 func use_reward(s: Soldier, kind: int) -> void:
 	if over or not s.state.alive or s.state.rewards[kind] <= 0:
+		return
+	if kind == Support.Kind.HELICOPTER and s.state.move == PlayerState.Move.ABOARD:
 		return
 	var at := Vector3.ZERO
 	var look := s.view_basis() * Vector3.FORWARD
@@ -234,9 +245,20 @@ func use_reward(s: Soldier, kind: int) -> void:
 	sup.began = tick
 	sup.at = at
 	sup.along = strike_line(look)
+	sup.crewed = kind == Support.Kind.HELICOPTER and not s.state.is_bot
 	supports.append(sup)
 	support_called.emit(sup)
 	sup.start(self)
+	if sup.crewed:
+		s.board()
+
+
+## Sets a gunner down where they got on, or at a safe place if that one is taken or watched.
+func put_down(s: Soldier) -> void:
+	var spot := Transform3D(Basis(Vector3.UP, s.left_yaw), s.left_at)
+	if s.left_at == Vector3.INF or _watched(s.left_at, s.state.team) or not s.fits(s.left_at, Soldier.STAND_HEIGHT, Soldier.LAYER_WORLD | Soldier.LAYER_SOLDIER):
+		spot = _pick_spawn(s)
+	s.alight(spot.origin, spot.basis.get_euler().y)
 
 
 ## Where on the ground an airstrike goes when called looking this way, or INF.
@@ -274,9 +296,14 @@ func hurt_support(sup: Support, amount: float, by: Soldier) -> void:
 		return
 	sup.health -= amount
 	support_hit.emit(by, sup.health <= 0.0)
+	if sup.crewed:
+		support_hurt.emit(sup)
 	if sup.health <= 0.0:
+		var gunner := sup.owner if sup.owner.ride() == sup else null
 		supports.erase(sup)
 		support_ended.emit(sup, by)
+		if gunner:  # goes down with it
+			apply_damage(gunner, by, PlayerState.MAX_HEALTH * 10, false, "shot_down")
 
 
 func clear(from: Vector3, to: Vector3) -> bool:
@@ -294,7 +321,7 @@ func explode(at: Vector3, by: Soldier, rule := {}, how := "grenade", spare := fa
 	exploded.emit(at, frag.radius_m / Armory.equipment("frag").radius_m)
 	var space := get_world_3d().direct_space_state
 	for s in soldiers:
-		if not s.state.alive or (s.state.team == by.state.team and (s != by or spare)):
+		if not s.state.on_foot() or (s.state.team == by.state.team and (s != by or spare)):
 			continue
 		var feet := s.global_position
 		var d := at.distance_to(Geometry3D.get_closest_point_to_segment(at, feet, feet + Vector3.UP * s.height()))
@@ -309,7 +336,7 @@ func explode(at: Vector3, by: Soldier, rule := {}, how := "grenade", spare := fa
 
 ## `from` is where it came from, if not the attacker's own position.
 func apply_damage(victim: Soldier, attacker: Soldier, amount: float, headshot: bool, how := "shot", from := Vector3.INF) -> void:
-	if over or not victim.state.alive:
+	if over or not (victim.state.on_foot() or (victim.state.alive and how == "shot_down")):
 		return
 	var hurt_by := victim.state.damaged_by
 	var own := attacker == victim
@@ -372,7 +399,7 @@ func _spawn_value(at: Vector3, s: Soldier) -> float:
 	var friend := 60.0
 	var value := randf() * 6.0
 	for other in soldiers:
-		if other == s or not other.state.alive:
+		if other == s or not other.state.on_foot():
 			continue
 		var d := other.global_position.distance_to(at)
 		if d < 1.8:
@@ -416,7 +443,7 @@ func _point_value(at: Vector3, team: int) -> float:
 func _watched(at: Vector3, team: int) -> bool:
 	var space := get_world_3d().direct_space_state
 	for other in soldiers:
-		if other.state.team == team or not other.state.alive:
+		if other.state.team == team or not other.state.on_foot():
 			continue
 		var beside := (at - other.global_position).cross(Vector3.UP).normalized() * .3
 		for eye: Vector3 in [other.eye(), other.eye() + beside, other.eye() - beside, other.eye() + other.velocity * .3, other.eye() + other.velocity * .8]:

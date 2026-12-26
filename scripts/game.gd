@@ -400,7 +400,7 @@ func _near_miss(from: Vector3, to: Vector3) -> void:
 
 func _on_killed(victim: Soldier, killer: Soldier, headshot: bool, how: String) -> void:
 	if killer == player and victim != player:
-		var what: String = {"grenade": "Blew up %s", "rocket": "Rocket hit %s", "melee": "Struck down %s", "airstrike": "Airstrike hit %s", "helicopter": "Helicopter hit %s", "barrage": "Barrage hit %s"}.get(how, "Headshot on %s" if headshot else "Killed %s")
+		var what: String = {"grenade": "Blew up %s", "rocket": "Rocket hit %s", "melee": "Struck down %s", "airstrike": "Airstrike hit %s", "helicopter": "Helicopter hit %s", "minigun": "Gunned down %s", "shot_down": "Shot down %s", "barrage": "Barrage hit %s"}.get(how, "Headshot on %s" if headshot else "Killed %s")
 		_earn(what % victim.state.name, "kill", "headshot_bonus" if headshot else "", how in ["shot", "rocket"], how == "rocket")
 
 

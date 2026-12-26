@@ -28,6 +28,8 @@ var _rewards := []  ## to call in, one a tick; see PlayerCommand.reward
 var choosing_strike := false  ## the airstrike key is held, to choose the place
 var strike_ok := false  ## and there is ground there; AirView says so
 var _slot := 0
+var _seat: Support  ## the helicopter being ridden in
+var _door := 0.0  ## the way its door faced when last looked
 var _wheel_at := 0  ## when the wheel last switched guns, ms
 
 
@@ -47,6 +49,7 @@ func reset_view(p_yaw: float) -> void:
 	choosing_strike = false
 	_rewards.clear()
 	_slot = 0
+	_seat = null
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -54,7 +57,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion:
 		var aim := soldier.shown_aim()
-		var zoom := lerpf(1.0, Tuning.gunplay().aim_sensitivity / soldier.weapon.aim_zoom(), aim * aim * (3 - 2 * aim))  # eased like the zoom itself
+		var zoom := lerpf(1.0, Tuning.gunplay().aim_sensitivity / soldier.aim_zoom(), aim * aim * (3 - 2 * aim))  # eased like the zoom itself
 		var k: float = BASE_SENSITIVITY * Settings.sensitivity * zoom
 		var dx: float = -event.screen_relative.x * k
 		yaw = wrapf(yaw + dx, -PI, PI)
@@ -63,6 +66,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		# What the player pulls back themselves must not settle a second time.
 		_settle.y = _less(_settle.y, dy)
 		_settle.x = _less(_settle.x, dx)
+		_stay_in_door()
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
 			KEY_SPACE:
@@ -161,6 +165,7 @@ func _process(delta: float) -> void:
 	_lag = Engine.get_physics_interpolation_fraction()
 	if soldier == null:
 		return
+	_ride()
 	var t := Tuning.gunplay()
 	_since_kick += delta
 	if _rise != Vector2.ZERO:
@@ -171,6 +176,47 @@ func _process(delta: float) -> void:
 		var back: Vector2 = _settle * (1 - exp(-delta * t.recoil_settle_rate)) if _settle.length() > .0002 else _settle
 		_settle -= back
 		_turn(-back)
+
+
+## In the gunner's seat the view is carried round with the helicopter. Getting in starts it
+## looking down at the level, and getting out turns it back to the way the soldier faces.
+func _ride() -> void:
+	var sup := soldier.ride()
+	if sup:
+		var door := sup.door_yaw(_on_screen())
+		if sup != _seat:
+			_level_out(door, -.42)
+		else:
+			yaw = wrapf(yaw + angle_difference(_door, door), -PI, PI)
+		_seat = sup
+		_door = door
+		_stay_in_door()
+	elif _seat and soldier.state.move != PlayerState.Move.ABOARD:
+		if soldier.state.alive:
+			_level_out(soldier.state.faced, 0.0)
+		_seat = null
+
+
+func _level_out(p_yaw: float, p_pitch: float) -> void:
+	yaw = p_yaw
+	pitch = p_pitch
+	_settle = Vector2.ZERO
+	_rise = Vector2.ZERO
+	_aim_toggle = false
+	_crouch_toggle = false
+
+
+func _stay_in_door() -> void:
+	var sup := soldier.ride()
+	if sup:
+		var aim := sup.hold_aim(yaw, pitch, _on_screen())
+		yaw = aim.x
+		pitch = aim.y
+
+
+## The tick that things in the air are drawn at just now.
+func _on_screen() -> float:
+	return soldier.game.now() + Engine.get_physics_interpolation_fraction() - 1.0
 
 
 func _turn(by: Vector2) -> void:

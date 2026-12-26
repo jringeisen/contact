@@ -1,7 +1,8 @@
 extends Node3D
 ## Rewards for kills in a row: earning, calling in, what each does and what stops it.
 ## Run: godot --headless --fixed-fps 60 --path . res://tests/streaks.tscn
-## With `-- worth [rounds]` it measures how many kills each one gets among ten bots.
+## With `-- worth [rounds]` it measures how many kills each one gets among ten bots, and with
+## `-- ride [rounds]` how many someone gets at the minigun who aims about as well as a person.
 
 class Hand:
 	var cmd := PlayerCommand.new()
@@ -42,10 +43,12 @@ func _ready() -> void:
 	add_child(level)
 	await ticks(5)
 	var args := OS.get_cmdline_user_args()
-	if "worth" in args:
+	if "ride" in args:
+		await ride(int(args[1]) if args.size() > 1 else 8)
+	elif "worth" in args:
 		await worth(int(args[1]) if args.size() > 1 else 12)
 	else:
-		for part: String in ["earning", "airstrike", "recon", "helicopter", "barrage", "bots", "wire"]:
+		for part: String in ["earning", "airstrike", "recon", "helicopter", "gunner", "barrage", "bots", "wire"]:
 			await call(part)
 	print("%d failures" % failures)
 	get_tree().quit(1 if failures else 0)
@@ -160,6 +163,7 @@ func recon() -> void:
 func helicopter() -> void:
 	var all := await stage(2)
 	var a: Soldier = all[0]
+	a.state.is_bot = true  # a person rides along, see `gunner`
 	a.spawn(Vector3(0, .05, 0), 0)
 	a.state.rewards[2] = 1
 	game.use_reward(a, 2)
@@ -202,6 +206,108 @@ func helicopter() -> void:
 	var to := sup.place(game.tick) - a.eye()
 	a._trace(a.eye(), to.normalized(), {})
 	check(sup.health == Tuning.streaks().helicopter_health, "but not its own side")
+
+
+## Riding in the helicopter and firing its minigun.
+func gunner() -> void:
+	var all := await stage(3)
+	var a: Soldier = all[0]
+	var e: Soldier = all[1]
+	var hand: Hand = game.brains[a]
+	var home := a.global_position
+	a.state.ammo = 17
+	a.state.rewards = [0, 0, 2, 0]
+	hand.cmd.reward = 3
+	await ticks(1)
+	hand.cmd.reward = 0
+	var sup := game.supports[0]
+	check(sup.crewed and a.ride() == sup and a.state.rewards[2] == 1, "the one who calls it gets in")
+	hand.cmd.reward = 3
+	await ticks(1)
+	hand.cmd.reward = 0
+	check(game.supports.size() == 1 and a.state.rewards[2] == 1, "and cannot call a second one from inside")
+	game.explode(a.global_position, e)
+	game.apply_damage(a, e, 500, false)
+	check(a.state.alive and a.state.health == 100, "nothing hurts them in there")
+	var shots := [0, 0]
+	game.support_fired.connect(func(_s: Support, _f: Vector3, _t: Vector3, _n: Vector3, _k: String) -> void: shots[0] += 1)
+	hand.cmd.fire = true
+	await ticks(60)
+	check(shots[0] == 0, "no firing from too far out")
+	hand.cmd.fire = false
+	await ticks(200)
+	check(shots[0] == 0, "it does not fire by itself")
+	check(a.eye().distance_to(sup.gunner_eye(game.tick, a.state.yaw, a.state.pitch)) < .3, "they are carried along with it")
+	hand.cmd.yaw = sup.door_yaw(game.tick) + PI
+	hand.cmd.pitch = 1.0
+	await ticks(1)
+	check(absf(angle_difference(a.state.yaw, sup.door_yaw(game.tick))) < Support.SWING + .02 and a.state.pitch < Support.HIGHEST + .01, "the gun cannot turn back through the door")
+	# Over a second at someone in the open.
+	var kills := a.state.kills
+	var took := 0
+	var fired_from := 0
+	hand.cmd.fire = true
+	while a.state.kills == kills and took < 900:
+		var target := e if e.state.alive else all[2] as Soldier
+		var to := target.global_position + Vector3.UP - a.eye()
+		hand.cmd.yaw = atan2(-to.x, -to.z)
+		hand.cmd.pitch = atan2(to.y, Vector2(to.x, to.z).length())
+		if fired_from == 0 and game.clear(a.eye(), target.global_position + Vector3.UP):
+			fired_from = took
+		await ticks(1)
+		took += 1
+	check(a.state.kills > kills, "kills someone in sight in %.1f s" % ((took - fired_from) / 60.0))
+	check(a.state.streak == 0, "which does not count towards the next reward")
+	shots[0] = 0
+	await ticks(60)
+	check(absi(shots[0] - int(Tuning.streaks().gunner_rounds_s)) <= 1, "%d rounds in a second" % shots[0])
+	hand.cmd.fire = false
+	for o: Soldier in all.slice(1):  # nobody to watch the place
+		o.spawn(Vector3(38 + 2 * o.state.id, .05, 28), 0)
+	while a.ride() and took < 4000:
+		await ticks(1)
+		took += 1
+	check(a.state.on_foot() and a.global_position.distance_to(home) < .3, "then they are put down where they were (%.2f m off)" % a.global_position.distance_to(home))
+	check(a.state.ammo == 17 and a.weapon == a.guns[0], "with their gun as it was")
+	hand.cmd.move = Vector2(0, 1)
+	hand.cmd.yaw = PI
+	await ticks(60)
+	check(a.global_position.distance_to(home) > 2.0, "and can walk again")
+	hand.cmd.move = Vector2.ZERO
+	await ticks(60 * 5)
+	check(game.supports.is_empty(), "and it leaves")
+	# With somebody standing in that place.
+	game.use_reward(a, 2)
+	var left := a.global_position
+	e.spawn(left, 0)
+	await ticks(60)
+	sup = game.supports[0]
+	game.put_down(a)
+	check(a.global_position.distance_to(left) > 5.0 and a.state.on_foot(), "somewhere else if that place is taken")
+	sup.began -= 60 * 60
+	await ticks(2)
+	# Shot down.
+	a.state.rewards[2] = 1
+	game.use_reward(a, 2)
+	await ticks(400)
+	var how := []
+	game.killed.connect(func(v: Soldier, k: Soldier, _h: bool, w: String) -> void: how.append([v, k, w]))
+	var before := e.state.kills
+	game.hurt_support(game.supports[0], 5000, e)
+	check(how == [[a, e, "shot_down"]] and e.state.kills == before + 1 and not a.state.alive, "whoever shoots it down gets the gunner too")
+	await ticks(60 * 5)
+	check(a.state.on_foot() and game.level.has_room(a.global_position), "who comes back on the ground")
+	# Someone who leaves the game while riding is played by a bot.
+	a.state.rewards[2] = 1
+	game.use_reward(a, 2)
+	a.state.is_bot = true
+	game.brains[a] = BotBrain.new(a, game, .5)
+	e.spawn(OPEN, 0)
+	shots[0] = 0
+	await ticks(60 * 25)
+	check(shots[0] > 20 and game.rescues == 0, "the helicopter fights by itself for someone who has left (%d rounds)" % shots[0])
+	await ticks(60 * 12)
+	check(a.state.on_foot() or not a.state.alive, "and the bot goes on from the ground")
 
 
 func barrage() -> void:
@@ -292,3 +398,69 @@ func worth(rounds: int) -> void:
 		for n: int in got:
 			sum += n
 		print("%s: %.1f kills each  %s" % [Support.NAMES[kind], float(sum) / rounds, got])
+
+
+## Aims the minigun with a person's delay and unsteadiness.
+class Gunner:
+	var me: Soldier
+	var game: Match
+	var cmd := PlayerCommand.new()
+	var target: Soldier
+	var seen := 0.0
+	var off := Vector2.ZERO
+	func command(delta: float) -> PlayerCommand:
+		var sup := me.ride()
+		if sup == null:
+			return PlayerCommand.new()
+		if target == null or not target.state.on_foot() or not game.clear(me.eye(), target.global_position + Vector3.UP * 1.2):
+			target = null
+			seen = 0.0
+			for s in game.soldiers:
+				if s.state.team != me.state.team and s.state.on_foot() and game.clear(me.eye(), s.global_position + Vector3.UP * 1.2):
+					if target == null or me.eye().distance_to(s.global_position) < me.eye().distance_to(target.global_position):
+						target = s
+		cmd.fire = false
+		if target:
+			seen += delta
+			off = off * .97 + Vector2(randfn(0, .0025), randfn(0, .0025))
+			var to := target.global_position + Vector3.UP - me.eye()
+			if seen > .45:
+				var k := 1 - exp(-delta * 7)
+				cmd.yaw = lerp_angle(cmd.yaw, atan2(-to.x, -to.z), k) + off.x * .1
+				cmd.pitch = lerpf(cmd.pitch, atan2(to.y, Vector2(to.x, to.z).length()), k) + off.y * .1
+			cmd.fire = seen > .8
+		return cmd
+	func reset() -> void:
+		pass
+
+
+func ride(rounds: int) -> void:
+	var got := []
+	await new_match()
+	for i in 10:
+		var s := game.add_soldier("Bot%d" % i, i % 2, i > 0)
+		var brain := BotBrain.new(s, game, .4)
+		game.brains[s] = brain
+		s.damaged.connect(func(_a: float, from: Vector3) -> void: brain.hurt_from(from))
+	var g := Gunner.new()
+	g.me = game.soldiers[0]
+	g.game = game
+	game.brains[g.me] = g
+	var mine := [0]
+	game.killed.connect(func(_v: Soldier, k: Soldier, _h: bool, how: String) -> void: mine[0] += int(how == "minigun" and k == g.me))
+	for s in game.soldiers:
+		game.respawn(s)
+	await ticks(600)
+	for i in rounds:
+		mine[0] = 0
+		while not g.me.state.alive:
+			await ticks(1)
+		g.me.state.rewards = [0, 0, 1, 0]
+		game.use_reward(g.me, 2)
+		while g.me.ride():
+			await ticks(1)
+		got.append(mine[0])
+	var sum := 0
+	for n: int in got:
+		sum += n
+	print("Minigun: %.1f kills a ride  %s" % [float(sum) / rounds, got])
