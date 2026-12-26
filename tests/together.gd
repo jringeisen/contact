@@ -79,10 +79,9 @@ func clear_strip() -> Array:
 		var along: Vector3 = (pair[1] - pair[0]).normalized()
 		var side := along.cross(Vector3.UP)
 		var free := true
-		for aside: float in [-2.2, -1.1, 0.0, 1.1, 2.2]:
+		for i in range(-12, 13):  # from the eye of the first, wherever the other steps to
 			for up: float in [.9, 1.6]:
-				var off := side * aside + Vector3.UP * up
-				var line := PhysicsRayQueryParameters3D.create(pair[0] + off, pair[1] + off, Soldier.LAYER_WORLD)
+				var line := PhysicsRayQueryParameters3D.create(pair[0] + Vector3.UP * 1.6, pair[1] + side * i * .2 + Vector3.UP * up, Soldier.LAYER_WORLD)
 				line.hit_from_inside = true
 				free = free and space.intersect_ray(line).is_empty()
 		if free:
