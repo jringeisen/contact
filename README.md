@@ -130,6 +130,9 @@ Kills without dying earn support: a recon sweep at 3, an airstrike at 5, an atta
 - `Match._count_streak` counts, and `Match.use_reward` calls one in. `Support` is one that is under way. Its place depends only on the tick it began, so `pose()` gives the same answer on every computer and for a shot at an earlier tick.
 - Bombs and shells are `Support.Falling`: where and when they land is settled, and sent to everyone, when they are let go. They go off on whatever is on top there, so a roof protects.
 - The helicopter can be shot down; `Support.meet` is the shape that bullets hit. One rocket is enough (below). Bots use what they earn, but do not shoot at helicopters.
+- When a person calls the helicopter they ride in it (`Support.crewed`), at a minigun in the right-hand door. `Soldier.board`, `_step_aboard` and `alight` are the way in, the ride and the way out; meanwhile `state.move` is `ABOARD`. Use `state.on_foot()` instead of `alive` for anything that needs them on the ground. The numbers are `gunner_*`.
+- Where the gunner is and what they hit follow from the tick they saw (`PlayerCommand.seen`), so their own computer shows every shot at once and the host agrees. `LocalInput` turns the view with the helicopter.
+- Nothing hurts the gunner but losing the helicopter. If it lasts, `Match.put_down` puts them back where they were, or at a safe place if an enemy can see that one. A bot's helicopter, and that of someone who left, fires by itself.
 - `AirView` draws all of it from the shapes in `AirModels`. The keys are `REWARD_KEYS` in `LocalInput`.
 
 ## Rocket launcher

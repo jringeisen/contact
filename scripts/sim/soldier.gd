@@ -24,6 +24,8 @@ const SWITCH_TIME := [.70, .48]  ## to bring up the rifle, the pistol
 const SWITCH_AT := .45  ## share of that spent putting the old gun away
 const MELEE_MEMORY := .25
 const THROW_LOFT := .14  ## radians above the line of sight
+const GUNNER_ZOOM := 1.7  ## aiming the minigun in a helicopter
+const GUNNER_AIM_TIME := .18
 
 const REGEN_DELAY := 5.0
 const REGEN_RATE := 40.0
@@ -40,6 +42,8 @@ var next_sidearm: WeaponStats
 var game: Node  ## the Match, which owns scoring
 var born := 0  ## the tick of the last spawn
 var life := 0  ## counts spawns, so late messages about an earlier life can be told apart
+var left_at := Vector3.INF  ## where the ground was when they got into a helicopter; INF if they were in the air
+var left_yaw := 0.0
 var seen_at := -1.0  ## the match tick a player elsewhere was looking at; -1 is now
 
 var _shape := CapsuleShape3D.new()
@@ -159,11 +163,14 @@ func step(cmd: PlayerCommand, delta: float) -> void:
 	_had_sprint_down = run
 	state.yaw = cmd.yaw
 	state.pitch = clampf(cmd.pitch, -1.5, 1.5)
-	Mover.step(self, cmd, delta)
-	_step_action(cmd, delta)
-	if not state.alive:  # held a live grenade too long
-		return
-	_step_weapon(cmd, delta)
+	if state.move == PlayerState.Move.ABOARD:
+		_step_aboard(cmd, delta)
+	else:
+		Mover.step(self, cmd, delta)
+		_step_action(cmd, delta)
+		if not state.alive:  # held a live grenade too long
+			return
+		_step_weapon(cmd, delta)
 	if cmd.reward > 0:
 		game.use_reward(self, cmd.reward - 1)
 	state.eye_before = eye_now
@@ -174,6 +181,100 @@ func step(cmd: PlayerCommand, delta: float) -> void:
 			state.damaged_by.clear()
 	state.position = global_position
 	state.velocity = velocity
+
+
+## The helicopter they are the gunner of, or null. On a computer that joined, word of it can
+## come a moment after getting in.
+func ride() -> Support:
+	if state.move == PlayerState.Move.ABOARD and state.alive:
+		for i in range(game.supports.size() - 1, -1, -1):
+			var sup: Support = game.supports[i]
+			if sup.crewed and sup.owner == self:
+				return sup
+	return null
+
+
+## Into the gunner's seat. The body is off the ground until `alight`.
+func board() -> void:
+	left_at = global_position if state.on_floor and state.move == PlayerState.Move.NORMAL else Vector3.INF
+	left_yaw = state.yaw
+	if holds_live_grenade():
+		_throw(Vector3.ZERO)
+	state.action = PlayerState.Act.NONE
+	state.action_left = 0.0
+	state.reload_left = 0.0
+	state.aim_amount = 0.0
+	state.fire_cooldown = 0.0
+	state.sprinting = false
+	state.crouch_amount = 0.0
+	_burst_left = 0
+	_click = 0.0
+	_melee_ask = 0.0
+	state.reset_movement(global_position.y)
+	state.move = PlayerState.Move.ABOARD
+	_set_height(STAND_HEIGHT)
+	_collider.disabled = true
+
+
+## Back on the ground, with everything they carried.
+func alight(at: Vector3, yaw: float) -> void:
+	state.reset_movement(at.y)
+	state.faced = yaw
+	state.yaw = yaw
+	state.pitch = 0.0
+	state.on_floor = true
+	state.aim_amount = 0.0
+	state.fire_cooldown = 0.0
+	state.sprint_lock = .4  # a trigger still held must not empty the rifle at once
+	velocity = Vector3.ZERO
+	global_position = at
+	state.position = at
+	state.eye_before = eye()
+	_height_before = eye_height()
+	_collider.disabled = false
+	reset_physics_interpolation()
+
+
+## Riding along: the helicopter flies itself, and the gunner turns and fires the minigun.
+## All of it follows from what they saw, so their own computer and the host agree.
+func _step_aboard(cmd: PlayerCommand, delta: float) -> void:
+	var sup := ride()
+	_was_firing = cmd.fire
+	if sup == null:
+		return
+	var t := Tuning.streaks()
+	var tick: float = game.sky_tick(cmd.seen)
+	var aim := sup.hold_aim(state.yaw, state.pitch, tick)
+	state.yaw = aim.x
+	state.pitch = aim.y
+	var from := sup.gunner_eye(tick, aim.x, aim.y)
+	velocity = (sup.place(tick + 1) - sup.place(tick)) * Support.TICKS
+	global_position = from + Vector3.DOWN * eye_height()
+	state.on_floor = false
+	var aimed := state.aim_amount
+	state.aim_amount = move_toward(aimed, 1.0 if cmd.aim else 0.0, delta / GUNNER_AIM_TIME)
+	_aim_step = state.aim_amount - aimed
+	var wants := cmd.fire and not state.is_bot and sup.gun_live(tick)
+	state.spin = move_toward(state.spin, 1.0 if wants else 0.0, delta / maxf(.01, t.gunner_spin_up))
+	state.fire_cooldown = maxf(0.0, state.fire_cooldown - delta) if not wants else state.fire_cooldown - delta
+	if not wants or state.spin < 1.0:
+		state.fire_cooldown = maxf(0.0, state.fire_cooldown)
+		return
+	while state.fire_cooldown <= Mover.EPS:
+		state.fire_cooldown += 1.0 / clampf(t.gunner_rounds_s, 1.0, 120.0)
+		_shoot_minigun(sup, from)
+
+
+func _shoot_minigun(sup: Support, from: Vector3) -> void:
+	var t := Tuning.streaks()
+	state.shots_fired += 1
+	_rng.seed = hash([game.salt, state.id, state.shots_fired])
+	var hurt := {}
+	var hit := _trace(from, view_basis() * _off_centre(t.gunner_spread_deg) * Vector3.FORWARD, hurt, t.gunner_damage)
+	if not is_blocking_signals():  # or it is being played again, and was seen already
+		game.support_fired.emit(sup, from, hit.point, hit.normal, hit.kind)
+	for victim: Soldier in hurt:
+		game.apply_damage(victim, self, t.gunner_damage, false, "minigun", from)
 
 
 ## Switching guns, grenades and melee. Starting one drops any reload under way.
@@ -288,7 +389,7 @@ func _strike() -> void:
 	var victim: Soldier = null
 	var nearest: float = rule.reach_m
 	for s: Soldier in game.soldiers:
-		if s.state.team == state.team or not s.state.alive:
+		if s.state.team == state.team or not s.state.on_foot():
 			continue
 		var feet: Vector3 = game.where(s, seen_at)[0]
 		var to := feet - global_position
@@ -386,7 +487,7 @@ func _load() -> void:
 
 ## Whether a click now would fire on the next tick.
 func ready_to_shoot() -> bool:
-	return (state.alive and state.ammo > 0 and state.fire_cooldown <= 0.0 and state.sprint_lock == 0.0
+	return (state.on_foot() and state.ammo > 0 and state.fire_cooldown <= 0.0 and state.sprint_lock == 0.0
 			and not state.sprinting and not state.reloading() and not state.busy())
 
 
@@ -469,8 +570,9 @@ static func _meet_body(from: Vector3, dir: Vector3, feet: Vector3, tall: float) 
 	return best
 
 
-## Follows one bullet or pellet; adds what it does to `hurt`.
-func _trace(from: Vector3, dir: Vector3, hurt: Dictionary) -> Dictionary:
+## Follows one bullet or pellet; adds what it does to `hurt`. With `flat` it does that much
+## damage wherever it hits, instead of what the gun in hand does.
+func _trace(from: Vector3, dir: Vector3, hurt: Dictionary, flat := 0.0) -> Dictionary:
 	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, from + dir * 200.0, LAYER_WORLD))
 	var reach := from.distance_to(hit.position) if hit else 200.0
 	# Bodies are worked out here rather than by the physics engine, because a player
@@ -479,7 +581,7 @@ func _trace(from: Vector3, dir: Vector3, hurt: Dictionary) -> Dictionary:
 	var feet := Vector3.ZERO
 	var tall := 0.0
 	for s: Soldier in game.soldiers:
-		if s == self or not s.state.alive:
+		if s == self or not s.state.on_foot():
 			continue
 		var was: Array = game.where(s, seen_at)
 		var d := _meet_body(from, dir, was[0], was[1])
@@ -493,7 +595,7 @@ func _trace(from: Vector3, dir: Vector3, hurt: Dictionary) -> Dictionary:
 			continue
 		var d := sup.meet(from, dir, seen_at if seen_at >= 0.0 else game.now())
 		if d < reach:
-			game.hurt_support(sup, weapon.damage_at(d), self)
+			game.hurt_support(sup, flat if flat > 0.0 else weapon.damage_at(d), self)
 			return {"point": from + dir * d, "normal": -dir, "kind": "air"}
 	if victim:
 		var at := from + dir * reach
@@ -511,9 +613,14 @@ func _trace(from: Vector3, dir: Vector3, hurt: Dictionary) -> Dictionary:
 	return {"point": hit.position, "normal": hit.normal, "kind": hit.collider.get_meta("surface", "hard")}
 
 
+## How much closer things look when fully aimed.
+func aim_zoom() -> float:
+	return GUNNER_ZOOM if state.move == PlayerState.Move.ABOARD else weapon.aim_zoom()
+
+
 ## True once a magnified scope is up to the eye.
 func looks_through_scope() -> bool:
-	return weapon.scoped() and state.alive and state.aim_amount > 0.86
+	return weapon.scoped() and state.on_foot() and state.aim_amount > 0.86
 
 
 ## Half angle of the shot cone, in degrees.
@@ -584,6 +691,7 @@ func save() -> Array:
 
 func load_save(d: Array) -> void:
 	var st := state
+	var far := global_position.distance_to(d[0]) > 3.0
 	global_position = d[0]
 	st.position = d[0]
 	velocity = d[1]
@@ -622,6 +730,9 @@ func load_save(d: Array) -> void:
 	st.load_movement(d.slice(33))
 	weapon = guns[st.slot]
 	_set_height(height())
+	_collider.disabled = not st.on_foot()
+	if far:  # into a helicopter or out of it, not a step
+		reset_physics_interpolation()
 
 
 ## Whether a saved moment is too far from another to be the same one.
@@ -648,7 +759,7 @@ func place(at: Vector3, alive: bool) -> void:
 	global_position = at
 	state.position = at
 	state.alive = alive
-	_collider.disabled = not alive
+	_collider.disabled = not state.on_foot()
 	_set_height(height())
 
 

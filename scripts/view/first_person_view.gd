@@ -53,6 +53,7 @@ var _throw_act := PlayerState.Act.NONE
 var _heave := 0.0  ## the body's part in a throw: back, then forward
 var _grenade := GrenadeModel.new()
 var _climbers := []  ## two more hands, for ladders: [hand, sleeve]
+var _gunners := []  ## and two on the grips of a helicopter's minigun, likewise
 var _climb := 0.0  ## 1 while on a ladder
 var _ladder: Ladder
 var _rung_y := 0.0  ## feet, for the sound of each rung
@@ -221,6 +222,16 @@ func _hands() -> void:
 		other.hide()
 		sleeve.hide()
 		_climbers.append([other, sleeve])
+	for i in 2:
+		var grip := HandModel.new(i == 0, _side, true)
+		var sleeve := _arm()
+		camera.add_child(grip)
+		camera.add_child(sleeve)
+		_set_layer(grip)
+		_set_layer(sleeve)
+		grip.hide()
+		sleeve.hide()
+		_gunners.append([grip, sleeve])
 	_grenade.first_person = true
 	_throw_arm.add_child(_grenade)
 	_set_layer(_throw_arm)
@@ -298,6 +309,13 @@ func _process(delta: float) -> void:
 		_show_weapon()
 	_time += delta
 	_early = maxf(0.0, _early - delta)
+	var sup := soldier.ride()
+	for g: Array in _gunners:
+		g[0].visible = sup != null
+		g[1].visible = sup != null
+	if sup:
+		_fly(sup, delta)
+		return
 	if input.click_waiting() and _early == 0.0 and soldier.ready_to_shoot():
 		_early = .05
 		_show_shot()
@@ -353,6 +371,37 @@ func _process(delta: float) -> void:
 	var zoom := lerpf(1.0, _shown.aim_zoom(), aim) * lerpf(1.0, .94, maxf(_sprint, _slid * (1 - aim))) * (1 - _kick * .25)
 	camera.fov = rad_to_deg(2 * atan(tan(deg_to_rad(Settings.fov) / 2) * 9.0 / 16.0 / zoom))
 	_pose_gun(delta, view, speed, aim)
+
+
+## In a helicopter's door, behind the minigun. AirView draws both of those.
+func _fly(sup: Support, delta: float) -> void:
+	var now: float = soldier.game.now() + Engine.get_physics_interpolation_fraction() - 1.0
+	var firing := soldier.state.spin >= 1.0
+	_gun.hide()
+	_throw_arm.hide()
+	for c: Array in _climbers:
+		c[0].hide()
+		c[1].hide()
+	_shake = move_toward(_shake, .75 if firing else 0.0, delta * 6)
+	var gun := sup.gun_pose(now, input.yaw, input.pitch)
+	global_transform = Transform3D(gun.basis, sup.gunner_eye(now, input.yaw, input.pitch))
+	# As on the ground, shaking shifts and rolls the camera but never turns it off the line of fire.
+	camera.position = Vector3(sin(_time * 7.3) * .0025 + sin(_time * 61) * .0035 * _shake, sin(_time * 9.1) * .003 + sin(_time * 73) * .004 * _shake, sin(_time * 97) * .005 * _shake)
+	camera.rotation = Vector3(0, 0, sin(_time * 1.3) * .006 + sin(_time * 53) * .003 * _shake)
+	var zoom := lerpf(1.0, Soldier.GUNNER_ZOOM, _smooth(soldier.shown_aim()))
+	camera.fov = rad_to_deg(2 * atan(tan(deg_to_rad(Settings.fov) / 2) * 9.0 / 16.0 / zoom))
+	var from_eye := camera.global_transform.affine_inverse()
+	for i in 2:
+		var side := -1.0 if i == 0 else 1.0
+		var hand: HandModel = _gunners[i][0]
+		var at := gun * Vector3(AirModels.GRIP.x * side, AirModels.GRIP.y, AirModels.GRIP.z)
+		var upright := Transform3D(gun.basis * Basis(Vector3.BACK, side * 1.35), at)
+		hand.transform = (from_eye * upright * HandModel.on_rung(Vector3.ZERO, i == 0)).scaled_local(Vector3.ONE * HandModel.SIZE)
+		hand.bend(HandModel.FIST)
+		_reach(_gunners[i][1], hand, Vector3(.34 * side, -.62, -.06))
+	# So that nothing swings when the soldier is back on the ground.
+	_last_view = Vector2(input.yaw, input.pitch)
+	_fresh = true
 
 
 ## The eye goes where the head goes, but turns only part of the way with it, so that the view

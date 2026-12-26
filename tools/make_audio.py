@@ -75,3 +75,23 @@ a = t(.55)
 save("radio", (nz(.55, 500, 3000) * .5 + np.sin(2 * np.pi * 900 * a) * (a < .12)) * np.exp(-a * 5), .45)
 a = t(1.2)
 save("alarm", np.tanh(3 * np.sin(2 * np.pi * np.where((a * 5).astype(int) % 2, 620, 820) * a)) * np.exp(-a * 1.2), .4, .1)
+
+
+# the helicopter's minigun: the recorded rifle shot, fired so fast that it becomes one roar. Both loop.
+def recorded(name):
+    with wave.open(os.path.join(OUT, name + ".wav")) as w:
+        return np.frombuffer(w.readframes(w.getnframes()), "<i2") / 32768
+
+
+rng = np.random.default_rng(11)  # its own, so that the sounds above stay as they are
+long, rate = 1.2, 50
+x = np.zeros(int(SR * long))
+takes = [band(recorded(f"shot_556_{i}")[:int(SR * .16)], 70, 9000) for i in range(4)]
+for i in range(round(long * rate)):
+    shot = takes[i % 4] * np.exp(-np.arange(len(takes[i % 4])) / SR * 26) * rng.uniform(.85, 1)
+    at = int((i + rng.uniform(-.04, .04)) / rate * SR)
+    x[(at + np.arange(len(shot))) % len(x)] += shot  # what runs over the end comes in at the beginning
+save("minigun", np.tanh(x / np.abs(x).max() * 1.6), .8, 0)
+a = t(.5)  # whole turns only, so that it loops
+save("minigun_spin", sum(g * np.sin(2 * np.pi * f * a + p) for f, g, p in ((50, .5, 0), (300, 1, .4), (600, .5, 1.1), (900, .3, 2), (1500, .16, .7), (2100, .08, 0)))
+     * (1 + .15 * np.sin(2 * np.pi * 12 * a)), .4, 0)

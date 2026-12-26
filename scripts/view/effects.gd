@@ -108,7 +108,7 @@ func _spot(offsets: Array, colors: Array) -> Texture2D:
 	return t
 
 
-func muzzle_flash(at: Node3D, first_person: bool, scale_by := 1.0) -> void:
+func muzzle_flash(at: Node3D, first_person: bool, scale_by := 1.0, glow := 1.0) -> void:
 	var flash := Node3D.new()
 	at.add_child(flash)
 	flash.rotation.z = randf() * TAU
@@ -121,7 +121,7 @@ func muzzle_flash(at: Node3D, first_person: bool, scale_by := 1.0) -> void:
 			m.rotation = Vector3(PI / 2 * i, PI / 2, 0)
 	var light := OmniLight3D.new()
 	light.light_color = Color(1, .72, .38)
-	light.light_energy = 2.2
+	light.light_energy = 2.2 * glow
 	light.omni_range = 7
 	flash.add_child(light)
 	get_tree().create_timer(.035).timeout.connect(flash.queue_free)

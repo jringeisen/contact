@@ -3,6 +3,7 @@ extends RefCounted
 ## Things that fly: an attack helicopter, a strike jet, a bomb and a shell. All of them
 ## point along -z, in metres. The designs are made up, from shapes built here.
 
+const GRIP := Vector3(.115, -.01, .195)  ## the middle of the minigun's right grip
 const PAINT := Color(.27, .29, .25)
 const DARK := Color(.10, .105, .11)
 const JET_GREY := Color(.40, .43, .46)
@@ -56,8 +57,8 @@ static func wing(corners: PackedVector2Array, thick: float) -> ArrayMesh:
 	return Parts.plate(flipped, thick, thick * .3)
 
 
-static func _wing(to: Node3D, mat: Material, corners: Array, thick: float, at := Vector3.ZERO, lean := 0.0) -> void:
-	for side: float in [-1.0, 1.0]:
+static func _wing(to: Node3D, mat: Material, corners: Array, thick: float, at := Vector3.ZERO, lean := 0.0, sides := [-1.0, 1.0]) -> void:
+	for side: float in sides:
 		var shape := PackedVector2Array()
 		for c: Array in corners:
 			shape.append(Vector2(c[0] * side, c[1]))
@@ -73,8 +74,9 @@ static func _fin(to: Node3D, mat: Material, corners: Array, thick: float, x := 0
 	Parts.add(to, Parts.plate(shape, thick, thick * .3), mat, Vector3(x, 0, 0), Vector3(0, 0, lean))
 
 
-## `rotor` and `tail_rotor` are child nodes to spin, about y and x.
-static func helicopter() -> Node3D:
+## `rotor` and `tail_rotor` are child nodes to spin, about y and x. With a `gunner` it has a
+## door with a minigun on the right, a child node to turn, in place of the wing on that side.
+static func helicopter(gunner := false) -> Node3D:
 	var root := Node3D.new()
 	var body := Node3D.new()
 	root.add_child(body)
@@ -98,8 +100,9 @@ static func helicopter() -> Node3D:
 		Parts.tube(body, dark, .17, .5, Vector3(.70 * side, .80, 2.0), true, 16, .20)
 	Parts.add(body, hull([[-.5, .95, .16, .12, 2.4], [-.1, 1.05, .26, .26, 2.6], [.7, 1.05, .26, .28, 2.6], [1.7, .85, .12, .12, 2.2]], 16), paint)
 	# Stub wings with rocket pods and missiles.
-	_wing(body, paint, [[.4, -.25], [2.15, .0], [2.15, .55], [.4, .75]], .10, Vector3(0, -.08, 0))
-	for side: float in [-1.0, 1.0]:
+	var armed := [-1.0] if gunner else [-1.0, 1.0]
+	_wing(body, paint, [[.4, -.25], [2.15, .0], [2.15, .55], [.4, .75]], .10, Vector3(0, -.08, 0), 0.0, armed)
+	for side: float in armed:
 		Parts.tube(body, dark, .20, 1.35, Vector3(1.35 * side, -.42, .2))
 		Parts.add(body, Parts.turned([[-.72, .02], [-.66, .16], [-.5, .20]], 16), paint, Vector3(1.35 * side, -.42, .02))
 		Parts.add(body, Parts.block(Vector3(.08, .2, .5), .01), dark, Vector3(1.35 * side, -.2, .2))
@@ -111,6 +114,12 @@ static func helicopter() -> Node3D:
 	Parts.add(body, Parts.ball(.24, .8), dark, Vector3(0, -.86, -2.75))
 	Parts.tube(body, dark, .045, 1.3, Vector3(0, -.95, -3.35), true, 10)
 	Parts.add(body, Parts.ball(.2), glass, Vector3(0, -.36, -3.72))
+	if gunner:  # the door, and the arm that carries the minigun
+		Parts.add(body, Parts.block(Vector3(.05, .86, .80), .02), dark, Vector3(.625, .10, -.95))
+		for z: float in [-1.37, -.53]:
+			Parts.add(body, Parts.block(Vector3(.09, .94, .05), .01), paint, Vector3(.63, .10, z))
+		Parts.add(body, Parts.block(Vector3(.80, .06, .10), .01), dark, Vector3(.98, -.42, -.95))
+		Parts.tube(body, dark, .035, .24, Vector3(1.35, -.32, -.95), true, 12).rotation = Vector3.ZERO
 	# Tail.
 	_fin(body, paint, [[.4, 5.0], [.4, 5.85], [1.9, 6.75], [1.9, 6.15]], .12)
 	_fin(body, paint, [[.4, 5.3], [.4, 5.8], [-.35, 6.05], [-.35, 5.75]], .10)
@@ -147,6 +156,58 @@ static func helicopter() -> Node3D:
 		Parts.add(tail, Parts.block(Vector3(.03, 2.1, .16), .006), dark, Vector3.ZERO, Vector3(PI / 2 * k, 0, 0))
 	Parts.merge(tail)
 	Parts.add(tail, Parts.disc(1.08, 28), haze, Vector3.ZERO, Vector3(0, PI / 2, 0), false)
+	if gunner:
+		var gun := minigun()
+		gun.name = "minigun"
+		gun.transform = Transform3D(Basis(Vector3.UP, -PI / 2), Support.MOUNT)
+		root.add_child(gun)
+	return root
+
+
+## Six barrels on a mount, held by two upright grips at the back. It turns about its own
+## middle; `barrels` is a child to spin about z, and `muzzle` the end of the one that fires.
+static func minigun() -> Node3D:
+	var root := Node3D.new()
+	var body := Node3D.new()
+	root.add_child(body)
+	var paint := _coat(PAINT)
+	var dark := _coat(DARK)
+	var steel := _coat(Color(.17, .175, .18))
+	# Housing, motor, and the yoke on the mount.
+	Parts.add(body, Parts.turned([[-.16, .074], [-.15, .082], [.10, .082], [.13, .070], [.15, .040]], 28), steel)
+	Parts.tube(body, dark, .034, .20, Vector3(0, .085, .05), true, 16)
+	Parts.add(body, Parts.block(Vector3(.05, .05, .16), .006), dark, Vector3(0, .085, .05))
+	for side: float in [-1.0, 1.0]:
+		Parts.add(body, Parts.block(Vector3(.014, .17, .07), .003), paint, Vector3(.094 * side, -.055, 0))
+	Parts.add(body, Parts.block(Vector3(.20, .016, .09), .003), paint, Vector3(0, -.14, 0))
+	# Feed chute, curving away down to the left.
+	for i in 9:
+		var a := i / 8.0
+		Parts.add(body, Parts.block(Vector3(.040, .062, .085), .004), steel if i % 2 else dark, Vector3(-.09 - .20 * a, -.02 - .34 * a * a, .02 + .10 * a), Vector3(0, .2 * a, -.25 - .9 * a))
+	# Grips, with the trigger between them.
+	Parts.add(body, Parts.block(Vector3(.25, .022, .022), .004), dark, Vector3(0, .055, .19))
+	Parts.add(body, Parts.block(Vector3(.25, .022, .022), .004), dark, Vector3(0, -.075, .19))
+	Parts.add(body, Parts.block(Vector3(.07, .15, .06), .008), dark, Vector3(0, -.01, .165))
+	for side: float in [-1.0, 1.0]:
+		var grip := Parts.add(body, Parts.turned([[-.068, .014], [-.062, .0175], [.062, .0175], [.068, .014]], 18), dark, Vector3(GRIP.x * side, GRIP.y, GRIP.z))
+		grip.rotation.x = PI / 2
+	Parts.add(body, Parts.block(Vector3(.012, .05, .012), .002), _coat(Color(.42, .05, .04)), Vector3(0, .02, .20))
+	# A ring sight.
+	Parts.add(body, Parts.block(Vector3(.008, .07, .008), .001), dark, Vector3(0, .115, -.10))
+	Parts.merge(body)
+	var barrels := Node3D.new()
+	barrels.name = "barrels"
+	root.add_child(barrels)
+	for k in 6:
+		var off := Vector2.from_angle(TAU * k / 6) * .043
+		Parts.tube(barrels, steel, .0125, .62, Vector3(off.x, off.y, -.46), true, 10)
+	for z: float in [-.40, -.70]:
+		Parts.add(barrels, Parts.turned([[-.012, .060], [-.009, .063], [.009, .063], [.012, .060]], 24), dark, Vector3(0, 0, z))
+	Parts.merge(barrels)
+	var muzzle := Node3D.new()
+	muzzle.name = "muzzle"
+	muzzle.position = Vector3(0, .043, -.78)
+	root.add_child(muzzle)
 	return root
 
 

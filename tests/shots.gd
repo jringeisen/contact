@@ -184,6 +184,58 @@ func _ready() -> void:
 		for i in 3:
 			await frames([124, 24, 45][i])
 			await save("streaks_shells%d" % i)
+	if "gunner" in only:  # riding in the helicopter, firing, being shot down
+		p.state.rewards = [0, 0, 1, 0]
+		place.call(Vector3(-40, .05, -29), -PI / 2, 0.0)
+		await frames(5)
+		game.current.use_reward(p, 2)
+		var sup: Support = game.current.supports[-1]
+		await frames(70)
+		await save("gunner_in")
+		await frames(200)
+		await save("gunner_ready")
+		for i in 3:  # some way ahead of where the door points now
+			var ahead := Basis(Vector3.UP, sup.door_yaw(game.current.now()) + .35) * Vector3(-3 + i * 3, 0, -26 - i * 3) + p.global_position
+			game.current.soldiers[-1 - i].spawn(NavigationServer3D.map_get_closest_point(get_world_3d().navigation_map, Vector3(ahead.x, 0, ahead.z)) + Vector3.UP * .05, 0)
+		var press := InputEventMouseButton.new()
+		press.button_index = MOUSE_BUTTON_LEFT
+		press.pressed = true
+		Input.parse_input_event(press)
+		await _follow(game.current.soldiers[-2], 40)
+		await save("gunner_fire")
+		game.input._aim_toggle = true
+		await _follow(game.current.soldiers[-3], 30)
+		await save("gunner_zoom")
+		game.input._aim_toggle = false
+		for look: Array in [["fore", 1.3, -.15], ["aft", -1.3, -.15], ["down", 0.0, -1.2]]:
+			game.input.yaw = sup.door_yaw(game.current.now()) + look[1]
+			game.input.pitch = look[2]
+			await frames(30)
+			await save("gunner_" + look[0])
+		game.hud.hide()
+		cam.make_current()
+		cam.fov = 40
+		for i in 2:
+			game.input.yaw = sup.door_yaw(game.current.now()) + .3
+			game.input.pitch = -.4
+			await frames(2)
+			var at := sup.pose(game.current.tick)
+			cam.look_at_from_position(at * [Vector3(9, -.5, -6), Vector3(3.4, .6, -3.2)][i], at * [Vector3(0, .2, .5), Vector3(1.1, -.1, -.9)][i])
+			await save("gunner_outside%d" % i)
+		game.hud.show()
+		game.view.camera.make_current()
+		press = press.duplicate()
+		press.pressed = false
+		Input.parse_input_event(press)
+		game.current.hurt_support(sup, 400, game.current.soldiers[-1])
+		await frames(3)
+		await save("gunner_hit")
+		game.current.hurt_support(sup, 5000, game.current.soldiers[-1])
+		for i in 4:
+			await frames([8, 30, 45, 60][i])
+			await save("gunner_down%d" % i)
+		await frames(120)
+		await save("gunner_back")
 	if "deaths" in only:  # one shot, one blown up, one hit while running
 		place.call(Vector3(-34, .05, 9.0), -PI / 2 - .1, -.02)
 		var foes := game.current.soldiers.filter(func(s: Soldier) -> bool: return s.state.team == 1)
@@ -429,6 +481,16 @@ class Turned:
 		return c
 	func reset() -> void:
 		pass
+
+
+## Keeps the sights on someone for some ticks.
+func _follow(s: Soldier, n: int) -> void:
+	for i in n:
+		var to := s.global_position + Vector3.UP - game.player.eye()
+		game.input.yaw = atan2(-to.x, -to.z)
+		game.input.pitch = atan2(to.y, Vector2(to.x, to.z).length())
+		RenderingServer.render_loop_enabled = i >= n - 4
+		await get_tree().physics_frame
 
 
 func _click() -> void:

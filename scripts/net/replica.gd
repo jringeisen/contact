@@ -157,7 +157,11 @@ func now() -> float:
 	return _view
 
 
-func show_support(id: int, kind: int, by: Soldier, start: int, at: Vector3, along: Vector3) -> void:
+func sky_tick(seen: float) -> float:
+	return seen if seen >= 0.0 else now()
+
+
+func show_support(id: int, kind: int, by: Soldier, start: int, at: Vector3, along: Vector3, crewed: bool) -> void:
 	var sup := Support.new()
 	sup.id = id
 	sup.kind = kind
@@ -165,6 +169,8 @@ func show_support(id: int, kind: int, by: Soldier, start: int, at: Vector3, alon
 	sup.began = start
 	sup.at = at
 	sup.along = along
+	sup.crewed = crewed
+	sup.health = Tuning.streaks().helicopter_health
 	supports.append(sup)
 	support_called.emit(sup)
 

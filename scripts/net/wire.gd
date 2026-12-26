@@ -114,7 +114,7 @@ static func unpack_match(data: PackedByteArray, round_id: int, count: int) -> Di
 		row.aim_amount = b.get_u8() / 255.0
 		row.kills = b.get_u8()
 		row.deaths = b.get_u8()
-		row.move = mini(b.get_u8(), PlayerState.Move.LADDER)
+		row.move = mini(b.get_u8(), PlayerState.Move.ABOARD)
 		out.soldiers.append(row)
 	var points := b.get_u8()
 	if b.get_available_bytes() < points * 3 + 8:

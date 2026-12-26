@@ -248,7 +248,7 @@ func _look_for_enemies() -> void:
 	var best_d := VIEW_RANGE
 	var facing := -me.view_basis().z
 	for s in game.soldiers:
-		if s.state.team == me.state.team or not s.state.alive:
+		if s.state.team == me.state.team or not s.state.on_foot():
 			continue
 		var to := s.eye() - me.eye()
 		var d := to.length()
@@ -649,7 +649,7 @@ func _pick_post() -> ControlPoint:
 	for p in game.points:
 		var cost := me.global_position.distance_to(p.at) * .4 + _rng.randf() * 14.0
 		for s in game.soldiers:
-			if s == me or s.state.team != team or not s.state.alive:
+			if s == me or s.state.team != team or not s.state.on_foot():
 				continue
 			var brain = game.brains.get(s)
 			if brain._post == p if brain is BotBrain else p.inside(s.global_position):

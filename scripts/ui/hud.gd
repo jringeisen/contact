@@ -30,6 +30,11 @@ var _killer := ""
 var _notice := ""
 var _notice_age := 9.0
 var _meter := 0.0  ## how plainly the energy shows
+var _aboard := false  ## in a helicopter's gunner seat
+var _blink := 0.0  ## the dark moment of getting in or out
+var _ride_time := 0.0
+var _shot_at := 0.0  ## the helicopter has just been hit
+var _targets := []  ## enemies its gunner has a line to
 var _in_sight := {}  ## teammate -> true if nothing blocks the view of them
 var _pointed: Soldier  ## whoever is under the crosshair
 var _look := 0.0
@@ -50,13 +55,16 @@ func setup(p_match: Match, s: Soldier, cam: Camera3D, p_input: LocalInput) -> vo
 				_hit_lethal = lethal
 				_hit_head = head
 				_hit = 1.0
+			var again := _hit_age < .07 and _aboard and not lethal  # a minigun's hits would run into one noise
+			if not again:
 				_hit_age = 0.0
-			Sfx.play_ui(["hitmarker", "hit_head", "killmarker", "kill_head"][int(head) + 2 * int(lethal)], -4 if head or lethal else -8))
+				Sfx.play_ui(["hitmarker", "hit_head", "killmarker", "kill_head"][int(head) + 2 * int(lethal)], -4 if head or lethal else -8))
 	game.killed.connect(func(victim: Soldier, killer: Soldier, head: bool, how: String) -> void:
 		_feed.push_front([killer.state.name, victim.state.name, killer.state.team, victim.state.team, how if how != "shot" else ("headshot" if head else "shot"), 0.0])
+		_feed[0][4] = _feed[0][4].replace("_", " ")
 		_feed.resize(mini(_feed.size(), 5))
 		if victim == soldier:
-			var cause: String = {"airstrike": "airstrike", "helicopter": "helicopter", "barrage": "barrage", "rocket": "rocket"}.get(how, "")
+			var cause: String = {"airstrike": "airstrike", "helicopter": "helicopter", "barrage": "barrage", "rocket": "rocket", "minigun": "minigun"}.get(how, "")
 			if killer == soldier:
 				_killer = "your own %s" % (cause if cause else "grenade")
 			else:
@@ -76,6 +84,10 @@ func setup(p_match: Match, s: Soldier, cam: Camera3D, p_input: LocalInput) -> vo
 			_hit = 1.0
 			_hit_age = 0.0
 			Sfx.play_ui("killmarker" if down else "hitmarker", -8))
+	game.support_hurt.connect(func(sup: Support) -> void:
+		if sup.owner == soldier:
+			_shot_at = 1.0
+			Sfx.play_ui("impact_metal", -6))
 	input.nothing_to_call.connect(func(kind: int) -> void:
 		notice("%s: %d kills in a row earns one" % [Support.NAMES[kind], Support.kills_for(kind)]))
 	var map := Minimap.new()
@@ -137,6 +149,14 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
+	var aboard := soldier.ride() != null
+	if aboard != _aboard:
+		_aboard = aboard
+		_ride_time = 0.0
+		_blink = 1.0 if soldier.state.alive else 0.0
+	_blink = move_toward(_blink, 0.0, delta / .45)
+	_ride_time += delta
+	_shot_at = move_toward(_shot_at, 0.0, delta * 3)
 	_look -= delta
 	if _look <= 0.0:
 		_look = .1
@@ -188,7 +208,11 @@ func _look_around() -> void:
 	for s in _allies():
 		_in_sight[s] = space.intersect_ray(PhysicsRayQueryParameters3D.create(eye, s.eye(), Soldier.LAYER_WORLD)).is_empty()
 	_pointed = null
-	if soldier.state.alive:
+	_targets.clear()
+	if _aboard:
+		_targets = game.soldiers.filter(func(s: Soldier) -> bool:
+			return s.state.team != soldier.state.team and s.state.on_foot() and game.clear(eye, s.global_position + Vector3.UP * s.height() * .7))
+	elif soldier.state.alive:
 		var reach := NAME_REACH * (soldier.weapon.zoom if soldier.looks_through_scope() else 1.0)
 		var ray := PhysicsRayQueryParameters3D.create(eye, eye + soldier.view_basis() * Vector3.FORWARD * reach, Soldier.LAYER_WORLD | Soldier.LAYER_SOLDIER, [soldier.get_rid()])
 		var hit := space.intersect_ray(ray)
@@ -226,7 +250,11 @@ func _draw() -> void:
 	var c := size / 2
 	_draw_health(st)  # first, so that its red never covers anything
 	_draw_tags()
-	if st.alive:
+	if _aboard:
+		_draw_gunner(c, st)
+		if input.choosing_strike:
+			_text(c + Vector2(0, 104), "Let go to call in the airstrike.  Right click cancels" if input.strike_ok else "Point at the ground", 20, INK if input.strike_ok else ENEMY, HORIZONTAL_ALIGNMENT_CENTER)
+	elif st.on_foot():
 		if soldier.looks_through_scope():
 			_draw_scope(c)
 		if st.move != PlayerState.Move.LADDER:
@@ -239,7 +267,7 @@ func _draw() -> void:
 		_draw_falling(c)
 		if input.choosing_strike:
 			_text(c + Vector2(0, 104), "Let go to call in the airstrike.  Right click cancels" if input.strike_ok else "Point at the ground", 20, INK if input.strike_ok else ENEMY, HORIZONTAL_ALIGNMENT_CENTER)
-	else:
+	elif not st.alive:
 		_text(c + Vector2(0, -30), "Killed by %s" % _killer, 34, INK, HORIZONTAL_ALIGNMENT_CENTER, true)
 		_text(c + Vector2(0, 8), "Back in %d" % ceili(st.respawn_in), 22, INK, HORIZONTAL_ALIGNMENT_CENTER)
 	_draw_awards(c)
@@ -263,6 +291,50 @@ func _draw() -> void:
 		line += 32
 	if _notice_age < 2.5:
 		_text(Vector2(c.x, 230 + _down), _notice, 20, Color(INK, clampf((2.5 - _notice_age) * 2, 0, 1)), HORIZONTAL_ALIGNMENT_CENTER)
+	if _blink > 0.0:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, smoothstep(0, .8, _blink)))
+
+
+## What the gunner in a helicopter needs: a sight, who can be hit, how long is left, and how
+## much more the helicopter can take.
+func _draw_gunner(c: Vector2, st: PlayerState) -> void:
+	for s: Soldier in _targets:
+		if not s.state.on_foot():
+			continue
+		var feet := s.get_global_transform_interpolated().origin
+		if camera.is_position_behind(feet):
+			continue
+		var low := camera.unproject_position(feet)
+		var high := camera.unproject_position(feet + Vector3.UP * s.height())
+		var r := maxf(13.0, low.distance_to(high) * .62)
+		var at := (low + high) / 2
+		for d: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
+			draw_polyline(PackedVector2Array([at + d * r - Vector2(d.x * r * .5, 0), at + d * r, at + d * r - Vector2(0, d.y * r * .5)]), Color(ENEMY, .95), 2.0, true)
+	var sup := soldier.ride()
+	if sup == null:
+		return
+	var live := sup.gun_live(game.now())
+	var ink := Color(INK, .95 if live else .4)
+	draw_arc(c, 27, 0, TAU, 56, Color(0, 0, 0, .4), 4, true)
+	draw_arc(c, 27, 0, TAU, 56, ink, 1.6, true)
+	for d: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+		draw_line(c + d * 20, c + d * 40, ink, 2, true)
+	draw_circle(c, 2.0, ink, true, -1, true)
+	if st.spin > 0.0 and st.spin < 1.0:
+		draw_arc(c, 34, -PI / 2, -PI / 2 + TAU * st.spin, 48, GOLD, 3, true)
+	var left := sup.ride_left(game.now())
+	var whole := sup.lasts() - Support.ARRIVE
+	var at := size - Vector2(56 + 260, 96)
+	_text(Vector2(size.x - 56, at.y - 14), "Minigun", 26, INK, HORIZONTAL_ALIGNMENT_RIGHT, true)
+	_text(Vector2(at.x, at.y - 14), "%d s" % ceili(left), 26, ENEMY if left < 5.0 else INK, HORIZONTAL_ALIGNMENT_LEFT, true)
+	draw_rect(Rect2(at, Vector2(260, 6)), SHADE)
+	draw_rect(Rect2(at, Vector2(260 * left / whole, 6)), GOLD)
+	var strong := clampf(sup.health / float(Tuning.streaks().helicopter_health), 0, 1)
+	draw_rect(Rect2(at + Vector2(0, 14), Vector2(260, 6)), SHADE)
+	draw_rect(Rect2(at + Vector2(0, 14), Vector2(260 * strong, 6)), (ENEMY if strong < .4 else ALLY).lerp(Color.WHITE, _shot_at))
+	_text(at + Vector2(0, 42), "Helicopter", 16, Color(INK, .75))
+	if _ride_time < 6.0:
+		_text(c + Vector2(0, -110), "Hold left click to fire.  Right click zooms in", 20, Color(INK, clampf((6.0 - _ride_time) * 2, 0, 1)), HORIZONTAL_ALIGNMENT_CENTER)
 
 
 ## White for a hit, gold for one to the head, red for a kill, and red with a gold ring for both.

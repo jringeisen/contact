@@ -251,12 +251,20 @@ func _process(delta: float) -> void:
 	var st := soldier.state
 	if not st.alive:
 		if _fallen == null:
+			_root.visible = true
 			_fall()
 			_listen(st)
 		_lie(delta)
 		return
 	if _fallen:
 		_rise()
+	_root.visible = st.move != PlayerState.Move.ABOARD
+	if not _root.visible:  # in a helicopter; out of sight behind its door
+		global_position = soldier.get_global_transform_interpolated().origin
+		_body_yaw = st.yaw
+		_plants = []
+		_was_alive = true
+		return
 	if _shown != soldier.guns:
 		_take_guns()
 	global_position = soldier.get_global_transform_interpolated().origin

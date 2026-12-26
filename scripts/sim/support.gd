@@ -8,7 +8,7 @@ enum Kind { RECON, AIRSTRIKE, HELICOPTER, BARRAGE }
 
 const KEYS := ["recon", "airstrike", "helicopter", "barrage"]  ## in the tuning file, and as a cause of death
 const NAMES := ["Recon sweep", "Airstrike", "Attack helicopter", "Artillery barrage"]
-const HOW := ["airstrike", "helicopter", "barrage"]  ## deaths these cause
+const HOW := ["airstrike", "helicopter", "minigun", "barrage"]  ## deaths these cause
 const TICKS := 60.0
 
 # The helicopter, and the shape bullets can hit. Its round is `circle` in the level.
@@ -18,6 +18,13 @@ const NOSE := 3.2
 const TAIL := 5.6
 const GIRTH := 1.25
 const GUN_BELOW := 1.5
+
+# The gunner's place at the right-hand door, in the helicopter's own space.
+const MOUNT := Vector3(1.35, -.15, -.95)  ## what the minigun turns on
+const EYE_BEHIND := Vector3(0, .30, .80)  ## the eye from there, turned with the gun
+const SWING := 1.5  ## radians the gun turns to either side of straight out
+const LOWEST := -1.25
+const HIGHEST := .20
 
 
 ## A bomb or shell on its way down.
@@ -35,6 +42,7 @@ var began := 0  ## tick
 var at := Vector3.ZERO  ## the airstrike's target
 var along := Vector3.RIGHT  ## and the way its bombs run
 var health := 0.0
+var crewed := false  ## its owner rides along and fires the minigun
 
 var _next := 0.0  ## seconds after it began at which it does its next thing
 var _done := 0  ## sweeps or shells so far
@@ -68,7 +76,7 @@ func lasts() -> float:
 		Kind.AIRSTRIKE:
 			return t.airstrike_delay + t.airstrike_bombs * t.airstrike_gap + 3.0
 		Kind.HELICOPTER:
-			return t.helicopter_time + ARRIVE * 2
+			return (t.gunner_time if crewed else t.helicopter_time) + ARRIVE * 2
 	return t.barrage_delay + t.barrage_shells * t.barrage_gap + t.barrage_fall
 
 
@@ -93,6 +101,38 @@ func pose(tick: float) -> Transform3D:
 	return Transform3D(Basis.looking_at(flat.normalized()) * Basis(Vector3.RIGHT, -.09) if flat.length() > .001 else Basis.IDENTITY, here)
 
 
+## The way someone looks straight out of the gunner's door.
+func door_yaw(tick: float) -> float:
+	var out := pose(tick).basis.x
+	return atan2(-out.x, -out.z)
+
+
+## The nearest the gun can turn to a direction, as (yaw, pitch).
+func hold_aim(yaw: float, pitch: float, tick: float) -> Vector2:
+	var door := door_yaw(tick)
+	return Vector2(wrapf(door + clampf(angle_difference(door, yaw), -SWING, SWING), -PI, PI), clampf(pitch, LOWEST, HIGHEST))
+
+
+## The minigun as it points at a tick. Its line of fire is the gunner's line of sight.
+func gun_pose(tick: float, yaw: float, pitch: float) -> Transform3D:
+	return Transform3D(Basis.from_euler(Vector3(pitch, yaw, 0)), pose(tick) * MOUNT)
+
+
+func gunner_eye(tick: float, yaw: float, pitch: float) -> Vector3:
+	return gun_pose(tick, yaw, pitch) * EYE_BEHIND
+
+
+## Whether the gunner may fire: from halfway through the way in until it turns for home.
+func gun_live(tick: float) -> bool:
+	var a := age(tick)
+	return a > ARRIVE * .5 and a < lasts() - ARRIVE
+
+
+## Seconds the gunner has left.
+func ride_left(tick: float) -> float:
+	return maxf(0.0, lasts() - ARRIVE - age(tick))
+
+
 ## How far along a ray it is hit, or INF.
 func meet(from: Vector3, dir: Vector3, tick: float) -> float:
 	if kind != Kind.HELICOPTER:
@@ -112,8 +152,10 @@ func step(m: Match, delta: float) -> bool:
 				_done += 1
 				_tell_bots(m)
 		Kind.HELICOPTER:
-			if a > ARRIVE and a < lasts() - ARRIVE:
-				_hunt(m, delta)
+			if owner.ride() == self and a >= lasts() - ARRIVE:
+				m.put_down(owner)
+			elif a > ARRIVE and a < lasts() - ARRIVE and (owner.ride() != self or m.brains.get(owner) is BotBrain):
+				_hunt(m, delta)  # nobody at the minigun, or a bot in place of someone who left
 		Kind.BARRAGE:
 			if a >= _next - t.barrage_fall and _done < int(t.barrage_shells):
 				_done += 1
@@ -125,11 +167,11 @@ func step(m: Match, delta: float) -> bool:
 ## Bots have no map to look at, so each hears where the nearest enemy is.
 func _tell_bots(m: Match) -> void:
 	for s in m.soldiers:
-		if s.state.team != owner.state.team or not s.state.alive or not m.brains.get(s) is BotBrain:
+		if s.state.team != owner.state.team or not s.state.on_foot() or not m.brains.get(s) is BotBrain:
 			continue
 		var near: Soldier = null
 		for o in m.soldiers:
-			if o.state.team != s.state.team and o.state.alive and (near == null or o.global_position.distance_to(s.global_position) < near.global_position.distance_to(s.global_position)):
+			if o.state.team != s.state.team and o.state.on_foot() and (near == null or o.global_position.distance_to(s.global_position) < near.global_position.distance_to(s.global_position)):
 				near = o
 		if near:
 			m.brains[s].hear(near.global_position, near.state.team, 60.0)
@@ -138,7 +180,7 @@ func _tell_bots(m: Match) -> void:
 ## Enemies who have been back for long enough to be fair game.
 func _enemies(m: Match) -> Array:
 	return m.soldiers.filter(func(s: Soldier) -> bool:
-		return s.state.team != owner.state.team and s.state.alive and m.tick - s.born > Tuning.streaks().spare_after_spawn * TICKS)
+		return s.state.team != owner.state.team and s.state.on_foot() and m.tick - s.born > Tuning.streaks().spare_after_spawn * TICKS)
 
 
 ## Near an enemy in the open, or anywhere outdoors if there is none.
@@ -200,7 +242,7 @@ func _hunt(m: Match, delta: float) -> void:
 	var reach := gun.distance_to(hit.position) if hit else 200.0
 	var victim: Soldier = null
 	for s in m.soldiers:
-		if s.state.team != owner.state.team and s.state.alive:
+		if s.state.team != owner.state.team and s.state.on_foot():
 			var d := Soldier._meet_body(gun, dir, s.global_position, s.height())
 			if d < reach:
 				reach = d
