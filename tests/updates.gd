@@ -278,6 +278,17 @@ func pictures(folder: String) -> void:
 	for i in 10:
 		await get_tree().process_frame
 	await shot.call("move")
+	Updates.homes = [root.path_join("Applications")] as Array[String]
+	put_app(root.path_join("Applications/Contact.app"), Session.version())
+	var real: Script = Updates.get_script()
+	Updates.set_script(Pretend)  # the Mac's tools, for reading that app
+	Updates.app = "/nowhere/Contact.app"
+	Updates.homes = [root.path_join("Applications")] as Array[String]
+	menu.show_move()
+	for i in 10:
+		await get_tree().process_frame
+	await shot.call("move_same")
+	Updates.set_script(real)
 	menu._show_work("Updating", "To version 0.99.0. The game restarts by itself when it is done.")
 	menu._button("Cancel", menu.show_start)
 	Updates.progressed.emit("Downloading   87 of 242 MB", .36)
