@@ -71,6 +71,7 @@ var muzzle_z := -.5
 var fore := -.262  ## how far ahead the left hand holds, or a grip is clamped on
 var right_hold: Array  ## how the hands take the gun, see HandModel
 var left_hold: Array
+var rest_hold: Array  ## left hand under the butt, with the gun on its bipod
 var mag_hold: Array  ## left hand on the magazine
 var rack_hold: Array  ## left hand working the action
 var work_hold: Array  ## right hand on the knob of a bolt action
@@ -86,6 +87,7 @@ var magazine := Node3D.new()
 var bolt := Node3D.new()
 var muzzle := Node3D.new()
 var eject := Node3D.new()
+var bipod: BipodModel  ## its legs, if it has any
 
 var _near: bool
 var _place: Dictionary
@@ -247,6 +249,9 @@ func _ready() -> void:
 	fore = 0.0 if pistol else float(_place.hand)
 	right_hold = HandModel.on(id, "right")
 	left_hold = HandModel.on(id, _part("grip") if _part("grip") in ["vert", "stub", "angled"] else "hold")
+	rest_hold = left_hold
+	if _part("grip") == "bipod":
+		rest_hold = HandModel.moved(left_hold, Vector3(0, _place.heel[2] + .030 - _place.under, _place.heel[1] - .085 - _place.hand))
 	mag_hold = HandModel.on(id, "mag")
 	rack_hold = HandModel.on(id, "rack")
 	work_hold = HandModel.on(id, "work")
@@ -543,11 +548,13 @@ func _fit_grip(kind: String) -> void:
 			for i in int((-.034 - low) / .0075):
 				_spun([[-.0012, .0151], [.0012, .0151]], _black, Vector3(0, -.0360 - i * .0075, -.327), Vector3(PI / 2, 0, 0), 28)
 		"bipod":
-			# Legs folded forward under the fore-end.
+			# The block its legs hang from, just ahead of the hand.
 			_box(Vector3(.0340, .0140, .0300), .0030, _anodised, Vector3(0, -.0270, -.345))
 			for s: float in [-1.0, 1.0]:
-				_spun([[0, .0052], [.105, .0052], [.106, .0042], [.150, .0042]], _steel, Vector3(s * .0140, -.0330, -.350), Vector3(.05, PI + s * .03, 0), 16)
-				_spun([[0, .0070], [.016, .0078], [.020, .0060]], _polymer, Vector3(s * .0185, -.0405, -.498), Vector3(.05, PI + s * .03, 0), 16)
+				_pin(s, -.0330, -.350, .0060, .0170, _screw, true)
+			bipod = BipodModel.new(_near, _steel, _polymer)
+			add_child(bipod)
+			bipod.position = _into.position + Vector3(0, -.0330, -.350)
 	_done()
 
 

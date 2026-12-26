@@ -391,6 +391,38 @@ func _ready() -> void:
 			await save("rocket_loading%d" % i)
 		game.hud.show()
 		game.view.camera.make_current()
+	for id: String in ["m24", "m82", "svd", "m249", "m16"]:
+		if "prone_" + id in only:  # lying down with the gun on its bipod, from the eyes and from outside
+			p.next_weapon = WeaponStats.from_table(id, {"attachments": {"grip": "bipod"}})
+			game.input._slot = 0
+			place.call(Vector3(-40, .05, -29), -PI / 2, -.06)
+			_pose_enemy(Vector3(-19, .05, -29), PI / 2)
+			await frames(5)
+			game.input._prone_toggle = true
+			await frames(70)
+			await save("prone_%s" % id)
+			_click()
+			await frames(3)
+			await save("prone_%s_shot" % id)
+			await frames(100)
+			game.input._aim_toggle = true
+			await frames(45)
+			await save("prone_%s_aim" % id)
+			game.input._aim_toggle = false
+			var o: Soldier = game.current.soldiers[-1]
+			o.next_weapon = WeaponStats.from_table(id, {"attachments": {"grip": "bipod"}})
+			_pose_enemy(Vector3(-33, .05, -28), PI / 2)
+			game.current.brains[o].prone = true
+			await frames(80)
+			game.hud.hide()
+			cam.make_current()
+			cam.fov = 40
+			for i in 2:
+				cam.look_at_from_position(o.global_position + [Vector3(-2.3, .8, 1.7), Vector3(.3, .6, 2.7)][i], o.global_position + Vector3(.35, .15, 0))
+				await save("prone_%s_other%d" % [id, i])
+			game.hud.show()
+			game.view.camera.make_current()
+			game.current.brains[o] = hold
 	for id: String in Armory.for_sale():
 		for pose: String in ["hip", "aim", "reload"]:
 			var shot := "%s_%s" % [id, pose]
@@ -520,10 +552,12 @@ class Launcher:
 
 class Turned:
 	var yaw := 0.0
+	var prone := false
 	func command(_d: float) -> PlayerCommand:
 		var c := PlayerCommand.new()
 		c.yaw = yaw
 		c.aim = true
+		c.prone = prone
 		return c
 	func reset() -> void:
 		pass

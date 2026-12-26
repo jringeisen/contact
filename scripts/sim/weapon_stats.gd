@@ -47,7 +47,8 @@ const LOADED_AT_ROCKET := .70
 @export var heard_from := HEARD_FROM
 @export var ping_radius := PING_RADIUS  ## metres at which firing shows on the enemy minimap; 0 is never
 @export var shows_flash := true
-@export var braced_recoil := 1.0  ## recoil multiplier when crouched and still
+@export var braced_recoil := 1.0  ## recoil multiplier when crouched and still, or lying down with the bipod set
+@export var bipod := false  ## has legs to stand on
 @export var glint_beyond := INF  ## enemies further than this notice the scope
 
 # GUESS: not in the design table yet, so tuned here by feel.
@@ -71,6 +72,7 @@ func fill(p_id: String, p_build := {}) -> void:
 	w.heard_from = HEARD_FROM
 	w.ping_radius = PING_RADIUS
 	w.shows_flash = true
+	w.bipod = "bipod" in p_build.get("attachments", {}).values()
 	w.recoil_pattern = row.get("recoil_pattern", [[1.0, 0.0]])
 	var sum := Armory.modifiers(p_build)
 	var final := func(key: String) -> float: return row[key] * Armory.scale(sum, key)

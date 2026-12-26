@@ -67,7 +67,7 @@ static func movement_name(st: PlayerState) -> String:
 		return "thrust"
 	if not st.on_floor:
 		return "air"
-	return "sprint" if st.sprinting else ("crouch" if st.crouch_amount > .5 else ("run" if Vector2(st.velocity.x, st.velocity.z).length() > .3 else "still"))
+	return "sprint" if st.sprinting else "bipod set" if st.mount == 1.0 else "prone" if st.prone_amount > .5 else ("crouch" if st.crouch_amount > .5 else ("run" if Vector2(st.velocity.x, st.velocity.z).length() > .3 else "still"))
 
 
 func _process(delta: float) -> void:

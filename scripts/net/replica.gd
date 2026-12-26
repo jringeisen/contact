@@ -300,7 +300,9 @@ func _show_others() -> void:
 		st.action_left = maxf(0.0, p.action_left - since)
 		st.yaw = lerp_angle(p.yaw, q.yaw, k)
 		st.pitch = lerpf(p.pitch, q.pitch, k)
-		st.crouch_amount = lerpf(p.crouch_amount, q.crouch_amount, k)
+		for key: String in ["crouch_amount", "prone_amount", "mount", "lie_rise"]:
+			st.set(key, lerpf(p[key], q[key], k))
+		st.lie_yaw = lerp_angle(p.lie_yaw, q.lie_yaw, k)
 		st.aim_amount = lerpf(p.aim_amount, q.aim_amount, k)
 		st.velocity = p.velocity.lerp(q.velocity, k)
 		s.velocity = st.velocity

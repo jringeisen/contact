@@ -41,6 +41,16 @@ Everything runs 60 times a second whatever the frame rate.
 - **F6** pauses, writes a copy of the numbers, each gun's included, to `user://tuning.json` and shows it in Finder. Saving that file changes a game you play alone at once. Delete it to go back; a copy from another version is ignored.
 - When playing together, everyone uses the host's numbers, fixed when the round starts. The `feedback` numbers stay each player's own.
 
+## Lying down and the bipod
+
+Z lies down and gets up again; C goes from lying to crouching; Space and Shift get up. `Mover._lie` does the moving and `Soldier` the rest.
+
+- Lying needs room behind for the legs, or else a little to one side (`Soldier.room_to_lie`). `lie_yaw` is the way the body points. The player can look `prone_twist` to either side before the body turns after them, and gets up if it cannot turn that far.
+- Bullets and blasts meet a lying body as a ball for the head and a rod along the body. Bots see and aim at that, but never lie down themselves.
+- A gun with a bipod mounts it by itself once its owner lies still with ground under its legs (`Soldier._can_mount`). Crawling, reloading or the other gun take it off again. `PlayerState.mount` goes from 0 to 1.
+- `prone_recoil` and `mounted_recoil` in the tuning file say how much of the recoil is left, `hip_prone` and `hip_mounted` how much of the spread. They multiply with what crouching and the attachments do.
+- `BipodModel` keeps the feet where they were put down and steps them after the gun. All of it but the mounting itself is only for show.
+
 ## How soldiers move
 
 `Moves` (`scripts/view/moves.gd`) mixes recordings of real people: walks, runs and sidesteps, someone standing, someone with a long gun at the shoulder, and a hand going to the belt and back. They are in `data/moves.json`, made by `tools/make_moves.py` from a few files of the free Carnegie Mellon motion capture database; the tool says which and where from. It is all for show: the rules never read it.
@@ -132,7 +142,7 @@ Kills without dying earn support: a recon sweep at 3, an airstrike at 5, an atta
 - Bombs and shells are `Support.Falling`: where and when they land is settled, and sent to everyone, when they are let go. They go off on whatever is on top there, so a roof protects.
 - The helicopter can be shot down; `Support.meet` is the shape that bullets hit. One rocket is enough (below). Bots use what they earn, but do not shoot at helicopters.
 - When a person calls the helicopter they ride in it (`Support.crewed`), at a minigun in the right-hand door. `Soldier.board`, `_step_aboard` and `alight` are the way in, the ride and the way out; meanwhile `state.move` is `ABOARD`. Use `state.on_foot()` instead of `alive` for anything that needs them on the ground. The numbers are `gunner_*`.
-- Where the gunner is and what they hit follow from the tick they saw (`PlayerCommand.seen`), so their own computer shows every shot at once and the host agrees. `LocalInput` turns the view with the helicopter.
+- Where the gunner is and what they hit follow from the tick they saw (`PlayerCommand.seen`), so their own computer shows every shot at once and the host agrees. `LocalInput` keeps the sight on the place it points at while the helicopter flies on, and moves it `gunner_follow` of the way with an enemy in sight within `gunner_follow_m` of it. A round that passes within `gunner_near_m` of an enemy hits. `tests/streaks.tscn -- ride 8` counts the kills of someone who aims about as well as a person.
 - Nothing hurts the gunner but losing the helicopter. If it lasts, `Match.put_down` puts them back where they were, or at a safe place if an enemy can see that one. A bot's helicopter, and that of someone who left, fires by itself.
 - `AirView` draws all of it from the shapes in `AirModels`. The keys are `REWARD_KEYS` in `LocalInput`.
 
@@ -225,6 +235,10 @@ One player hosts and the others join; there is no server elsewhere. `Session` is
     godot --headless --path . res://tests/map.tscn
     godot --headless --fixed-fps 60 --path . res://tests/shop.tscn
 
+`prone` checks lying down, the room it needs, what bullets hit, the bipod on every gun that takes one, and both online. Name parts to run only those (`down room bullets bipod looks online`):
+
+    godot --headless --fixed-fps 60 --path . res://tests/prone.tscn
+
 `streaks` checks the rewards for kills in a row. With `-- worth 14` it measures how many kills each one gets among ten bots, to run after changing their numbers:
 
     godot --headless --fixed-fps 60 --path . res://tests/streaks.tscn
@@ -288,6 +302,6 @@ Install the 4.7.2 export templates in Godot, then:
 
 Then, on a Mac with the Developer ID certificate, sign it and have Apple scan it, so that it opens without a warning:
 
-    tools/sign-mac.sh Contact-mac.zip Contact-0.22.0.zip
+    tools/sign-mac.sh Contact-mac.zip Contact-0.23.0.zip
 
-The signed zip goes on this repository's Releases page, under a tag such as `v0.22.0`. Everyone's game then offers it, so the names matter (see Updating itself).
+The signed zip goes on this repository's Releases page, under a tag such as `v0.23.0`. Everyone's game then offers it, so the names matter (see Updating itself).

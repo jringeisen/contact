@@ -217,7 +217,7 @@ func _hunt(m: Match, delta: float) -> void:
 		_look = .2
 		var best: Soldier = null
 		for s: Soldier in _enemies(m):
-			var at := s.global_position + Vector3.UP * s.height() * .7
+			var at := s.heart(.7)
 			if m.clear(gun, at) and not m.smoky(gun, at):
 				if s == _target:
 					best = s
@@ -236,7 +236,7 @@ func _hunt(m: Match, delta: float) -> void:
 	if _burst >= int(t.helicopter_burst):
 		_burst = 0
 		_wait = t.helicopter_pause
-	var to := _target.global_position + Vector3.UP * _target.height() * .55 - gun
+	var to := _target.heart(.55) - gun
 	var loose := deg_to_rad(t.helicopter_spread_deg)
 	var dir := (Basis.looking_at(to.normalized()) * Basis.from_euler(Vector3(randfn(0, loose), randfn(0, loose), 0))) * Vector3.FORWARD
 	var hit := m.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(gun, gun + dir * 200.0, Soldier.LAYER_WORLD))
@@ -244,7 +244,7 @@ func _hunt(m: Match, delta: float) -> void:
 	var victim: Soldier = null
 	for s in m.soldiers:
 		if s.state.team != owner.state.team and s.state.on_foot():
-			var d := Soldier._meet_body(gun, dir, s.global_position, s.height())
+			var d := Soldier._meet_body(gun, dir, s.global_position, s.height(), s.lie())
 			if d < reach:
 				reach = d
 				victim = s

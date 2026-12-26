@@ -26,6 +26,7 @@ const SWING := [
 const RELOAD := [.20, .30, .56, .64]
 const POUCH := Vector3(-.245, .02, -.02)  ## in the chest's own space
 const LOW_READY := Vector3(.0, -.045, .015)  ## where the gun is held when not aiming, from the shoulder
+const FLAT := -1.30  ## how far the chest leans forward when lying down; the rest is the back's bend
 const OVER_SHOULDER := Vector3(.165, .50, -.02)  ## where a launcher's tube rests, on the chest; both its grips are in front of that
 
 var soldier: Soldier
@@ -59,6 +60,11 @@ var _hand_at := Vector3.ZERO  ## the left hand from the chest, and how far it st
 var _hand_behind := Vector3.ZERO
 var _slid := 0.0  ## 1 while sliding
 var _climb := 0.0  ## 1 while on a ladder
+var _prone := 0.0  ## 1 while lying down
+var _look := 0.0  ## how far the view is turned from the way the body lies
+var _rise_back := 0.0  ## the ground at the boots, above that under the head
+var _crawl := 0.0  ## counts up with the way crawled
+var _crawling := 0.0
 var _rung_y := 0.0  ## height at the last step heard on it
 var _ladder: Ladder
 var _fallen: Ragdoll  ## what moves the body once dead
@@ -288,7 +294,11 @@ func _process(delta: float) -> void:
 	if climbing and _climb < .01:
 		_ladder = Ladder.nearest(soldier.game.level.ladders, global_position)
 	_climb = move_toward(_climb, 1.0 if climbing and _ladder else 0.0, delta / .18)
-	_body_yaw = lerp_angle(_body_yaw, atan2(_ladder.out.x, _ladder.out.z) if climbing and _ladder else st.yaw, 1 - exp(-delta * 16))
+	_prone = _smooth(st.prone_amount)
+	_rise_back = lerpf(_rise_back, st.lie_rise, 1 - exp(-delta * 10))
+	var facing := lerp_angle(st.yaw, st.lie_yaw, _prone)
+	_body_yaw = lerp_angle(_body_yaw, atan2(_ladder.out.x, _ladder.out.z) if climbing and _ladder else facing, 1 - exp(-delta * 16))
+	_look = angle_difference(_body_yaw, st.yaw) * _prone
 	_root.basis = Basis(Vector3.UP, _body_yaw)
 	_root.position = Vector3.ZERO
 	_swing_arm(delta)
@@ -314,6 +324,8 @@ func _process(delta: float) -> void:
 		_rung_y = global_position.y
 	_listen(st)
 
+	_crawling = lerpf(_crawling, clampf(speed / .5, 0, 1) * _prone, 1 - exp(-delta * 8))
+	_crawl += speed * delta * 1.1 * signf(-local.z if absf(local.z) > .1 else 1.0)
 	_stand_body(back)
 	_stand_feet(delta, back)
 
@@ -321,6 +333,7 @@ func _process(delta: float) -> void:
 	if rifle != _guns[st.slot]:
 		_take_gun()
 	var chest := _pelvis.transform * _torso.transform
+	var frame := _upright(chest)
 	var shoulder: Vector3 = chest * SoldierBody.STOCK
 	var pitch := st.pitch
 	var ready := 1 - _smooth(_toss)
@@ -331,16 +344,22 @@ func _process(delta: float) -> void:
 	elif st.reloading():
 		gun_rot = Basis.from_euler(Vector3(pitch * .4 + .35, .25, -.35))
 	elif _toss > 0.0:  # held low in one hand
-		gun_rot = gun_rot.slerp(Basis.from_euler(Vector3(-.55, .35, .25)), _smooth(_toss))
-	rifle.basis = rifle.basis.orthonormalized().slerp(gun_rot.orthonormalized(), 1 - exp(-delta * 14))
+		gun_rot = gun_rot.slerp(Basis.from_euler(Vector3(-.55 + .5 * _prone, .35, .25)), _smooth(_toss))
+	if _prone > 0.0:
+		gun_rot = Basis(Vector3.UP, _look) * gun_rot
+	rifle.basis = rifle.basis.orthonormalized().slerp(gun_rot.orthonormalized(), 1 - exp(-delta * (14 + 16 * _prone)))
 	if rifle.pistol:  # held out in front in both hands
 		shoulder = chest * (Vector3(.03, .40, -.12) if st.sprinting else Vector3(.03, .47, -.12))
 	rifle.position = shoulder + rifle.basis * Vector3(0, 0, -.34 + _recoil * .025)
 	if rifle.launcher:  # over the shoulder, beside the head
 		rifle.position = chest * (OVER_SHOULDER + Vector3(0, -.02, -.13) * _smooth(_rush)) + rifle.basis * Vector3(0, 0, -.44 + _recoil * .02)
-	rifle.position += chest.basis * Vector3(.03, -.13, .02) * _smooth(_toss)
+	if _prone > 0.0:  # along the line of sight, as the player's own is
+		var aside := Vector3(.03, -.05, -.02) * (1 - _aim) + (Vector3(.02, .05, .05) * _smooth(_tuck))
+		var sights := Vector3(-rifle.sight_x, -rifle.sight_y, FirstPersonView.PISTOL_AIM_AT + .08 if rifle.pistol else .02 if rifle.launcher else FirstPersonView.AIM_AT - rifle.ahead)
+		rifle.position = rifle.position.lerp(Vector3(0, Soldier.PRONE_EYE, 0) + rifle.basis * (sights + aside + Vector3(0, 0, _recoil * .025)), _prone)
+	rifle.position += frame.basis * Vector3(.03, -.13 * (1 - _prone * .8), .02) * _smooth(_toss)
 	if st.slot == 0:
-		rifle.position += LOW_READY * (1 - _aim) * ready * (1 - _smooth(_tuck))
+		rifle.position += LOW_READY * (1 - _aim) * ready * (1 - _smooth(_tuck)) * (1 - _prone)
 	if _climb > 0.0:  # slung across the back
 		rifle.position = rifle.position.lerp(chest * Vector3(.02, .22, .27), _smooth(_climb))
 		# Muzzle down past the left hip, its side flat against the pack.
@@ -349,11 +368,23 @@ func _process(delta: float) -> void:
 	if st.action == PlayerState.Act.MELEE:
 		var t := st.action_time()
 		var blow := smoothstep(.05, .18, t) * (1 - smoothstep(.26, .68, t))
-		rifle.position += chest.basis * Vector3(-.12, .04, -.20) * blow
+		rifle.position += frame.basis * Vector3(-.12, .04, -.20) * blow
 		rifle.basis = rifle.basis * Basis(Vector3.UP, .9 * blow)
 	var left: Vector3 = chest * (SoldierBody.SHOULDER * Vector3(-1, 1, 1))
 	var right: Vector3 = chest * SoldierBody.SHOULDER
+	if rifle.bipod:
+		rifle.bipod.pose(delta, st.prone_amount > .5, st.mount, st.yaw)
 	_hold(delta, left, right, chest)
+
+
+## The chest, or for someone lying down the same shoulders over a chest held upright. What the
+## arms do in a throw or a blow is laid out for that.
+func _upright(chest: Transform3D) -> Transform3D:
+	if _prone == 0.0:
+		return chest
+	var neck := SoldierBody.SHOULDER * Vector3(0, 1, 1)
+	var turned := chest.basis.orthonormalized().slerp(Basis(Vector3.UP, _look), _prone)
+	return Transform3D(turned, chest * neck - turned * neck)
 
 
 ## Works out where the throwing arm is: up with the grenade, pin out, drawn back, and over.
@@ -378,7 +409,7 @@ func _stride(delta: float, local: Vector2) -> void:
 	_pace = _pace.lerp(local, 1 - exp(-delta * 16))
 	_tilt = _tilt.lerp((local - _pace).limit_length(3) * .05 * (1 - _air), 1 - exp(-delta * 10))
 	var speed := _pace.length()
-	var strides := speed > .45 and st.move != PlayerState.Move.SLIDE and st.move != PlayerState.Move.LADDER
+	var strides := speed > .45 and st.move != PlayerState.Move.SLIDE and st.move != PlayerState.Move.LADDER and _prone < .3
 	_going = move_toward(_going, 1.0 if strides else 0.0, delta / .13)
 	if strides:
 		_moves.step(delta * (1 - .7 * _air), speed, atan2(-_pace.x, -_pace.y), st.crouch_amount)
@@ -419,11 +450,20 @@ func _stand_body(back: Vector3) -> void:
 	chest = Moves.turned(Vector3(_tilt.y, 0, -_tilt.x)) * chest
 	chest *= Basis.from_euler(Vector3(-.08 - st.crouch_amount * .28 + st.pitch * .35 + kick + _slid * .50 + back.x + swing.x, side_on + swing.y + back.y, back.z + swing.z))
 	chest = chest.slerp(_pelvis.basis, _climb)
+	if _prone > 0.0:
+		var sway_side := sin(_crawl * TAU) * _crawling
+		var flat := lain(_rise_back, _look, sway_side)
+		_pelvis.position = _pelvis.position.lerp(flat[0].origin, _prone)
+		_pelvis.basis = _pelvis.basis.orthonormalized().slerp(flat[0].basis, _prone)
+		var bent: Basis = flat[1] * Basis.from_euler(Vector3(clampf(st.pitch, -.25, .45) * .5 + kick * .5, 0, 0))
+		chest = chest.orthonormalized().slerp(bent, _prone)
 	_torso.basis = _pelvis.basis.inverse() * chest
 
 	# The eyes stay on the target whatever the rest does, with the cheek on the stock when aiming.
 	var cheek: Vector3 = Moves.vector(shoot.head) * (_aim * ready * .6 if long_gun else 0.0)
 	var look := Basis.from_euler(Vector3(st.pitch * .95 + back.x * .4 + cheek.x - .40 * _tuck, back.y * .15 - .12 * _tuck, cheek.z))
+	if _prone > 0.0:  # a neck only bends so far back
+		look = look.orthonormalized().slerp(Basis.from_euler(Vector3(clampf(st.pitch, -.9, .35) - .12 - .2 * _tuck, _look, -.10 * _aim)), _prone)
 	_head.basis = chest.inverse() * look
 
 
@@ -443,7 +483,12 @@ func _stand_feet(delta: float, back: Vector3) -> void:
 		goals.append([global_position + turned * at, _body_yaw - side * .12 + shoot.feet_yaw[i] * .35])
 	if stands and (_plants.is_empty() or loose or global_position.distance_to(_plants[0][0]) > 1.6):
 		_plants = goals.map(func(g: Array) -> Array: return [g[0], g[1], -1.0, g[0], g[1]])
-	if _going < .5:
+	if _prone > 0.0 and stands:  # they come along, to be in place when getting up
+		for i in 2:
+			_plants[i][0] = _plants[i][0].lerp(goals[i][0], 1 - exp(-delta * 10))
+			_plants[i][1] = lerp_angle(_plants[i][1], goals[i][1], 1 - exp(-delta * 10))
+			_plants[i][2] = -1.0
+	elif _going < .5:
 		var off := [0, 1].map(func(i: int) -> float: return _plants[i][0].distance_to(goals[i][0]) / .12 + absf(angle_difference(_plants[i][1], goals[i][1])) / .5)
 		var worse := 0 if off[0] > off[1] else 1
 		if off[worse] > 1.0 and _plants[worse][2] < 0 and _plants[1 - worse][2] < 0:
@@ -482,10 +527,36 @@ func _stand_feet(delta: float, back: Vector3) -> void:
 			foot = foot.slerp(flat, maxf(_slid, _climb))
 			knee = knee.lerp(Vector3(side * .12, 0, -1), maxf(_slid, _climb))
 			ankle = sole + SoldierBody.ANKLE
+		if _prone > 0.0:
+			var lay := lain_leg(side, _rise_back, (.5 - .5 * cos((_crawl + i * .5) * TAU)) * _crawling)
+			ankle = ankle.lerp(lay[0], _prone)
+			foot = foot.orthonormalized().slerp(lay[1], _prone)
+			knee = knee.lerp(lay[2], _prone)
 		_reach(_limbs[i], _pelvis.position + _pelvis.basis * (SoldierBody.HIP * Vector3(side, 1, 1)), ankle, knee, SoldierBody.THIGH, SoldierBody.SHIN)
 		# A long stride lifts the boot rather than leaving it behind.
 		_feet[i].basis = foot
 		_feet[i].position = _limbs[i][1].transform * Vector3(0, -SoldierBody.SHIN, 0) - foot * SoldierBody.ANKLE
+
+
+## The hips and the chest's turn of someone on their belly with their eye above the origin and their legs
+## towards +z, where the ground is `rise` higher at the boots. The chest turns after the view, by `look`.
+static func lain(rise: float, look := 0.0, sway := 0.0) -> Array:
+	var slope := atan2(rise, Soldier.LIE_LENGTH)
+	var half := clampf(look, -1.2, 1.2) * .7
+	var chest := Basis(Vector3.UP, half + sway * .10) * Basis(Vector3.BACK, sway * .06) * Basis(Vector3.RIGHT, FLAT + slope * .5)
+	# Set out from the neck, which has to be under the eye.
+	var neck := Vector3(-.015, Soldier.PRONE_EYE - .155, 0) + Basis(Vector3.UP, look) * Vector3(0, 0, .085)
+	var hips := Basis(Vector3.UP, half * .3 - sway * .10) * Basis(Vector3.RIGHT, -PI / 2 + slope)
+	var middle := neck - chest * SoldierBody.NECK - hips * Vector3(0, .08, 0)
+	middle.y = maxf(middle.y, .135 + rise * middle.z / Soldier.LIE_LENGTH)
+	return [Transform3D(hips, middle), chest]
+
+
+## One leg of the same: ankle, how the foot is turned, and where the knee points. `up` draws it in to crawl.
+static func lain_leg(side: float, rise: float, up := 0.0) -> Array:
+	var ankle := Vector3(side * lerpf(.23, .36, up), .085, lerpf(1.40, 1.13, up))
+	ankle.y += rise * ankle.z / Soldier.LIE_LENGTH
+	return [ankle, Basis(Vector3.BACK, side * 1.25) * Basis(Vector3.RIGHT, -PI / 2 + atan2(rise, Soldier.LIE_LENGTH)), Vector3(side, -.25 * (1 - up), -.2)]
 
 
 func _smooth(x: float) -> float:
@@ -521,12 +592,22 @@ func _fetch(done: float, taken: Array, chest: Transform3D) -> Vector3:
 	return Vector3(-.30, -1, -.05).lerp(chest.basis * elbow.normalized(), smoothstep(0, .3, low))
 
 
+## Turns an elbow outwards until it is no longer in the ground.
+func _rested(from: Vector3, to: Vector3, bend: Vector3) -> Vector3:
+	for i in 8:
+		var elbow := SoldierBody.reach(from, to, bend, SoldierBody.UPPER_ARM, SoldierBody.FOREARM)[1].origin
+		if elbow.y > .055:
+			break
+		bend = bend.normalized() + Vector3(signf(bend.x) * .15, .25, 0)
+	return bend
+
+
 ## Arms and hands of the body. The hands take the gun as the player's own do.
 func _hold(delta: float, left: Vector3, right: Vector3, chest: Transform3D) -> void:
 	var st := soldier.state
 	rifle.magazine.transform = Transform3D(Basis.IDENTITY, rifle.mag_rest)
 	rifle.magazine.visible = not rifle.by_shell
-	var hold := rifle.left_hold
+	var hold := HandModel.between(rifle.left_hold, rifle.rest_hold, _smooth(st.mount)) if st.mount > 0.0 else rifle.left_hold
 	if rifle.launcher:
 		rifle.magazine.visible = not _spent
 	var elbow := Vector3(-.30, -1, -.05)
@@ -557,7 +638,7 @@ func _hold(delta: float, left: Vector3, right: Vector3, chest: Transform3D) -> v
 	elif _toss > 0.0:
 		var on_gun := hands[0].transform
 		var grip := HandModel.on("any", "grenade")
-		var at := chest * Transform3D(Basis.from_euler(_toss_pose[1]), _toss_pose[0])
+		var at := _upright(chest) * Transform3D(Basis.from_euler(_toss_pose[1]), _toss_pose[0])
 		var released := 0.0 if soldier.holds_grenade() else smoothstep(0, .06, st.action_time() - GrenadeModel.release_at()) if st.action == PlayerState.Act.THROW else 1.0
 		hands[0].take(HandModel.opened(grip, released))
 		var share := _smooth(_toss)
@@ -588,8 +669,12 @@ func _hold(delta: float, left: Vector3, right: Vector3, chest: Transform3D) -> v
 	_hand_behind = Moves.caught_up(_hand_behind, _hand_at, hand_at, delta, 3.0) if _toss <= 0.0 and _hand_at else Vector3.ZERO
 	_hand_at = hand_at
 	hands[0].position += chest.basis * _hand_behind
+	var other := Vector3(.8, lerpf(-1, -.65, _aim), lerpf(.3, .14, _aim))
+	if _prone > 0.0:  # elbows on the ground, not in it
+		elbow = _rested(left, hands[0].transform * HandModel.WRIST, elbow.lerp(Vector3(-.7, -1, 0), _prone))
+		other = _rested(right, hands[1].transform * HandModel.WRIST, other.lerp(Vector3(.7, -1, .1), _prone))
 	_reach(_limbs[2], left, hands[0].transform * HandModel.WRIST, elbow, SoldierBody.UPPER_ARM, SoldierBody.FOREARM)
-	_reach(_limbs[3], right, hands[1].transform * HandModel.WRIST, Vector3(.8, lerpf(-1, -.65, _aim), lerpf(.3, .14, _aim)), SoldierBody.UPPER_ARM, SoldierBody.FOREARM)
+	_reach(_limbs[3], right, hands[1].transform * HandModel.WRIST, other, SoldierBody.UPPER_ARM, SoldierBody.FOREARM)
 
 	_body.place("pelvis", _pelvis.transform)
 	_body.place("torso", _pelvis.transform * _torso.transform)

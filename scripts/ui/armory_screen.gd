@@ -31,7 +31,7 @@ const SPECIAL := {
 	"dot": "Red dot with a clean view", "holo": "Ring and dot with the widest view", "x3": "3x zoom, blocks your side vision",
 	"x6": "6x zoom. Beyond 30 m the glint gives you away", "supp": "Enemies only hear you within 10 m, no flash",
 	"brake": "Enemies hear you from further away", "flash": "Hides your muzzle flash",
-	"bipod": "40% less recoil while crouched and still",
+	"bipod": "Lie down (Z) and it stands on the ground: far less recoil. 40% less while crouched and still",
 }
 
 var _gun := ""

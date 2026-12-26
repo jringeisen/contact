@@ -20,6 +20,7 @@ var _fire_queued := false  ## clicked since the last tick
 var _click_view := Vector2.ZERO  ## where the view pointed at that moment
 var _aim_toggle := false
 var _crouch_toggle := false
+var _prone_toggle := false
 var _jump_queued := false
 var _slide_queued := false
 var _reload_queued := false
@@ -29,7 +30,11 @@ var choosing_strike := false  ## the airstrike key is held, to choose the place
 var strike_ok := false  ## and there is ground there; AirView says so
 var _slot := 0
 var _seat: Support  ## the helicopter being ridden in
-var _door := 0.0  ## the way its door faced when last looked
+var _sight := Vector3.ZERO  ## the place its minigun's sight rests on
+var _sight_tick := 0.0  ## when that was last worked out
+var _rested := Vector2.ZERO  ## and the yaw and pitch that gave
+var followed: Soldier  ## the enemy the minigun's sight goes along with
+var _followed_at := Vector3.ZERO  ## where they were then
 var _wheel_at := 0  ## when the wheel last switched guns, ms
 
 
@@ -46,6 +51,7 @@ func reset_view(p_yaw: float) -> void:
 	_fire_queued = false
 	_aim_toggle = false
 	_crouch_toggle = false
+	_prone_toggle = false
 	choosing_strike = false
 	_rewards.clear()
 	_slot = 0
@@ -70,15 +76,22 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
 			KEY_SPACE:
-				_jump_queued = not _crouch_toggle
+				_jump_queued = not _crouch_toggle and not _prone_toggle  # from the ground it only stands up
 				_crouch_toggle = false
+				_prone_toggle = false
 			KEY_R: _reload_queued = true
 			KEY_C:
 				if soldier.state.move != PlayerState.Move.NORMAL or (Input.is_physical_key_pressed(KEY_SHIFT) and _axis(KEY_S, KEY_W) > 0.0):
 					_slide_queued = true
 				else:
-					_crouch_toggle = not _crouch_toggle
-			KEY_SHIFT: _aim_toggle = false
+					_crouch_toggle = _prone_toggle or not _crouch_toggle
+					_prone_toggle = false
+			KEY_Z:
+				_prone_toggle = not _prone_toggle and soldier.state.move in [PlayerState.Move.NORMAL, PlayerState.Move.SLIDE]
+				_crouch_toggle = false
+			KEY_SHIFT:
+				_aim_toggle = false
+				_prone_toggle = false
 			KEY_Q: _aim_toggle = not _aim_toggle
 			KEY_V: _melee_queued = true
 			KEY_1: _slot = 0
@@ -122,6 +135,7 @@ func command(_delta: float) -> PlayerCommand:
 			_crouch_toggle = false
 		c.aim = Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) or _aim_toggle
 		c.crouch = _crouch_toggle
+		c.prone = _prone_toggle
 		c.jump = _jump_queued
 		c.jump_held = Input.is_physical_key_pressed(KEY_SPACE)
 		c.slide = _slide_queued
@@ -153,6 +167,12 @@ func click_waiting() -> bool:
 	return _fire_queued and enabled and not soldier.game.over
 
 
+## Asked to lie down, and could not for want of room.
+func cramped() -> bool:
+	var st := soldier.state
+	return _prone_toggle and st.on_foot() and st.on_floor and st.move == PlayerState.Move.NORMAL and st.crouch_amount == 1.0 and st.prone_amount == 0.0
+
+
 func recoil_left() -> float:
 	return _settle.length()
 
@@ -179,23 +199,85 @@ func _process(delta: float) -> void:
 		_turn(-back)
 
 
-## In the gunner's seat the view is carried round with the helicopter. Getting in starts it
-## looking down at the level, and getting out turns it back to the way the soldier faces.
+## In the gunner's seat the sight stays on the place it points at while the helicopter flies on,
+## so that the mouse only has to do the aiming. Near an enemy in sight it also goes most of
+## the way with them. Getting in starts it looking down at the level, and getting out turns
+## it back to the way the soldier faces.
 func _ride() -> void:
 	var sup := soldier.ride()
 	if sup:
-		var door := sup.door_yaw(_on_screen())
 		if sup != _seat:
-			_level_out(door, -.42)
+			_level_out(sup.door_yaw(_on_screen()), -.42)
+			_seat = sup
+			followed = null
+			_rest_sight(_on_screen())
 		else:
-			yaw = wrapf(yaw + angle_difference(_door, door), -PI, PI)
-		_seat = sup
-		_door = door
-		_stay_in_door()
+			if Vector2(yaw, pitch) != _rested:  # turned by the player since the last picture
+				_rest_sight(_sight_tick)
+			_follow()
+			_keep_sight()
 	elif _seat and soldier.state.move != PlayerState.Move.ABOARD:
 		if soldier.state.alive:
 			_level_out(soldier.state.faced, 0.0)
 		_seat = null
+		followed = null
+
+
+## Takes hold of the place the sight is on, as seen from the helicopter at that tick.
+func _rest_sight(tick: float) -> void:
+	var eye := _seat.gunner_eye(tick, yaw, pitch)
+	var look := Basis.from_euler(Vector3(pitch, yaw, 0)) * Vector3.FORWARD
+	if followed:
+		_sight = eye + look * eye.distance_to(_followed_at)
+	else:
+		var hit := soldier.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(eye, eye + look * 200.0, Soldier.LAYER_WORLD))
+		_sight = hit.position if hit else eye + look * 200.0
+	_sight_tick = tick
+	_rested = Vector2(yaw, pitch)
+
+
+## Turns back to that place from where the helicopter is now, as far as the gun can.
+func _keep_sight() -> void:
+	var tick := _on_screen()
+	for i in 3:  # the eye moves a little as the gun turns
+		var to := _sight - _seat.gunner_eye(tick, yaw, pitch)
+		yaw = atan2(-to.x, -to.z)
+		pitch = atan2(to.y, Vector2(to.x, to.z).length())
+	var free := Vector2(yaw, pitch)
+	_stay_in_door()
+	_sight_tick = tick
+	_rested = Vector2(yaw, pitch)
+	if absf(angle_difference(free.x, yaw)) > .0001 or absf(free.y - pitch) > .0001:
+		_rest_sight(tick)
+
+
+## Moves the sight along with the enemy nearest to it.
+func _follow() -> void:
+	if followed:
+		var went := _middle(followed) - _followed_at
+		if went.length() < 3.0:  # a step, not a new life
+			_sight += went * float(Tuning.streaks().gunner_follow)
+	var was := followed
+	var eye := _seat.gunner_eye(_sight_tick, yaw, pitch)
+	var line := (_sight - eye).normalized()
+	followed = null
+	var nearest: float = Tuning.streaks().gunner_follow_m
+	for s: Soldier in soldier.game.soldiers:
+		if s.state.team == soldier.state.team or not s.state.on_foot():
+			continue
+		var to := _middle(s) - eye
+		var off := to.cross(line).length() * (.6 if s == was else 1.0)  # not back and forth between two
+		if off < nearest and to.dot(line) > 0.0 and soldier.game.clear(eye, _middle(s)) and not soldier.game.smoky(eye, _middle(s)):
+			nearest = off
+			followed = s
+	if followed:
+		_followed_at = _middle(followed)
+	if followed != was:  # the same line, but held at another distance
+		_sight = eye + line * (eye.distance_to(_followed_at) if followed else eye.distance_to(_sight))
+
+
+func _middle(s: Soldier) -> Vector3:
+	return s.get_global_transform_interpolated().origin + s.heart(.6) - s.global_position
 
 
 func _level_out(p_yaw: float, p_pitch: float) -> void:
@@ -205,6 +287,7 @@ func _level_out(p_yaw: float, p_pitch: float) -> void:
 	_rise = Vector2.ZERO
 	_aim_toggle = false
 	_crouch_toggle = false
+	_prone_toggle = false
 
 
 func _stay_in_door() -> void:

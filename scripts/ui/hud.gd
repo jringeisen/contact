@@ -42,6 +42,7 @@ var _look := 0.0
 var _time := 0.0
 var _font: Font
 var _bold: FontVariation = FontVariation.new()
+var _cramped := 0.0  ## how long they have been trying to lie down where there is no room
 var _down := 0.0  ## how much lower the messages start, to clear the points
 
 
@@ -154,6 +155,10 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	var cramped := soldier != null and input.cramped()
+	_cramped = _cramped + delta if cramped else 0.0
+	if _cramped > .3 and _cramped - delta <= .3:
+		notice("No room to lie down here")
 	_time += delta
 	var aboard := soldier.ride() != null
 	if aboard != _aboard:
@@ -217,7 +222,7 @@ func _look_around() -> void:
 	_targets.clear()
 	if _aboard:
 		_targets = game.soldiers.filter(func(s: Soldier) -> bool:
-			return s.state.team != soldier.state.team and s.state.on_foot() and _plain(eye, s.global_position + Vector3.UP * s.height() * .7))
+			return s.state.team != soldier.state.team and s.state.on_foot() and _plain(eye, s.heart(.7)))
 	elif soldier.state.alive:
 		var reach := NAME_REACH * (soldier.weapon.zoom if soldier.looks_through_scope() else 1.0)
 		var ray := PhysicsRayQueryParameters3D.create(eye, eye + soldier.view_basis() * Vector3.FORWARD * reach, Soldier.LAYER_WORLD | Soldier.LAYER_SOLDIER, [soldier.get_rid()])
@@ -314,11 +319,11 @@ func _draw_gunner(c: Vector2, st: PlayerState) -> void:
 		if camera.is_position_behind(feet):
 			continue
 		var low := camera.unproject_position(feet)
-		var high := camera.unproject_position(feet + Vector3.UP * s.height())
+		var high := camera.unproject_position(feet + (s.lie() if s.lying() else Vector3.UP * s.height()))
 		var r := maxf(13.0, low.distance_to(high) * .62)
 		var at := (low + high) / 2
 		for d: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
-			draw_polyline(PackedVector2Array([at + d * r - Vector2(d.x * r * .5, 0), at + d * r, at + d * r - Vector2(0, d.y * r * .5)]), Color(ENEMY, .95), 2.0, true)
+			draw_polyline(PackedVector2Array([at + d * r - Vector2(d.x * r * .5, 0), at + d * r, at + d * r - Vector2(0, d.y * r * .5)]), Color(ENEMY, .95), 3.5 if s == input.followed else 2.0, true)
 	var sup := soldier.ride()
 	if sup == null:
 		return
@@ -575,7 +580,7 @@ func _draw_ammo(st: PlayerState) -> void:
 	var low := st.ammo <= soldier.weapon.magazine / 4
 	_text(p - Vector2(74, 0), str(st.ammo), 60, ENEMY if low else INK, HORIZONTAL_ALIGNMENT_RIGHT, true)
 	_text(p, "/ %d" % st.reserve, 26, Color(INK, .75), HORIZONTAL_ALIGNMENT_RIGHT)
-	_text(p + Vector2(0, 28), soldier.weapon.display_name, 18, Color(INK, .75), HORIZONTAL_ALIGNMENT_RIGHT)
+	_text(p + Vector2(0, 28), soldier.weapon.display_name + ("   Bipod set" if st.mount == 1.0 else ""), 18, Color(INK, .75), HORIZONTAL_ALIGNMENT_RIGHT)
 	var other := soldier.guns[1 - st.slot]
 	_text(p + Vector2(0, -74), "%d   %s   %d" % [2 - st.slot, other.display_name, st.stowed_ammo], 17, Color(INK, .7), HORIZONTAL_ALIGNMENT_RIGHT)
 	for i in st.grenades:

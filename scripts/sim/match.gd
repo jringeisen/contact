@@ -87,17 +87,18 @@ func respawn(s: Soldier) -> void:
 	spawned.emit(s)
 
 
-## Where someone's feet were and how tall they stood at a tick, or now if it is -1.
+## Where someone's feet were, how tall they stood and how they lay (see Soldier.lie) at a tick, or now if it is -1.
 func where(s: Soldier, at: float) -> Array:
 	var trail: Array = past.get(s, [])
 	if at < 0.0 or trail.is_empty():
-		return [s.global_position, s.height()]
+		return [s.global_position, s.height(), s.lie()]
 	var i := clampf(trail.size() - 1 - (tick - 1 - at), 0, trail.size() - 1)
 	var a: Array = trail[floori(i)]
 	var b: Array = trail[ceili(i)]
 	if a[0].distance_to(b[0]) > 3.0:  # a spawn, not a step
 		return b
-	return [a[0].lerp(b[0], i - floorf(i)), lerpf(a[1], b[1], i - floorf(i))]
+	var lay: Vector3 = b[2] if i - floorf(i) >= .5 else a[2]
+	return [a[0].lerp(b[0], i - floorf(i)), lerpf(a[1], b[1], i - floorf(i)), lay]
 
 
 func _physics_process(delta: float) -> void:
@@ -105,7 +106,7 @@ func _physics_process(delta: float) -> void:
 	if not over:
 		_step(delta)
 		for s: Soldier in past:
-			past[s].append([s.global_position, s.height()])
+			past[s].append([s.global_position, s.height(), s.lie()])
 			if past[s].size() > REMEMBER:
 				past[s].pop_front()
 	ticked.emit()
@@ -388,11 +389,14 @@ func explode(at: Vector3, by: Soldier, rule := {}, how := "grenade", spare := fa
 		if not s.state.on_foot() or (s.state.team == by.state.team and (s != by or spare)):
 			continue
 		var feet := s.global_position
-		var d := at.distance_to(Geometry3D.get_closest_point_to_segment(at, feet, feet + Vector3.UP * s.height()))
+		var core := [feet, feet + Vector3.UP * s.height()]
+		if s.lying():
+			core = [s.along_body(0.0), s.along_body(1.0)]
+		var d := at.distance_to(Geometry3D.get_closest_point_to_segment(at, core[0], core[1]))
 		if d >= frag.radius_m:
 			continue
 		for h: float in [.5, .9, .15]:
-			var ray := PhysicsRayQueryParameters3D.create(at + Vector3.UP * .1, feet + Vector3.UP * s.height() * h, Soldier.LAYER_WORLD)
+			var ray := PhysicsRayQueryParameters3D.create(at + Vector3.UP * .1, core[0].lerp(core[1], h), Soldier.LAYER_WORLD)
 			if space.intersect_ray(ray).is_empty():
 				apply_damage(s, by, remap(maxf(d, frag.full_damage_m), frag.full_damage_m, frag.radius_m, frag.damage, frag.damage_at_edge), false, how, at)
 				break

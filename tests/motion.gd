@@ -1,14 +1,14 @@
 extends Node3D
 ## Strips of pictures of a throw or a death, one every few ticks, on a plain floor.
-## Run: godot --path . --fixed-fps 60 --resolution 480x480 res://tests/motion.tscn -- <folder> [russia] [throw run_throw eyes_throw tap shot head run_shot back side air blast butt crouch stairs wall eyes_shot ...]
-## Ways of moving: go_walk go_run go_sprint go_left go_right go_back go_aim_left go_crouch go_stop go_turn stand aim reload reload_empty.
+## Run: godot --path . --fixed-fps 60 --resolution 480x480 res://tests/motion.tscn -- <folder> [russia] [throw run_throw eyes_throw tap shot head run_shot back side air blast butt crouch lie_shot lie_head stairs wall eyes_shot ...]
+## Ways of moving: go_walk go_run go_sprint go_left go_right go_back go_aim_left go_crouch go_stop go_turn lie_down crawl lie_throw stand aim reload reload_empty.
 ## A number after a name, as in shot#2, gives another fall of the same kind.
 
 const THROWS := ["throw", "run_throw", "eyes_throw", "tap"]
-const ALL := ["throw", "run_throw", "eyes_throw", "tap", "shot", "head", "run_shot", "back", "side", "air", "blast", "butt", "crouch", "stairs", "wall", "eyes_shot"]
+const ALL := ["throw", "run_throw", "eyes_throw", "tap", "shot", "head", "run_shot", "back", "side", "air", "blast", "butt", "crouch", "lie_shot", "lie_head", "stairs", "wall", "eyes_shot"]
 const MOVES := {"go_walk": Vector2(0, .3), "go_run": Vector2(0, 1), "go_sprint": Vector2(0, 1), "go_left": Vector2(-1, 0), "go_right": Vector2(1, 0),
 		"go_back": Vector2(0, -1), "go_aim_left": Vector2(-1, 0), "go_crouch": Vector2(0, 1), "go_stop": Vector2(0, 1), "go_turn": Vector2.ZERO,
-		"stand": Vector2.ZERO, "aim": Vector2.ZERO, "reload": Vector2.ZERO, "reload_empty": Vector2.ZERO}
+		"lie_down": Vector2.ZERO, "crawl": Vector2(0, 1), "lie_throw": Vector2.ZERO, "stand": Vector2.ZERO, "aim": Vector2.ZERO, "reload": Vector2.ZERO, "reload_empty": Vector2.ZERO}
 const CELL := Vector2i(300, 300)
 
 ## Plays whatever command it is given.
@@ -115,6 +115,7 @@ func film(what: String, out: String, side: String) -> void:
 	p.cmd.sprint = what in ["run_shot", "go_sprint"]
 	p.cmd.crouch = what in ["crouch", "go_crouch"]
 	p.cmd.aim = what in ["aim", "go_aim_left"]
+	p.cmd.prone = what in ["crawl", "lie_throw", "lie_shot", "lie_head"]
 	var throwing := what in THROWS
 	var cam := Camera3D.new()
 	cam.fov = 45
@@ -135,6 +136,10 @@ func film(what: String, out: String, side: String) -> void:
 		if throwing:
 			p.cmd.grenade = tick < (2 if what == "tap" else 36)
 		elif what in MOVES:
+			if what == "lie_down":
+				p.cmd.prone = tick < 34
+			if what == "lie_throw":
+				p.cmd.grenade = tick < 26
 			if what == "go_turn":
 				p.cmd.yaw = clampf(tick / 40.0, 0, 1) * 2.4
 			if what == "go_stop" and tick > 12:

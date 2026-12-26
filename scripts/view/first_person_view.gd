@@ -50,6 +50,7 @@ var _throw_sleeve: Node3D
 var _throw_pose := []  ## as last shown, so that the swing sets off from there
 var _throw_from := []
 var _throw_act := PlayerState.Act.NONE
+var _set_down := 0.0  ## 1 with the bipod on the ground
 var _heave := 0.0  ## the body's part in a throw: back, then forward
 var _grenade := GrenadeModel.new()
 var _climbers := []  ## two more hands, for ladders: [hand, sleeve]
@@ -177,7 +178,7 @@ func _fall(eye: Vector3) -> void:
 	var st := soldier.state
 	_fallen = Ragdoll.new()
 	add_child(_fallen)
-	_fallen.start(Ragdoll.standing(soldier.get_global_transform_interpolated().origin, st.yaw, st.crouch_amount), soldier.velocity)
+	_fallen.start(Ragdoll.standing(soldier.get_global_transform_interpolated().origin, st.yaw, st.crouch_amount, soldier.lie() if soldier.lying() else Vector3.ZERO), soldier.velocity)
 	var head := _fallen.at("head")
 	_fell_from = head.basis
 	_fell_eye = head.affine_inverse() * eye
@@ -342,7 +343,7 @@ func _process(delta: float) -> void:
 	_bob += delta * (3.6 + speed * 1.05) * (1.0 if speed > .5 else 0.0)
 	_bob_amount = lerpf(_bob_amount, clampf(speed / 5.0, 0, 1.4), 1 - exp(-delta * 9))
 	if speed > 1.0 and signf(sin(_bob)) != signf(before):
-		Sfx.play_ui(Sfx.step_on("metal" if st.move == PlayerState.Move.WALL else Sfx.underfoot(feet, get_world_3d())), -23 + speed * 1.3 - st.crouch_amount * 6)
+		Sfx.play_ui(Sfx.step_on("metal" if st.move == PlayerState.Move.WALL else Sfx.underfoot(feet, get_world_3d())), -23 + speed * 1.3 - st.crouch_amount * 6 - st.prone_amount * 4)
 
 	# Lean away from a wall being run along, and slightly into a slide.
 	var lean := 0.0
@@ -446,10 +447,17 @@ func _pose_gun(delta: float, view: Vector2, speed: float, aim: float) -> void:
 	_twist = lerpf(_twist, 0, 1 - exp(-delta * 14))
 
 	_pose_climb(delta)
-	var loose := 1.0 - aim * .88
+	var prone := _smooth(st.prone_amount)
+	var set_down := _smooth(st.mount)
+	if set_down == 1.0 and _set_down < 1.0:
+		Sfx.play_ui("switch", -14)
+	_set_down = set_down
+	var loose := (1.0 - aim * .88) * (1.0 - set_down * .85)
 	var pistol := rifle.pistol
 	var pos := (PISTOL_HIP if pistol else LAUNCHER_HIP if rifle.launcher else HIP).lerp(Vector3(-rifle.sight_x, -rifle.sight_y, PISTOL_AIM_AT if pistol else AIM_AT - rifle.ahead), aim)
 	pos += Vector3(0, -.018, .015) * st.crouch_amount * (1 - aim)
+	pos += Vector3(-.035, .045, 0) * prone * (1 - aim)  # clear of the ground
+	pos += Vector3(-.030, -.030, -.10) * set_down * (1 - aim)  # where its legs can be seen
 	var rot := Vector3(-rifle.sight_tilt * aim, .035 * (1 - aim), 0)
 	var t := Tuning.feedback()
 	pos += Vector3(sin(_bob) * .011, -absf(cos(_bob)) * .010, 0) * _bob_amount * loose * t.bob
@@ -496,7 +504,7 @@ func _pose_gun(delta: float, view: Vector2, speed: float, aim: float) -> void:
 	# The action: driven back by each shot, or worked by the left hand on a pump.
 	rifle.magazine.position = rifle.mag_rest
 	rifle.magazine.visible = not rifle.by_shell and not (rifle.launcher and st.ammo == 0)
-	var hold := rifle.left_hold
+	var hold := HandModel.between(rifle.left_hold, rifle.rest_hold, set_down)
 	var pulled_back := 0.0
 	var lifted := 0.0  # a bolt's handle, turned up to unlock it
 	var grasp := 0.0  # the right hand on that handle
@@ -566,8 +574,11 @@ func _pose_gun(delta: float, view: Vector2, speed: float, aim: float) -> void:
 	_gun.rotation = rot
 	var back := _gun.transform.affine_inverse()
 	var drop := Vector3(0, -.16, -.16) * (aim if pistol else 0.0)  # clear of the sights
-	_reach(_right_arm, _right_hand, back * (RIGHT_ELBOW + drop))
-	_reach(_left_arm, _left_hand, back * (LEFT_ELBOW + drop))
+	var out := Vector3(.12, .10, 0) * prone  # the elbows rest on the ground
+	_reach(_right_arm, _right_hand, back * (RIGHT_ELBOW + drop + out))
+	_reach(_left_arm, _left_hand, back * (LEFT_ELBOW + drop + out * Vector3(-1, 1, 1)))
+	if rifle.bipod:
+		rifle.bipod.pose(delta, st.alive and st.prone_amount > .5, st.mount if st.alive else 0.0, view.x)
 	rifle.aim_dot(camera.global_position)
 
 
