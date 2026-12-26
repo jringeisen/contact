@@ -233,7 +233,7 @@ def steps(count=6):
         color -= color.mean(1, keepdims=True)
         odd = np.abs(levels - np.median(levels)) / 3 + np.abs(color - np.median(color, 0)).mean(1)
         for i, k in enumerate(np.sort(np.argsort(odd)[:count])):
-            save(f"{name}_{i}", dense(band(all_of[k], 60), .15), loud, .12, .003)
+            save(f"{name}_{i}", band(all_of[k], 60), loud, .2, .003)  # a long fade, so that no hiss of the old film is heard
 
 
 # ---- Hits, bodies, blasts, aircraft, wind and fire. ----------------------------------------
