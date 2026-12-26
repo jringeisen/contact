@@ -146,7 +146,7 @@ func _on_ended(sup: Support, by: Soldier) -> void:
 func _on_fired(_sup: Support, from: Vector3, to: Vector3, normal: Vector3, kind: String) -> void:
 	effects.tracer(from, to)
 	effects.impact(to, normal, kind, true, randf() < .4)
-	Sfx.play_at("shot_heavy", from, -3, 70, 1.35)
+	Sfx.play_at("shot_50", from, -3, 70, 1.35)
 
 
 func _on_incoming(f: Support.Falling) -> void:

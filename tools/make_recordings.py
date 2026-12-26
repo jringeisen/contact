@@ -1,0 +1,299 @@
+"""Cuts the game's recorded sounds out of two free libraries, both released as CC0 1.0.
+
+  FFL  The Free Firearm Sound Effects Library, Still North Media
+       https://archive.org/details/the-free-firearm-sound-effects-library-by-still-north-media
+  RED  The Red Library, from the USC Cinema and Sunset Editorial collections
+       https://archive.org/details/Red_Library_Explosions and its sister pages
+
+They are too large to keep here. Download the files named below into one folder, in any
+subfolders, then run: python3 tools/make_recordings.py <folder>   (needs numpy and scipy)
+Run tools/make_audio.py first if the generated sounds are missing: it makes those with no recording.
+A name with a number at the end is a take; Sfx.take picks between them.
+"""
+import os
+import sys
+import warnings
+import wave
+from pathlib import Path
+
+import numpy as np
+from scipy.io import wavfile
+from scipy.signal import butter, fftconvolve, resample_poly, sosfilt
+
+SR = 44100
+OUT = Path(__file__).resolve().parent.parent / "audio"
+warnings.simplefilter("ignore", wavfile.WavFileWarning)
+rng = np.random.default_rng(5)
+_files, _loaded = {}, {}
+
+
+def source(name):
+    """A whole recording at the game's sample rate, one column for each microphone."""
+    if name not in _loaded:
+        rate, x = wavfile.read(_files[name])
+        x = x.astype(np.float32) / (2 ** 31 if x.dtype == np.int32 else 2 ** 15)
+        x = x.reshape(len(x), -1)
+        g = np.gcd(SR, rate)
+        _loaded[name] = resample_poly(x, SR // g, rate // g, axis=0) if rate != SR else x
+    return _loaded[name]
+
+
+def cut(name, at, long, mic=None, pitch=1.0):
+    """A piece of a recording. `mic` 0 or 1, or the louder of the two. A lower pitch is also slower."""
+    x = source(name)[int(at * SR):int((at + long * pitch) * SR)]
+    x = x[:, np.abs(x).max(0).argmax() if mic is None else mic].astype(float)
+    if pitch != 1.0:
+        x = np.interp(np.arange(0, len(x) - 1, pitch), np.arange(len(x)), x)
+    return x
+
+
+def onset(name, near, lead=.002, mic=None):
+    """The moment a sound begins, looked for from just before to just after `near`."""
+    start = max(0, near - .06)
+    x = np.abs(cut(name, start, .16, mic))
+    return max(0, start + np.argmax(x > x.max() * .2) / SR - lead)
+
+
+def band(x, lo=None, hi=None, order=2):
+    if lo:
+        x = sosfilt(butter(order, lo, "highpass", fs=SR, output="sos"), x)
+    if hi:
+        x = sosfilt(butter(order, hi, "lowpass", fs=SR, output="sos"), x)
+    return x
+
+
+def fade(x, out=.03, into=.001):
+    x = x.copy()
+    a, b = int(into * SR), min(len(x), int(out * SR))
+    x[:a] *= np.linspace(0, 1, a)
+    x[-b:] *= np.cos(np.linspace(0, np.pi / 2, b)) ** 2
+    return x
+
+
+def dense(x, amount=.45, most=16.0):
+    """Lifts the quiet part of a sound towards the loud part. A real shot is a spike a
+    thousandth of a second long; without this it is a tick on headphones."""
+    step = 32
+    level = np.abs(np.pad(x, (0, -len(x) % step))).reshape(-1, step).max(1)
+    fall = np.exp(-step / (.05 * SR))
+    env, e = np.empty(len(level)), 0.0
+    for i, v in enumerate(level):
+        e = max(v, e * fall)
+        env[i] = e
+    env = np.interp(np.arange(len(x)) / step, np.arange(len(env)) + .5, env)
+    env /= env.max()
+    return x * np.minimum(np.maximum(env, 1e-5) ** -amount, 10 ** (most / 20))
+
+
+def mix(*layers):
+    """Layers as (sound, gain, seconds late), each first brought to the same peak."""
+    long = max(len(x) + int(late * SR) for x, _, late in layers)
+    y = np.zeros(long)
+    for x, gain, late in layers:
+        k = int(late * SR)
+        y[k:k + len(x)] += x / np.abs(x).max() * gain
+    return y
+
+
+def loop(x, over=.5):
+    """Laps the end over the beginning, so that it goes round without a seam."""
+    k = int(over * SR)
+    s = np.sin(np.linspace(0, np.pi / 2, k))
+    y = x[k:].copy()
+    y[-k:] = y[-k:] * s[::-1] + x[:k] * s
+    return y
+
+
+def loudness(x):
+    """How loud the loudest fifth of a second is, in dB, weighed roughly as an ear does."""
+    y = band(x, 60) + .6 * band(x, 1500, order=1)
+    k = min(len(y), int(.2 * SR))
+    power = np.convolve(y * y, np.ones(k) / k, "valid")[::64]
+    return 10 * np.log10(power.max() + 1e-12)
+
+
+def save(name, x, loud, tail=.03, into=.001):
+    """Writes a sound at a given loudness. Peaks that would not fit are rounded off."""
+    x = fade(x, tail, into) if tail else x
+    x = x / np.abs(x).max()
+    gain = 10 ** ((loud - loudness(x)) / 20)
+    for _ in range(12):  # rounding the peaks takes a little loudness away
+        y = np.tanh(x * gain) if gain > .9 else x * gain
+        gain *= 10 ** ((loud - loudness(y)) / 40)
+    y = y * min(1.0, .97 / np.abs(y).max())
+    with wave.open(str(OUT / f"{name}.wav"), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR)
+        w.writeframes((y * 32767).astype("<i2").tobytes())
+    made.append(name)
+    print(f"{name:18s} {len(y) / SR:5.2f} s   {loudness(y):6.1f} dB   peak {np.abs(y).max():.2f}   driven {20 * np.log10(gain):5.1f} dB")
+
+
+made = []
+
+# ---- Guns: which recording stands for which gun in the game is in Sfx.VOICES. -------------
+
+SHOTS = {  # name: loudness, seconds, [(recording, where, microphone, pitch)]
+    "shot_556": (-11.5, 1.0, [("D_32P", .70, 0, 1), ("D_32P", 5.64, 1, 1), ("D_32P", .70, 1, 1), ("D_32P", 5.64, 0, 1)]),       # AR-15
+    "shot_ak": (-11.0, 1.1, [("C_28P", t, i % 2, 1) for i, t in enumerate((.61, 3.25, 6.02, 9.15))]),                            # AK-47
+    "shot_308": (-10.5, 1.3, [("W_29P", .57, 0, 1), ("W_29P", 5.67, 1, 1), ("E_25P", .53, 0, 1), ("E_25P", 4.03, 1, 1)]),        # Tikka T3 and Arisaka, .30-06
+    "shot_54r": (-10.5, 1.4, [("M_21P", t, i % 2, 1) for i, t in enumerate((1.03, 5.02, 9.15, 14.13))]),                         # Mosin, the Dragunov's round
+    "shot_9mm": (-12.5, .8, [("X_39P", t, i % 2, 1) for i, t in enumerate((1.41, 6.45, 10.66))]),                                # Walther PPQ
+    "shot_smg": (-12.5, .8, [("G_31P", t, i % 2, 1) for i, t in enumerate((.31, 3.50, 6.72))]),                                  # Carl Gustav M45
+    "shot_mag": (-11.0, 1.1, [("A_42P", .94, 0, .86), ("A_42P", 5.00, 1, .86)]),                                                 # 1911 .45, lowered
+    "shot_12": (-10.0, 1.3, [("H_21P", .46, 0, 1), ("H_21P", 3.08, 1, 1), ("K_22P", .84, 0, 1), ("K_22P", 7.45, 1, 1)]),         # Charles Daly and Winchester 12
+    "shot_benelli": (-10.0, 1.2, [("O_21P", .43, 0, 1), ("O_21P", 3.46, 1, 1)]),                                                 # Benelli Nova
+}
+
+
+def guns():
+    for name, (loud, long, takes) in SHOTS.items():
+        for i, (rec, at, mic, pitch) in enumerate(takes):
+            x = cut(rec, onset(rec, at, mic=mic), long, mic, pitch)
+            save(f"{name}_{i}", dense(band(x, 35), .6, 24), loud, long * .35)
+    # No .50 rifle in the library: a Mosin lowered by a third, with a shotgun's low end under it.
+    for i, (at, low) in enumerate(((1.03, .46), (9.15, 3.08))):
+        top = cut("M_21P", onset("M_21P", at, mic=0), 1.9, 0, .68)
+        under = band(cut("H_21P", onset("H_21P", low, mic=i), 1.9, i, .6), hi=400)
+        save(f"shot_50_{i}", dense(mix((top, 1, 0), (under, .8, 0)), .65, 26), -8.5, .8)
+    # A suppressor takes the crack and most of the boom, and leaves the bolt.
+    for i, (at, mic) in enumerate(((.95, 0), (4.96, 1), (.95, 1))):
+        gas = band(cut("T_27P", onset("T_27P", at, mic=mic), .4, mic), 180, 2400)
+        bolt = cut("D_12", onset("D_12", .33, mic=mic), .2, mic)
+        save(f"shot_quiet_{i}", mix((dense(gas, .3) * np.exp(-np.arange(len(gas)) / SR * 14), 1, 0), (bolt, .3, .012)), -21.5, .1)
+    # Shots recorded from further off, as heard across the map, with the top lost on the way.
+    for i, (rec, at) in enumerate((("C_31P", .34), ("D_24P", .55), ("M_26P", 1.14))):
+        save(f"shot_far_{i}", dense(band(cut(rec, onset(rec, at), 2.0), 60, 1400), .4), -12.5, .9)
+    # What comes back after the shot: outdoors as recorded, and in a small hard room made for it.
+    for i, (rec, at) in enumerate((("U_19P", 2.61), ("M_26P", 6.10), ("C_31P", 4.40))):
+        k = np.arange(int(2.0 * SR)) / SR
+        x = cut(rec, onset(rec, at) + .07, 2.0)
+        save(f"echo_out_{i}", dense(band(x, 90, 3500), .35) * np.minimum(1, k / .03)[:len(x)], -15.0, 1.0, .02)
+    k = np.arange(int(.6 * SR)) / SR
+    room = band(rng.standard_normal(len(k)), 200, 5000) * np.exp(-k * 11) * np.minimum(1, k / .008)
+    save("echo_in", dense(fftconvolve(cut("D_32P", onset("D_32P", .70), .25), room)[:int(.7 * SR)], .2), -14.0, .3, .004)
+
+
+# ---- Working the guns. Sounds begin a hundredth of a second in, so they meet the picture. --
+
+HANDLING = {  # name: loudness, seconds, recording, where, seconds before it
+    "mag_out": (-23, .35, "D_3", 1.46, .02), "mag_in": (-19, .32, "D_4", 1.26, .01), "rack": (-18, .45, "D_14", .55, .02),
+    "mag_out_ak": (-21, .35, "C_11", .30, .02), "mag_in_ak": (-19, .35, "C_10", .30, .02), "rack_ak": (-18, .50, "C_14", .37, .02),
+    "mag_out_smg": (-21, .35, "G_9", .47, .02), "mag_in_smg": (-19, .35, "G_8", .53, .02), "rack_smg": (-18, .45, "G_10", .28, .02),
+    "mag_out_pistol": (-22, .30, "X_3", .82, .02), "mag_in_pistol": (-19, .30, "X_4", .89, .01), "rack_pistol": (-18, .40, "A_26", .20, .02),
+    # Only the part going forward again, for guns that stay open on an empty magazine.
+    "close": (-18, .30, "D_13", .39, .01), "close_pistol": (-18, .30, "X_17", 1.17, .01),
+    "pump_0": (-16, .55, "H_6", 1.34, .02), "pump_1": (-16, .55, "O_6", 1.12, .02), "pump_2": (-16, .55, "H_2", 1.01, .02),
+    "shell_in_0": (-20, .28, "H_3", .92, .02), "shell_in_1": (-20, .28, "O_3", 1.55, .02), "shell_in_2": (-20, .28, "K_3", 4.12, .02),
+    "dry_0": (-24, .15, "D_16", .38, .003), "dry_1": (-24, .15, "C_7", .34, .003), "dry_2": (-24, .15, "A_19", .70, .003),
+    "action_0": (-19, .16, "D_12", .33, .002), "action_1": (-19, .16, "D_11", .42, .002),
+    "action_heavy_0": (-17, .22, "U_4", 1.76, .002), "action_heavy_1": (-17, .22, "C_13", .21, .002),
+}
+
+
+def handling():
+    for name, (loud, long, rec, at, lead) in HANDLING.items():
+        save(name, dense(band(cut(rec, onset(rec, at, lead), long), 80), .2), loud, .08)
+    # A bolt lifted, drawn, pushed home and turned down, at the moments FirstPersonView._pose_bolt shows.
+    for i, (rec, times) in enumerate((("W_15", (.55, .84, 1.14, 1.34)), ("W_16", (.42, .69, .88, 1.17)))):
+        parts = [(fade(cut(rec, onset(rec, t, .01), .17), .05) * g, shown) for t, shown, g in zip(times, (.0, .17, .36, .50), (.8, 1, 1, .8))]
+        y = np.zeros(int(.75 * SR))
+        for x, shown in parts:
+            k = int(shown * SR)
+            y[k:k + len(x)] += x
+        save(f"bolt_{i}", dense(band(y, 80), .2), -18, .08)
+    for i, at in enumerate((1.15, 2.92, 4.89)):
+        save(f"switch_{i}", dense(band(cut("R28-36", at - .03, .5), 100), .2), -20.5, .12, .01)
+    for i, (rec, at) in enumerate((("C_6", .36), ("A_31", 1.17))):
+        save(f"pin_{i}", band(cut(rec, onset(rec, at, .01), .25), 500), -23, .08)
+
+
+# ---- Steps. Every step in a recording is found, and the most typical ones are kept. --------
+
+STEPS = {"step": ("R27-45", -20.3), "step_dirt": ("R19-19", -20.0), "step_metal": ("R11-41", -19.0), "step_wood": ("R10-09", -21.0)}
+
+
+def strikes(name, apart=.3):
+    x = np.abs(cut(name, 0, 1e4))
+    h = SR // 200
+    r = x[:len(x) // h * h].reshape(-1, h).max(1)
+    found, i = [], 0
+    while i < len(r) - 60:
+        if r[i] > r.max() * .18 and r[i] > 2.2 * np.median(r[max(0, i - 8):i + 1]):
+            found.append(i / 200)
+            i += int(apart * 200)
+        i += 1
+    return found
+
+
+def steps(count=6):
+    for name, (rec, loud) in STEPS.items():
+        all_of = [cut(rec, onset(rec, t, .008), .30) for t in strikes(rec) if t > .1]
+        levels = np.array([loudness(x) for x in all_of])
+        color = np.array([np.log(np.abs(np.fft.rfft(x, 16384)).reshape(-1)[:8192].reshape(32, -1).mean(1) + 1e-9) for x in all_of])
+        color -= color.mean(1, keepdims=True)
+        odd = np.abs(levels - np.median(levels)) / 3 + np.abs(color - np.median(color, 0)).mean(1)
+        for i, k in enumerate(np.sort(np.argsort(odd)[:count])):
+            save(f"{name}_{i}", dense(band(all_of[k], 60), .15), loud, .12, .003)
+
+
+# ---- Hits, bodies, blasts, aircraft, wind and fire. ----------------------------------------
+
+def one(name, rec, at, long, loud, lo=50, tail=.12, lift=.2, pitch=1.0, lead=.003):
+    save(name, dense(band(cut(rec, onset(rec, at, lead), long, None, pitch), lo), lift), loud, tail)
+
+
+def world():
+    crack = lambda i: band(cut("K_22P", onset("K_22P", (.84, 7.45, 7.45)[i], mic=i % 2), .09, i % 2), 2500)
+    for i, at in enumerate((.23, 2.25, 3.56)):  # stone and concrete: a hit with debris, and the bullet's own snap
+        x = band(cut("R15-18", onset("R15-18", at), .5), 200)
+        save(f"impact_hard_{i}", dense(mix((x, 1, 0), (fade(crack(i), .04), .7, 0)), .2), -21.5, .25)
+    for i, at in enumerate((15.04, 6.42, 10.02, 17.38)):
+        x = band(cut("R19-46", onset("R19-46", at), .5), 300)
+        if i == 3:  # now and then one flies off
+            x = mix((x, 1, 0), (band(cut("R18-10", .47, .8), 600), .45, .02))
+        save(f"impact_metal_{i}", dense(x, .1), -19, .25)
+    for i, at in enumerate((1.26, 11.62, 8.02)):
+        one(f"impact_wood_{i}", "R27-18", at, .35, -19.6, 120)
+    for i, at in enumerate((1.31, 6.42, 10.62)):
+        one(f"impact_dirt_{i}", "R28-56", at, .35, -20)
+    for i, at in enumerate((3.15, 4.97, 8.74)):
+        one(f"impact_body_{i}", "R15-20", at, .3, -20.5)
+    for i, at in enumerate((10.73, 12.54)):
+        one(f"hurt_{i}", "R15-20", at, .3, -16, pitch=.85)
+    for i, at in enumerate((.79, 3.12, 5.51)):
+        one(f"melee_hit_{i}", "R19-27", at, .35, -17)
+    one("land_0", "R09-81", .64, .35, -20)
+    one("land_1", "R15-19", 1.96, .35, -20)
+    for i, at in enumerate((6.58, 11.56)):
+        one(f"slide_{i}", "R10-10", at, .65, -16, 120, .3, .3)
+    for i, at in enumerate((.59, 6.08, 9.05)):
+        one(f"jump_{i}", "R26-10", at, .3, -21.5, 150)
+        one(f"throw_{i}", "R26-10", at + 1.2 if i else 2.44, .35, -17, 150)
+    for i, at in enumerate((4.7, 8.51)):
+        one(f"swing_{i}", "R24-18", at, .35, -18.4, 120, lead=.05)
+    for i, at in enumerate((.47, 1.86, 3.50)):
+        one(f"grenade_bounce_{i}", "R27-39", at, .22, -20, 300)
+    for i, (rec, at, long) in enumerate((("R30-06", 3.17, 2.9), ("R30-07", 4.22, 2.1), ("R28-38", 2.22, 3.0))):
+        x = band(cut(rec, onset(rec, at), long), 28)
+        blast = dense(cut("K_22P", onset("K_22P", (.84, 7.45, .84)[i]), .6, None, .55), .4)
+        save(f"explosion_{i}", dense(mix((x, 1, .004), (band(x, hi=110), .8, .004), (blast, .8, 0)), .25), -6.0, 1.0)
+    # The jet is over the listener 1.9 s in, as AirView flies it.
+    x = cut("R03-01", 3.6, 5.2)
+    k = np.arange(len(x)) / SR
+    save("jet", dense(band(x, 40), .2) * (np.exp(-((k - 1.9) / .7) ** 2) * (k < 1.9) + (k >= 1.9) * np.exp(-(k - 1.9) * .8)), -6.5, .6)
+    x = cut("R12-27", 9.6, 1.6)
+    late = np.linspace(0, 1, int(1.5 * SR))  # falls in pitch and swells as it comes down
+    x = np.interp(np.cumsum(1.15 - .35 * late), np.arange(len(x)), x, right=0)
+    save("incoming", band(x, 300) * (.05 + late ** 1.6), -8.5, .02)
+    save("rotor", loop(band(cut("R03-02", 12.0, 4.4), 35), .4), -17, 0)
+    save("fire", loop(dense(band(cut("R09-66", 6.0, 8.6), 50), .1), .6), -18, 0)
+    save("ambience", loop(band(cut("R22-11", 14.0, 17.0), 60), 1.0), -20, 0)
+
+
+if __name__ == "__main__":
+    for path in Path(sys.argv[1]).rglob("*.wav"):
+        key = path.stem.split("__")[-1]
+        _files[key[:6] if key[0] == "R" and key[3:4] == "-" else key] = path
+    part = {"guns": guns, "handling": handling, "steps": steps, "world": world}
+    for name in sys.argv[2:] or part:
+        part[name]()

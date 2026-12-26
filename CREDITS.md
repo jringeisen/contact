@@ -28,4 +28,15 @@ Gun names and maker's marks on the models may be trademarks. The license above d
 
 The hands are the [hand models for Godot XR Tools](https://github.com/GodotVR/godot-xr-tools/tree/master/addons/godot-xr-tools/hands) by DigitalN8m4r3 (Miodrag Sejic), released as CC0: no credit is required. The glove's picture has a finer weave added.
 
-The soldiers, apart from their hands, are Jon's own models. The level, textures, sounds, sights and other attachments were made for this game.
+The soldiers, apart from their hands, are Jon's own models. The level, textures, sights and other attachments were made for this game.
+
+## Sounds
+
+Most sounds are cut from two libraries of real recordings. Both are marked [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) (public domain) on their pages, read on 2026-12-26, so no credit is required. They are credited here and in the game anyway.
+
+| In the game | Library | By |
+| --- | --- | --- |
+| Shots, echoes, magazines, bolts, slides, pumps | [The Free Firearm Sound Effects Library](https://archive.org/details/the-free-firearm-sound-effects-library-by-still-north-media) | Ben Jaszczak, Brian Nelson, Kevin Heras and Matthew Nanney, Still North Media |
+| Explosions, footsteps, impacts, falls, jet, helicopter, fire, wind | The Red Library, for example [Explosions](https://archive.org/details/Red_Library_Explosions) and [Footsteps 1](https://archive.org/details/Red_Library_Footsteps_1) | USC Cinema and Sunset Editorial collections |
+
+`tools/make_recordings.py` names the recording and the moment behind every sound. The game's own signals (hit markers, alerts, heartbeat), falling cases, thrusters and passing bullets were generated for this game by `tools/make_audio.py`.

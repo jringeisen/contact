@@ -272,9 +272,11 @@ func _show_shot() -> void:
 
 ## Working the pump or bolt is heard, and only then does the empty case come out.
 func _work_action(fired_with: WeaponStats) -> void:
-	await get_tree().create_timer(.40 if rifle.bolted else .22, false).timeout
+	await get_tree().create_timer(.29 if rifle.bolted else .16, false).timeout
 	if soldier.state.alive and _shown == fired_with:
-		Sfx.play_ui("rack" if rifle.bolted else "pump", -5)
+		Sfx.play_ui("bolt" if rifle.bolted else "pump", -5)
+	await get_tree().create_timer(.14 if rifle.bolted else .06, false).timeout
+	if soldier.state.alive and _shown == fired_with:
 		effects.eject_shell(rifle.eject.global_transform)
 
 
@@ -507,9 +509,10 @@ func _pose_reload(st: PlayerState, pulled_back: float) -> Array:
 	var empty := absf(st.reload_total - _shown.reload_empty_time) < .001
 	var total := 2.7 if empty else 2.1
 	var t := minf(1.0, (st.reload_total - st.reload_left + _ahead()) / st.reload_total) * total
-	for cue: Array in [[.32, "mag_out"], [1.28, "mag_in"], [2.10, "rack"]]:
+	var chamber := [1.77, "bolt"] if rifle.bolted else ([2.08, "close"] if rifle.locks_open else [1.92, "rack"])
+	for cue: Array in [[.32, "mag_out"], [1.26, "mag_in"], chamber]:
 		if _reload_at < cue[0] and t >= cue[0]:
-			Sfx.play_ui(cue[1], -6)
+			Sfx.play_ui(Sfx.handling(cue[1], _shown), -6)
 	_reload_at = t
 	var tip := smoothstep(0, .28, t) * (1 - smoothstep(total - .38, total - .05, t))
 	var turn := Vector3(.30, .22, -.42) * tip

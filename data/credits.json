@@ -114,5 +114,19 @@
    "url": "https://sketchfab.com/3d-models/m24-bounty-hunter-sniper-rifle-d40e74e2259549f5b025807163f1028c",
    "changes": "Split into moving parts, plain colors joined into one texture"
   }
+ ],
+ "sounds": [
+  {
+   "title": "The Free Firearm Sound Effects Library",
+   "author": "Ben Jaszczak, Brian Nelson, Kevin Heras and Matthew Nanney, Still North Media",
+   "url": "https://archive.org/details/the-free-firearm-sound-effects-library-by-still-north-media",
+   "use": "Shots, magazines, bolts, slides and pumps"
+  },
+  {
+   "title": "The Red Library",
+   "author": "USC Cinema and Sunset Editorial collections",
+   "url": "https://archive.org/details/Red_Library_Explosions",
+   "use": "Explosions, footsteps, impacts, aircraft, fire and wind"
+  }
  ]
 }

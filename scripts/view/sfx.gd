@@ -1,7 +1,19 @@
 extends Node
-## Plays sounds from small pools. Sounds are made by tools/make_audio.py.
+## Plays sounds from small pools. tools/make_recordings.py cuts most of them out of real
+## recordings, and tools/make_audio.py makes the rest.
 
 const WALLED := "Behind walls"
+
+## For each gun: the recorded shot that suits its cartridge, how high to play it, and whose
+## recording to use for its magazine and bolt ("" is the AR-15's).
+const VOICES := {
+	"m4": ["shot_556", 1.0, ""], "m16": ["shot_556", .94, ""], "famas": ["shot_556", 1.09, ""], "m249": ["shot_556", .88, "_ak"],
+	"ak47": ["shot_ak", 1.0, "_ak"], "scar": ["shot_308", .97, ""], "svd": ["shot_54r", 1.0, "_ak"],
+	"m24": ["shot_308", 1.04, ""], "m82": ["shot_50", 1.0, ""],
+	"shotgun": ["shot_12", 1.0, ""], "m1014": ["shot_benelli", 1.0, ""],
+	"mp5": ["shot_smg", 1.0, "_smg"], "scorpion": ["shot_smg", 1.13, "_smg"],
+	"glock": ["shot_9mm", 1.0, "_pistol"], "glock18": ["shot_9mm", 1.05, "_pistol"], "deagle": ["shot_mag", 1.0, "_pistol"],
+}
 
 var _world: Array[AudioStreamPlayer3D] = []
 var _ui: Array[AudioStreamPlayer] = []
@@ -27,7 +39,7 @@ func _ready() -> void:
 		p.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 		add_child(p)
 		_world.append(p)
-	for i in 20:
+	for i in 40:  # enough for the tail of a shot to ring out in a long burst
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		_ui.append(p)
@@ -49,17 +61,19 @@ func _ready() -> void:
 	wind.play()
 
 
-## The sound of a gun, and how high it is played.
+## The sound of a gun's shot, and how high it is played.
 func shot_of(gun: WeaponStats) -> String:
-	if gun.heard_from < WeaponStats.HEARD_FROM:
-		return "shot_quiet"
-	return {"m82": "shot_heavy", "deagle": "shot_heavy", "shotgun": "shot_shotgun", "glock": "shot_pistol", "mp5": "shot_pistol",
-			"m24": "shot_heavy", "svd": "shot_heavy", "m1014": "shot_shotgun", "scorpion": "shot_pistol", "glock18": "shot_pistol"}.get(gun.id, "shot")
+	return "shot_quiet" if gun.heard_from < WeaponStats.HEARD_FROM else VOICES[gun.id][0]
 
 
 func shot_pitch(gun: WeaponStats) -> float:
-	return {"ak47": .86, "m16": 1.08, "m82": .85, "deagle": 1.35, "mp5": .88,
-			"m24": 1.05, "svd": 1.18, "m1014": 1.08, "scorpion": 1.16, "glock18": 1.06, "scar": .80, "famas": 1.14, "m249": .93}.get(gun.id, 1.0)
+	return VOICES[gun.id][1]
+
+
+## Working a gun: mag_out, mag_in, rack, or close for one that only has to go forward again.
+func handling(what: String, gun: WeaponStats) -> String:
+	var own: String = what + VOICES[gun.id][2]
+	return own if _streams.has(own) else what
 
 
 ## One of the takes of a sound, never the same one twice running. Two shots or steps that
