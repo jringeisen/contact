@@ -256,6 +256,6 @@ Install the 4.7.2 export templates in Godot, then:
 
 Then, on a Mac with the Developer ID certificate, sign it and have Apple scan it, so that it opens without a warning:
 
-    tools/sign-mac.sh Contact-mac.zip Contact-0.20.0.zip
+    tools/sign-mac.sh Contact-mac.zip Contact-0.21.0.zip
 
-The signed zip goes on this repository's Releases page, under a tag such as `v0.20.0`.
+The signed zip goes on this repository's Releases page, under a tag such as `v0.21.0`.
