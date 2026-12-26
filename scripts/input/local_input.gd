@@ -20,6 +20,7 @@ var _fire_queued := false  ## clicked since the last tick
 var _click_view := Vector2.ZERO  ## where the view pointed at that moment
 var _aim_toggle := false
 var _crouch_toggle := false
+var _prone_toggle := false
 var _jump_queued := false
 var _slide_queued := false
 var _reload_queued := false
@@ -46,6 +47,7 @@ func reset_view(p_yaw: float) -> void:
 	_fire_queued = false
 	_aim_toggle = false
 	_crouch_toggle = false
+	_prone_toggle = false
 	choosing_strike = false
 	_rewards.clear()
 	_slot = 0
@@ -70,15 +72,22 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
 			KEY_SPACE:
-				_jump_queued = not _crouch_toggle
+				_jump_queued = not _crouch_toggle and not _prone_toggle  # from the ground it only stands up
 				_crouch_toggle = false
+				_prone_toggle = false
 			KEY_R: _reload_queued = true
 			KEY_C:
 				if soldier.state.move != PlayerState.Move.NORMAL or (Input.is_physical_key_pressed(KEY_SHIFT) and _axis(KEY_S, KEY_W) > 0.0):
 					_slide_queued = true
 				else:
-					_crouch_toggle = not _crouch_toggle
-			KEY_SHIFT: _aim_toggle = false
+					_crouch_toggle = _prone_toggle or not _crouch_toggle
+					_prone_toggle = false
+			KEY_Z:
+				_prone_toggle = not _prone_toggle and soldier.state.move in [PlayerState.Move.NORMAL, PlayerState.Move.SLIDE]
+				_crouch_toggle = false
+			KEY_SHIFT:
+				_aim_toggle = false
+				_prone_toggle = false
 			KEY_Q: _aim_toggle = not _aim_toggle
 			KEY_V: _melee_queued = true
 			KEY_1: _slot = 0
@@ -122,6 +131,7 @@ func command(_delta: float) -> PlayerCommand:
 			_crouch_toggle = false
 		c.aim = Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) or _aim_toggle
 		c.crouch = _crouch_toggle
+		c.prone = _prone_toggle
 		c.jump = _jump_queued
 		c.jump_held = Input.is_physical_key_pressed(KEY_SPACE)
 		c.slide = _slide_queued
@@ -151,6 +161,12 @@ func command(_delta: float) -> PlayerCommand:
 ## A click the rules have not got to yet.
 func click_waiting() -> bool:
 	return _fire_queued and enabled and not soldier.game.over
+
+
+## Asked to lie down, and could not for want of room.
+func cramped() -> bool:
+	var st := soldier.state
+	return _prone_toggle and st.on_foot() and st.on_floor and st.move == PlayerState.Move.NORMAL and st.crouch_amount == 1.0 and st.prone_amount == 0.0
 
 
 func recoil_left() -> float:
@@ -205,6 +221,7 @@ func _level_out(p_yaw: float, p_pitch: float) -> void:
 	_rise = Vector2.ZERO
 	_aim_toggle = false
 	_crouch_toggle = false
+	_prone_toggle = false
 
 
 func _stay_in_door() -> void:

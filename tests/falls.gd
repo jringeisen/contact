@@ -29,7 +29,7 @@ func _ready() -> void:
 	add_child(ground)
 	var kinds := []
 	for how: String in WAYS:
-		for pose: String in ["standing", "crouching", "running"]:
+		for pose: String in ["standing", "crouching", "running", "lying"]:
 			kinds.append([how, pose])
 	var all := []
 	for k in kinds.size():
@@ -38,7 +38,7 @@ func _ready() -> void:
 			var yaw := randf() * TAU
 			var r := Ragdoll.new()
 			add_child(r)
-			r.start(Ragdoll.standing(feet, yaw, 1.0 if kinds[k][1] == "crouching" else 0.0), Basis(Vector3.UP, yaw) * Vector3(0, 0, -7) if kinds[k][1] == "running" else Vector3.ZERO)
+			r.start(Ragdoll.standing(feet, yaw, 1.0 if kinds[k][1] == "crouching" else 0.0, Basis(Vector3.UP, yaw) * Vector3(0, 0, Soldier.LIE_LENGTH) if kinds[k][1] == "lying" else Vector3.ZERO), Basis(Vector3.UP, yaw) * Vector3(0, 0, -7) if kinds[k][1] == "running" else Vector3.ZERO)
 			var way := Vector3.FORWARD.rotated(Vector3.UP, randf() * TAU)
 			var push: Vector3 = way * {"shot": 1.7, "head": 1.7, "melee": 2.6, "grenade": 4.0}[kinds[k][0]]
 			r.hit(push, kinds[k][0], feet - way * 1.5)

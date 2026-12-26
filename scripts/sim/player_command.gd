@@ -10,6 +10,7 @@ var fire := false
 var aim := false
 var sprint := false
 var crouch := false
+var prone := false  ## wants to lie down, or to stay lying
 var jump := false  ## pressed just now
 var jump_held := false
 var slide := false  ## pressed just now
@@ -25,5 +26,5 @@ var life := 0  ## which of their lives this was meant for
 
 
 func to_dict() -> Dictionary:
-	return {"m": move, "y": yaw, "p": pitch, "f": fire, "a": aim, "s": sprint, "c": crouch, "j": jump, "h": jump_held, "l": slide, "r": reload,
+	return {"m": move, "y": yaw, "p": pitch, "f": fire, "a": aim, "s": sprint, "c": crouch, "z": prone, "j": jump, "h": jump_held, "l": slide, "r": reload,
 		"w": slot, "g": grenade, "e": special, "k": melee, "o": reward}

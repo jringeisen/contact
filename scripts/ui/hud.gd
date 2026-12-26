@@ -42,6 +42,7 @@ var _look := 0.0
 var _time := 0.0
 var _font: Font
 var _bold: FontVariation = FontVariation.new()
+var _cramped := 0.0  ## how long they have been trying to lie down where there is no room
 var _down := 0.0  ## how much lower the messages start, to clear the points
 
 
@@ -154,6 +155,10 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	var cramped := soldier != null and input.cramped()
+	_cramped = _cramped + delta if cramped else 0.0
+	if _cramped > .3 and _cramped - delta <= .3:
+		notice("No room to lie down here")
 	_time += delta
 	var aboard := soldier.ride() != null
 	if aboard != _aboard:
@@ -575,7 +580,7 @@ func _draw_ammo(st: PlayerState) -> void:
 	var low := st.ammo <= soldier.weapon.magazine / 4
 	_text(p - Vector2(74, 0), str(st.ammo), 60, ENEMY if low else INK, HORIZONTAL_ALIGNMENT_RIGHT, true)
 	_text(p, "/ %d" % st.reserve, 26, Color(INK, .75), HORIZONTAL_ALIGNMENT_RIGHT)
-	_text(p + Vector2(0, 28), soldier.weapon.display_name, 18, Color(INK, .75), HORIZONTAL_ALIGNMENT_RIGHT)
+	_text(p + Vector2(0, 28), soldier.weapon.display_name + ("   Bipod set" if st.mount == 1.0 else ""), 18, Color(INK, .75), HORIZONTAL_ALIGNMENT_RIGHT)
 	var other := soldier.guns[1 - st.slot]
 	_text(p + Vector2(0, -74), "%d   %s   %d" % [2 - st.slot, other.display_name, st.stowed_ammo], 17, Color(INK, .7), HORIZONTAL_ALIGNMENT_RIGHT)
 	for i in st.grenades:

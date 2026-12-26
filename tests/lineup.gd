@@ -1,9 +1,10 @@
 extends Node3D
 ## Close-up pictures of a soldier in each pose, on a plain background.
 ## Any pose after pistol_, as in pistol_aim, is held with the second gun, which can be the launcher: rpg7 pistol_sprint.
+## The gun takes attachments too, as in m24:bipod. The prone poses are seen from other sides.
 ## Run: godot --path . res://tests/lineup.tscn -- <folder> [us|russia] [close] [gun] [gear ...] [stand crouch run sprint reload ...], see tests/motion.gd for deaths
 
-const POSES := ["stand", "crouch", "run", "sprint", "reload", "up", "pistol", "pistol_run", "cook", "butt", "slide", "aim", "fetch"]
+const POSES := ["stand", "crouch", "run", "sprint", "reload", "up", "pistol", "pistol_run", "cook", "butt", "slide", "aim", "fetch", "prone", "prone_aim", "prone_crawl", "prone_twist", "prone_reload", "prone_cook"]
 
 func _ready() -> void:
 	var args := Array(OS.get_cmdline_user_args())
@@ -33,10 +34,25 @@ func _ready() -> void:
 	ground.mesh = PlaneMesh.new()
 	(ground.mesh as PlaneMesh).size = Vector2(12, 12)
 	add_child(ground)
+	var floor_body := StaticBody3D.new()  # for a bipod to stand on
+	var under := CollisionShape3D.new()
+	under.shape = BoxShape3D.new()
+	(under.shape as BoxShape3D).size = Vector3(12, 1, 12)
+	floor_body.add_child(under)
+	floor_body.position.y = -.5
+	add_child(floor_body)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
 	var effects := Effects.new()
 	add_child(effects)
 	var main: String = Sides.ALL[side].rifle
 	var second := "glock"
+	var fitted := {}
+	for a: String in args.duplicate():
+		if ":" in a:
+			for part: String in a.get_slice(":", 1).split(","):
+				fitted[Armory.attachment(part).slot] = part
+			args[args.find(a)] = a.get_slice(":", 0)
 	for a: String in args:
 		if a in Armory.for_sale():
 			if Armory.sidearm(a):
@@ -49,11 +65,11 @@ func _ready() -> void:
 			gear[Shop.gear(a).kind] = a
 			args.erase(a)
 	for pose: String in (args if args else POSES):
-		if pose in ["close", main, second]:
+		if pose in ["close", "low", main, second]:
 			continue
 		var does := pose.trim_prefix("pistol_")
 		var s := Soldier.new()
-		s.setup(null, 0, "Voss", 0, true, WeaponStats.from_table(main), WeaponStats.from_table(second))
+		s.setup(null, 0, "Voss", 0, true, WeaponStats.from_table(main, {"attachments": fitted}), WeaponStats.from_table(second))
 		add_child(s)
 		s.set_physics_process(false)
 		s.kit = {"gear": gear}
@@ -67,6 +83,16 @@ func _ready() -> void:
 		st.move = PlayerState.Move.SLIDE if does == "slide" else PlayerState.Move.NORMAL
 		st.pitch = .5 if does == "up" else 0.0
 		s.velocity = {"run": Vector3(0, 0, -4.5), "sprint": Vector3(0, 0, -6.5), "slide": Vector3(0, 0, -8)}.get(does, Vector3.ZERO)
+		var lies := does.begins_with("prone")
+		if lies:
+			does = does.trim_prefix("prone").trim_prefix("_")
+			st.crouch_amount = 1.0
+			st.prone_amount = 1.0
+			st.mount = 1.0 if s.weapon.bipod and does in ["", "aim"] else 0.0
+			if does == "twist":
+				st.yaw = .9
+			if does == "crawl":
+				s.velocity = Vector3(0, 0, -1)
 		if does == "reload":
 			st.reload_total = 2.0
 			st.reload_left = 1.0
@@ -86,15 +112,27 @@ func _ready() -> void:
 		var spots: Array = [Vector3(-.65, 1.45, -1.15), Vector3(.85, 1.4, -.85), Vector3(.05, .9, -1.2)] if "close" in args else [Vector3(-1.1, 1.5, -2.3), Vector3(2.4, 1.3, -.5), Vector3(1.0, 1.6, 2.3)]
 		var cam := Camera3D.new()
 		cam.fov = 48
+		if lies:
+			spots = [Vector3(-1.9, .75, -2.4), Vector3(3.6, .40, .45), Vector3(1.4, 2.3, 3.2)]
 		add_child(cam)
 		for i in 3:
-			cam.look_at_from_position(spots[i], Vector3(0, 1.32, -.35) if "close" in args else Vector3(0, .92, -.1))
+			cam.look_at_from_position(spots[i], Vector3(0, 1.32, -.35) if "close" in args else Vector3(0, .15, .45) if lies else Vector3(0, .92, -.1))
 			cam.make_current()
 			for k in 2:
 				await RenderingServer.frame_post_draw
 			var shot := get_viewport().get_texture().get_image()
 			shot.convert(Image.FORMAT_RGB8)
 			image.blit_rect(shot, Rect2i((shot.get_width() - 480) / 2, 0, 480, 720), Vector2i(i * 480, 0))
+		if "low" in args:  # where the body comes nearest the ground, along its length
+			var baked := v._body.mesh.bake_mesh_from_current_skeleton_pose()
+			var lows := {}
+			for k in baked.get_surface_count():
+				for q: Vector3 in baked.surface_get_arrays(k)[Mesh.ARRAY_VERTEX]:
+					var w: Vector3 = v._body.mesh.global_transform * q
+					var at := snappedf(w.z, .2)
+					lows[at] = minf(lows.get(at, 9.0), w.y)
+			lows.sort()
+			print(pose, " lowest: ", lows)
 		image.save_jpg("%s/%s%s.jpg" % [out, side + "_" + (second if st.slot == 1 else main) + "_", pose], .9)
 		cam.free()
 		v.free()

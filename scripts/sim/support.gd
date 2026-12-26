@@ -244,7 +244,7 @@ func _hunt(m: Match, delta: float) -> void:
 	var victim: Soldier = null
 	for s in m.soldiers:
 		if s.state.team != owner.state.team and s.state.on_foot():
-			var d := Soldier._meet_body(gun, dir, s.global_position, s.height())
+			var d := Soldier._meet_body(gun, dir, s.global_position, s.height(), s.lie())
 			if d < reach:
 				reach = d
 				victim = s

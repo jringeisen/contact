@@ -63,6 +63,8 @@ func start(from: Dictionary, speed: Vector3) -> void:
 		b.reset_physics_interpolation()
 		b.linear_velocity = speed
 		bodies[part] = b
+	if from.torso.basis.orthonormalized().y.y < .5 and from.torso.origin.y - from.foot_l.origin.y < .5:
+		_slack = .25  # lying down already, so there is nothing to fold up
 	var side_of := {"_l": -1.0, "_r": 1.0}
 	_ball("pelvis", "torso", Vector3(0, .08, 0), _turn(-.25), 27, 18, _turn(-.20), .5)
 	_ball("torso", "head", SoldierBody.NECK, _turn(0), 42, 45, _turn(-.35), .35)
@@ -131,7 +133,7 @@ func hit(push: Vector3, how: String, blast: Vector3) -> void:
 	_legs_hold = LIMP[how] * randf_range(.7, 1.4)
 	match how:
 		"grenade":  # thrown bodily, whatever was nearest the most, so that it turns over in the air
-			_slack = .3
+			_slack = minf(_slack, .3)
 			for part: String in bodies:
 				var b: RigidBody3D = bodies[part]
 				var away := b.global_position - blast
@@ -248,20 +250,34 @@ static func blow(victim: Soldier, killer: Soldier, headshot: bool, how: String) 
 
 
 ## Where the parts are of someone standing or crouching, for the player's own body, which has no model.
-static func standing(feet: Vector3, yaw: float, crouch: float) -> Dictionary:
+## With `lay`, from under the head to the boots, it is someone lying down.
+static func standing(feet: Vector3, yaw: float, crouch: float, lay := Vector3.ZERO) -> Dictionary:
+	var lies := lay != Vector3.ZERO
+	if lies:
+		yaw = atan2(lay.x, lay.z)
 	var here := Transform3D(Basis(Vector3.UP, yaw), feet)
 	var pelvis := Transform3D(Basis.IDENTITY, Vector3(0, lerpf(SoldierBody.HIP_Y, .50, crouch), 0))
 	var torso := pelvis * Transform3D(Basis(Vector3.RIGHT, -.10 - crouch * .28), Vector3(0, .08, 0))
 	var out := {"pelvis": pelvis, "torso": torso, "head": torso * Transform3D(Basis(Vector3.RIGHT, .10 + crouch * .28), SoldierBody.NECK)}
+	if lies:
+		var flat := SoldierView.lain(lay.y)
+		pelvis = flat[0]
+		torso = Transform3D(flat[1], pelvis * Vector3(0, .08, 0))
+		out = {"pelvis": pelvis, "torso": torso, "head": Transform3D(Basis.IDENTITY, torso * SoldierBody.NECK)}
 	for i in 2:
 		var s: String = "_l" if i == 0 else "_r"
 		var side := Vector3(-1 if i == 0 else 1, 1, 1)
 		var foot := Vector3(.12, 0, .08 * side.x) * side
 		var leg := SoldierBody.reach(pelvis * (SoldierBody.HIP * side), foot + SoldierBody.ANKLE, Vector3.FORWARD, SoldierBody.THIGH, SoldierBody.SHIN)
+		var turned := Basis.IDENTITY
+		if lies:
+			var flat := SoldierView.lain_leg(side.x, lay.y)
+			turned = flat[1]
+			leg = SoldierBody.reach(pelvis * (SoldierBody.HIP * side), flat[0], flat[2], SoldierBody.THIGH, SoldierBody.SHIN)
 		out["thigh" + s] = leg[0]
 		out["shin" + s] = leg[1]
-		out["foot" + s] = Transform3D(Basis.IDENTITY, leg[1] * Vector3(0, -SoldierBody.SHIN, 0) - SoldierBody.ANKLE)
-		var arm := SoldierBody.reach(torso * (SoldierBody.SHOULDER * side), torso * (Vector3(.05, .32, -.36) * side), Vector3(.6 * side.x, -1, .1), SoldierBody.UPPER_ARM, SoldierBody.FOREARM)
+		out["foot" + s] = Transform3D(turned, leg[1] * Vector3(0, -SoldierBody.SHIN, 0) - turned * SoldierBody.ANKLE)
+		var arm := SoldierBody.reach(torso * (SoldierBody.SHOULDER * side), Vector3(.05 * side.x, .24, -.25) if lies else torso * (Vector3(.05, .32, -.36) * side), Vector3(side.x, .1, .1) if lies else Vector3(.6 * side.x, -1, .1), SoldierBody.UPPER_ARM, SoldierBody.FOREARM)
 		out["upper_arm" + s] = arm[0]
 		out["forearm" + s] = arm[1]
 	for part: String in out:

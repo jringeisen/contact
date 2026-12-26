@@ -47,9 +47,14 @@ var ladder := 0  ## which of the level's ladders, while on one
 var ladder_wait := 0.0  ## time until one can be taken hold of again
 var spin := 0.0  ## 1 when the barrels of a helicopter's minigun turn fast enough to fire
 var faced := 0.0  ## the way to look after getting out of a helicopter
+var prone_amount := 0.0  ## 0 crouched or standing, 1 lying down
+var lie_yaw := 0.0  ## the way the body lies; the legs follow the view when there is room for them
+var lie_rise := 0.0  ## how much higher the ground is at the boots than under the head
+var mount := 0.0  ## 1 while a bipod stands on the ground and carries the gun
 
 const MOVEMENT := ["move", "move_time", "air_time", "coyote", "jump_ask", "slide_ask", "slide_wait", "energy", "energy_wait",
-	"thrusting", "thrust_used", "origin_y", "wall_normal", "wall_place", "wall_runs", "mantle_y", "mantle_go", "low_left", "ladder", "ladder_wait", "spin", "faced"]
+	"thrusting", "thrust_used", "origin_y", "wall_normal", "wall_place", "wall_runs", "mantle_y", "mantle_go", "low_left", "ladder", "ladder_wait", "spin", "faced",
+	"prone_amount", "lie_yaw", "lie_rise", "mount"]
 
 var health := MAX_HEALTH
 var alive := true
@@ -100,7 +105,7 @@ func load_movement(d: Array) -> void:
 
 
 func reset_movement(floor_y: float) -> void:
-	load_movement([Move.NORMAL, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, false, false, floor_y, Vector3.ZERO, 0.0, 0, 0.0, Vector3.ZERO, 0.0, 0, 0.0, 0.0, 0.0])
+	load_movement([Move.NORMAL, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, false, false, floor_y, Vector3.ZERO, 0.0, 0, 0.0, Vector3.ZERO, 0.0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
 
 
 ## Alive and on the ground, where others can see, shoot and bump into them.
@@ -124,7 +129,7 @@ func action_time() -> float:
 func to_dict() -> Dictionary:
 	return {
 		"id": id, "team": team, "pos": position, "vel": velocity, "yaw": yaw, "pitch": pitch,
-		"crouch": crouch_amount, "sprint": sprinting, "hp": health, "alive": alive,
+		"crouch": crouch_amount, "prone": prone_amount, "mount": mount, "sprint": sprinting, "hp": health, "alive": alive,
 		"ammo": ammo, "reserve": reserve, "aim": aim_amount, "reload": reload_left,
 		"shots": shots_fired, "kills": kills, "deaths": deaths,
 		"slot": slot, "stowed": [stowed_ammo, stowed_reserve], "nades": grenades, "specials": specials, "act": action, "act_left": action_left, "act_total": action_total,

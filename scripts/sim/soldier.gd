@@ -10,11 +10,19 @@ signal landed(speed: float)
 signal reload_started(empty: bool)
 signal dry_fired
 signal struck(at: Vector3, normal: Vector3, kind: String)  ## a melee swing; kind "none" hit nothing
-signal moved(how: String)  ## jump, slide, thrust, wall, mantle or ladder begins
+signal moved(how: String)  ## jump, slide, thrust, wall, mantle, ladder or prone begins
 signal action_started(act: PlayerState.Act)
 
 const STAND_HEIGHT := 1.8
 const CROUCH_HEIGHT := 1.2
+const PRONE_HEIGHT := .7
+const PRONE_EYE := .38  ## height of the eye when lying down, propped on the elbows
+const LIE_LENGTH := 1.5  ## from the eye back to the boots
+const LIE_RADIUS := .20  ## of the body
+const LIE_HEAD := .15  ## and of the head
+const LIE_HIPS := .85  ## metres behind the eye at which the legs begin
+const HINGE := Vector3(0, -.16, -.56)  ## where a bipod's legs hang from, seen from the eye of someone aiming
+const LEGS := Vector2(.06, .42)  ## the shortest and longest drop from there that they can stand on
 const RADIUS := 0.35
 const EYE_BELOW_TOP := 0.14
 const HEAD_ZONE := 0.32
@@ -86,15 +94,69 @@ func _ready() -> void:
 
 
 func height() -> float:
-	return lerpf(STAND_HEIGHT, CROUCH_HEIGHT, state.crouch_amount)
+	return lerpf(lerpf(STAND_HEIGHT, CROUCH_HEIGHT, state.crouch_amount), PRONE_HEIGHT, state.prone_amount)
 
 
 func eye_height() -> float:
-	return height() - EYE_BELOW_TOP
+	return lerpf(height() - EYE_BELOW_TOP, PRONE_EYE, state.prone_amount)
 
 
 func eye() -> Vector3:
 	return global_position + Vector3.UP * eye_height()
+
+
+## Whether bullets meet a body on the ground rather than one that stands or crouches.
+func lying() -> bool:
+	return state.prone_amount > .5
+
+
+## From under the head to the boots when lying down, or zero.
+func lie() -> Vector3:
+	return Basis(Vector3.UP, state.lie_yaw) * Vector3(0, state.lie_rise, LIE_LENGTH) if lying() else Vector3.ZERO
+
+
+## A point in the middle of a body on the ground: 0 at the shoulders, 1 at the boots.
+func along_body(share: float) -> Vector3:
+	return global_position + lie() * lerpf(.2, 1.0, share) + Vector3.UP * LIE_RADIUS
+
+
+## What to aim at: the chest, or another share of the height of someone upright.
+func heart(share := .68) -> Vector3:
+	return along_body(.1) if lying() else global_position + Vector3.UP * height() * share
+
+
+## How much higher the ground is at the boots of a body lying there, or INF if there is no room for it.
+func room_to_lie(feet: Vector3, yaw: float) -> float:
+	var back := Basis(Vector3.UP, yaw) * Vector3.BACK
+	var boots := feet + back * LIE_LENGTH
+	var space := get_world_3d().direct_space_state
+	var ground := space.intersect_ray(PhysicsRayQueryParameters3D.create(boots + Vector3.UP * .7, boots + Vector3.DOWN * .5, LAYER_WORLD))
+	if ground.is_empty() or ground.normal.y < .7:
+		return INF
+	var from := feet + back * .3 + Vector3.UP * .3
+	var to: Vector3 = ground.position + Vector3.UP * .3
+	var body := CapsuleShape3D.new()
+	body.radius = .14
+	body.height = from.distance_to(to) + body.radius
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = body
+	q.transform = Transform3D(Basis(Quaternion(Vector3.UP, (to - from).normalized())), (from + to) / 2)
+	q.collision_mask = LAYER_WORLD
+	return ground.position.y - feet.y if space.intersect_shape(q, 1).is_empty() else INF
+
+
+## Whether there is something under the gun for its bipod to stand on.
+func _can_mount() -> bool:
+	if not weapon.bipod or state.prone_amount < 1.0 or state.busy() or state.reloading() or Vector2(velocity.x, velocity.z).length() > .15:
+		return false
+	var from := eye()
+	var over := from + view_basis() * Vector3(HINGE.x, 0, HINGE.z)
+	var hinge := from + view_basis() * HINGE
+	var space := get_world_3d().direct_space_state
+	if space.intersect_ray(PhysicsRayQueryParameters3D.create(from, over, LAYER_WORLD)):
+		return false
+	var ground := space.intersect_ray(PhysicsRayQueryParameters3D.create(over, hinge + Vector3.DOWN * LEGS.y, LAYER_WORLD))
+	return not ground.is_empty() and ground.normal.y > .7 and hinge.y - ground.position.y > LEGS.x
 
 
 func view_basis() -> Basis:
@@ -451,6 +513,7 @@ func _step_weapon(cmd: PlayerCommand, delta: float) -> void:
 			state.fire_cooldown = minf(state.fire_cooldown, 0.0)
 	state.since_shot = minf(state.since_shot + delta, 9.0)
 	state.bloom = move_toward(state.bloom, 0.0, delta * Tuning.gunplay().bloom_recover)
+	state.mount = move_toward(state.mount, 1.0, delta / Tuning.gunplay().mount_time) if _can_mount() else move_toward(state.mount, 0.0, delta / .15)
 	var climbing := state.move == PlayerState.Move.LADDER
 	if climbing:
 		_burst_left = 0
@@ -556,8 +619,10 @@ func _shoot() -> void:
 	fired.emit(from, hits)
 
 	state.bloom = minf(state.bloom + weapon.bloom_per_shot, Tuning.gunplay().bloom_max_deg)
-	var brace := lerpf(1.0, 0.75, state.crouch_amount)
-	if state.crouch_amount == 1.0 and velocity.length() < 0.2:
+	var brace := lerpf(lerpf(1.0, 0.75, state.crouch_amount), Tuning.gunplay().prone_recoil, state.prone_amount)
+	if state.prone_amount > 0.0:  # a bipod only helps once it stands on the ground
+		brace *= lerpf(1.0, weapon.braced_recoil * Tuning.gunplay().mounted_recoil, state.mount)
+	elif state.crouch_amount == 1.0 and velocity.length() < 0.2:
 		brace *= weapon.braced_recoil
 	# The same path every time, give or take a little, so that it can be learnt.
 	var kick := weapon.recoil_for(state.spray)
@@ -573,8 +638,41 @@ func _off_centre(half_angle: float) -> Basis:
 	return Basis(Vector3.BACK, _rng.randf() * TAU) * Basis(Vector3.RIGHT, off)
 
 
-## Distance along a ray to an upright body (a capsule), or INF if it misses.
-static func _meet_body(from: Vector3, dir: Vector3, feet: Vector3, tall: float) -> float:
+## Distance along a ray to a ball, or INF if it misses.
+static func _meet_ball(from: Vector3, dir: Vector3, middle: Vector3, radius: float) -> float:
+	var to := from - middle
+	var half := to.dot(dir)
+	var under := half * half - to.length_squared() + radius * radius
+	var t := -half - sqrt(under) if under >= 0.0 else -1.0
+	return t if t >= 0.0 else INF
+
+
+## Distance along a ray to a body on the ground, whose boots are `lay` away from under its head.
+static func _meet_lying(from: Vector3, dir: Vector3, feet: Vector3, lay: Vector3) -> float:
+	var a := feet + lay * .2 + Vector3.UP * LIE_RADIUS
+	var b := feet + lay + Vector3.UP * LIE_RADIUS
+	var best := minf(_meet_ball(from, dir, feet + Vector3.UP * PRONE_EYE, LIE_HEAD), minf(_meet_ball(from, dir, a, LIE_RADIUS), _meet_ball(from, dir, b, LIE_RADIUS)))
+	var along := (b - a).normalized()
+	var rel := from - a
+	var d := dir - along * dir.dot(along)
+	var r := rel - along * rel.dot(along)
+	var k := d.length_squared()
+	if k > 1e-9:
+		var half := r.dot(d)
+		var under := half * half - k * (r.length_squared() - LIE_RADIUS * LIE_RADIUS)
+		if under >= 0.0:
+			var t := (-half - sqrt(under)) / k
+			var at := (rel + dir * t).dot(along)
+			if t >= 0.0 and at >= 0.0 and at <= a.distance_to(b):
+				best = minf(best, t)
+	return best
+
+
+## Distance along a ray to a body, or INF if it misses. An upright one is a capsule;
+## `lay` is zero then, and otherwise as lie() gives it.
+static func _meet_body(from: Vector3, dir: Vector3, feet: Vector3, tall: float, lay := Vector3.ZERO) -> float:
+	if lay != Vector3.ZERO:
+		return _meet_lying(from, dir, feet, lay)
 	var best := INF
 	var rel := from - feet
 	var low := RADIUS
@@ -611,16 +709,18 @@ func _trace(from: Vector3, dir: Vector3, hurt: Dictionary, flat := 0.0) -> Dicti
 	var victim: Soldier = null
 	var feet := Vector3.ZERO
 	var tall := 0.0
+	var lay := Vector3.ZERO
 	for s: Soldier in game.soldiers:
 		if s == self or not s.state.on_foot():
 			continue
 		var was: Array = game.where(s, seen_at)
-		var d := _meet_body(from, dir, was[0], was[1])
+		var d := _meet_body(from, dir, was[0], was[1], was[2])
 		if d < reach:
 			reach = d
 			victim = s
 			feet = was[0]
 			tall = was[1]
+			lay = was[2]
 	for sup: Support in game.supports:
 		if sup.owner.state.team == state.team:
 			continue
@@ -630,14 +730,20 @@ func _trace(from: Vector3, dir: Vector3, hurt: Dictionary, flat := 0.0) -> Dicti
 			return {"point": from + dir * d, "normal": -dir, "kind": "air"}
 	if victim:
 		var at := from + dir * reach
+		var core := Vector3(feet.x, clampf(at.y, feet.y + RADIUS, feet.y + tall - RADIUS), feet.z)
+		var behind := (at - feet).dot(lay.normalized())  # how far down a lying body
+		if lay != Vector3.ZERO:
+			core = Geometry3D.get_closest_point_to_segment(at, feet, feet + lay) + Vector3.UP * LIE_RADIUS
 		if victim.state.team != state.team:
 			var head: bool = at.y > feet.y + tall - HEAD_ZONE
 			var legs: bool = at.y < feet.y + tall * LEG_ZONE
+			if lay != Vector3.ZERO:
+				head = at.distance_to(feet + Vector3.UP * PRONE_EYE) < LIE_HEAD + .01
+				legs = behind > LIE_HIPS
 			var amount := weapon.damage_at(reach)
 			amount *= weapon.head_multiplier if head else (weapon.limb_multiplier if legs else 1.0)
 			var sum: Array = hurt.get(victim, [0.0, false])
 			hurt[victim] = [sum[0] + amount, sum[1] or (head and weapon.pellets == 1)]
-		var core := Vector3(feet.x, clampf(at.y, feet.y + RADIUS, feet.y + tall - RADIUS), feet.z)
 		return {"point": at, "normal": (at - core).normalized(), "kind": "body"}
 	if hit.is_empty():
 		return {"point": from + dir * 200.0, "normal": -dir, "kind": "none"}
@@ -658,7 +764,7 @@ func looks_through_scope() -> bool:
 func current_spread() -> float:
 	var moving := clampf(Vector2(velocity.x, velocity.z).length() / weapon.walk_speed, 0.0, 1.3)
 	var t := Tuning.gunplay()
-	var hip: float = weapon.hip_spread * (t.hip_still + t.hip_moving * moving) * lerpf(1.0, t.hip_crouched, state.crouch_amount) + state.bloom
+	var hip: float = weapon.hip_spread * (t.hip_still + t.hip_moving * moving) * lerpf(lerpf(1.0, t.hip_crouched, state.crouch_amount), t.hip_prone * lerpf(1.0, t.hip_mounted, state.mount), state.prone_amount) + state.bloom
 	if not state.on_floor:
 		hip += t.hip_air_deg
 	return lerpf(hip, weapon.aim_spread, state.aim_amount)
