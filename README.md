@@ -24,6 +24,7 @@ and `PLACES` in `scripts/view/rifle_model.gd` says where hands, sights and attac
 | `scripts/view`, `scripts/ui` | Cameras, models, effects, sound, HUD and menus. These read the rules' state and never change it. |
 | `data/weapons.json` | Copy of the project's weapon table: stats, attachments, levels, prices and pay, plus the grenade and melee numbers under `equipment`. |
 | `data/tuning.json` | Every movement number, how aiming, spread and recoil behave for all guns, how loud and strong the feedback is, and how respawns and bots behave (`match`), and the rewards for kills in a row (`streaks`). |
+| `data/moves.json` | How recorded people moved. Made by `tools/make_moves.py`; do not edit it. |
 | `data/credits.json` | The artists shown on the Credits screen. |
 | `scripts/profile.gd` | The player's money, rifles, levels and fittings, saved to `user://profile.json`. |
 
@@ -38,6 +39,18 @@ Everything runs 60 times a second whatever the frame rate.
 - **F4** switches thrust jump and wall run on or off, when playing alone. `advanced_movement` in the tuning file is the same switch.
 - **F6** pauses, writes a copy of the numbers, each gun's included, to `user://tuning.json` and shows it in Finder. Saving that file changes a game you play alone at once. Delete it to go back; a copy from another version is ignored.
 - When playing together, everyone uses the host's numbers, fixed when the round starts. The `feedback` numbers stay each player's own.
+
+## How soldiers move
+
+`Moves` (`scripts/view/moves.gd`) mixes recordings of real people: walks, runs and sidesteps, someone standing, someone with a long gun at the shoulder, and a hand going to the belt and back. They are in `data/moves.json`, made by `tools/make_moves.py` from a few files of the free Carnegie Mellon motion capture database; the tool says which and where from. It is all for show: the rules never read it.
+
+- `SoldierView` takes hips, chest and feet from there and reaches with legs and arms. The gun still points exactly where the rules say, so how far the chest turns and swings is a share of what was recorded (`_stand_body`).
+- A stride goes as fast as the ground passes, so a boot on the ground stays put. Nobody was recorded as fast as the game's sprint; beyond the fastest recording, strides get longer and quicker. Running backwards is the recorded jog played backwards, and running sideways turns the hips towards the way.
+- Standing feet stay where they are, and step when the body has turned or gone too far from them.
+- No free recording of a rifle reload was found. The way of the left hand to the belt and back is recorded; when it does what follows `RELOAD` and `WeaponStats.LOADED_AT`.
+- `strides` measures how much boots slip, whether anything goes into the ground, and whether anything jumps:
+
+      godot --headless --fixed-fps 60 --path . res://tests/strides.tscn
 
 ## Throws and deaths
 
@@ -154,7 +167,7 @@ What a frame costs, for each graphics level (run it before and after any visual 
 
     godot --path . res://tests/bench.tscn -- 0 1 2
 
-Many bodies falling at once, checked for how they end up, and strips of pictures of a throw or a death (listed in `tests/motion.gd`):
+Many bodies falling at once, checked for how they end up, and strips of pictures of a throw, a death or a way of moving (`go_run`, `go_left`, `reload` and so on, listed in `tests/motion.gd`):
 
     godot --headless --fixed-fps 60 --path . res://tests/falls.tscn
     godot --path . --fixed-fps 60 --resolution 480x270 res://tests/motion.tscn -- <folder> [russia] [throw eyes_throw shot blast ...]

@@ -28,4 +28,6 @@ Gun names and maker's marks on the models may be trademarks. The license above d
 
 The hands are the [hand models for Godot XR Tools](https://github.com/GodotVR/godot-xr-tools/tree/master/addons/godot-xr-tools/hands) by DigitalN8m4r3 (Miodrag Sejic), released as CC0: no credit is required. The glove's picture has a finer weave added.
 
+How the soldiers walk, run, stand, aim and reach for a magazine was worked out from recordings of people. The data used in this project was obtained from [mocap.cs.cmu.edu](http://mocap.cs.cmu.edu). The database was created with funding from NSF EIA-0196217. Its [questions page](https://mocap.cs.cmu.edu/faqs.php) says it "may be copied, modified, or redistributed without permission" (read 2026-12-26). The BVH versions are by Bruce Hahne ([github.com/una-dinosauria/cmu-mocap](https://github.com/una-dinosauria/cmu-mocap)), who adds no conditions.
+
 The soldiers, apart from their hands, are Jon's own models. The level, textures, sounds, sights and other attachments were made for this game.

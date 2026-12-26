@@ -1,10 +1,14 @@
 extends Node3D
 ## Strips of pictures of a throw or a death, one every few ticks, on a plain floor.
 ## Run: godot --path . --fixed-fps 60 --resolution 480x480 res://tests/motion.tscn -- <folder> [russia] [throw run_throw eyes_throw tap shot head run_shot back side air blast butt crouch stairs wall eyes_shot ...]
+## Ways of moving: go_walk go_run go_sprint go_left go_right go_back go_aim_left go_crouch go_stop go_turn stand aim reload reload_empty.
 ## A number after a name, as in shot#2, gives another fall of the same kind.
 
 const THROWS := ["throw", "run_throw", "eyes_throw", "tap"]
 const ALL := ["throw", "run_throw", "eyes_throw", "tap", "shot", "head", "run_shot", "back", "side", "air", "blast", "butt", "crouch", "stairs", "wall", "eyes_shot"]
+const MOVES := {"go_walk": Vector2(0, .3), "go_run": Vector2(0, 1), "go_sprint": Vector2(0, 1), "go_left": Vector2(-1, 0), "go_right": Vector2(1, 0),
+		"go_back": Vector2(0, -1), "go_aim_left": Vector2(-1, 0), "go_crouch": Vector2(0, 1), "go_stop": Vector2(0, 1), "go_turn": Vector2.ZERO,
+		"stand": Vector2.ZERO, "aim": Vector2.ZERO, "reload": Vector2.ZERO, "reload_empty": Vector2.ZERO}
 const CELL := Vector2i(300, 300)
 
 ## Plays whatever command it is given.
@@ -63,12 +67,24 @@ func film(what: String, out: String, side: String) -> void:
 	var stage := Node3D.new()
 	add_child(stage)
 	_box(stage, Vector3(0, -.5, 0), Vector3(40, 1, 40))
+	if what in MOVES:  # marks on the floor, to see whether a boot slides
+		for i in range(-19, 20):
+			for k in range(-19, 20):
+				if (i + k) % 2:
+					var tile := MeshInstance3D.new()
+					tile.mesh = PlaneMesh.new()
+					(tile.mesh as PlaneMesh).size = Vector2(.5, .5)
+					tile.material_override = StandardMaterial3D.new()
+					(tile.material_override as StandardMaterial3D).albedo_color = Color(.45, .45, .45)
+					tile.position = Vector3(i * .5, .002, k * .5)
+					stage.add_child(tile)
 	if what == "wall":
 		_box(stage, Vector3(0, 1.5, .75), Vector3(4, 3, .5))
 	if what == "stairs":
 		for i in 5:
 			_box(stage, Vector3(0, .1 * (i + 1), 1.0 + i * .3), Vector3(3, .2 * (i + 1), .3))
 	var m := Match.new()
+	m.level = Level.new()  # never built, only asked for its edges and ladders
 	stage.add_child(m)
 	var effects := Effects.new()
 	stage.add_child(effects)
@@ -94,8 +110,11 @@ func film(what: String, out: String, side: String) -> void:
 	m.killed.connect(v.on_killed)
 	var running := what.begins_with("run")
 	p.cmd.move = Vector2(0, 1) if running else Vector2.ZERO
-	p.cmd.sprint = what == "run_shot"
-	p.cmd.crouch = what == "crouch"
+	if what in MOVES:
+		p.cmd.move = MOVES[what]
+	p.cmd.sprint = what in ["run_shot", "go_sprint"]
+	p.cmd.crouch = what in ["crouch", "go_crouch"]
+	p.cmd.aim = what in ["aim", "go_aim_left"]
 	var throwing := what in THROWS
 	var cam := Camera3D.new()
 	cam.fov = 45
@@ -109,10 +128,19 @@ func film(what: String, out: String, side: String) -> void:
 		await get_tree().physics_frame
 	var shots: Array[Image] = []
 	var count := 20
-	var every := 3 if throwing else 6
+	var every := 3 if throwing or what in MOVES and not what.begins_with("reload") and what != "stand" else 6
+	if what.begins_with("reload"):
+		a.state.ammo = 0 if what == "reload_empty" else 7
 	for tick in count * every:
 		if throwing:
 			p.cmd.grenade = tick < (2 if what == "tap" else 36)
+		elif what in MOVES:
+			if what == "go_turn":
+				p.cmd.yaw = clampf(tick / 40.0, 0, 1) * 2.4
+			if what == "go_stop" and tick > 12:
+				p.cmd.move = Vector2.ZERO
+			p.cmd.reload = what.begins_with("reload") and tick == 3
+			p.cmd.fire = what == "aim" and tick in [9, 10]
 		elif tick == 3:
 			var from := a.global_position + Vector3(0, .1, -1.6)
 			if what == "blast":
@@ -141,4 +169,5 @@ func film(what: String, out: String, side: String) -> void:
 		sheet.blit_rect(shots[i], Rect2i(0, 0, w, CELL.y), Vector2i(i % per_row * w, i / per_row * CELL.y))
 	sheet.save_jpg("%s/%s_%s.jpg" % [out, side, called.replace("#", "")], .85)
 	RenderingServer.render_loop_enabled = true
+	m.level.free()
 	stage.free()

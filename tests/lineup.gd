@@ -2,7 +2,7 @@ extends Node3D
 ## Close-up pictures of a soldier in each pose, on a plain background.
 ## Run: godot --path . res://tests/lineup.tscn -- <folder> [us|russia] [close] [gun] [stand crouch run sprint reload ...], see tests/motion.gd for deaths
 
-const POSES := ["stand", "crouch", "run", "sprint", "reload", "up", "pistol", "pistol_run", "cook", "butt", "slide"]
+const POSES := ["stand", "crouch", "run", "sprint", "reload", "up", "pistol", "pistol_run", "cook", "butt", "slide", "aim", "fetch"]
 
 func _ready() -> void:
 	var args := Array(OS.get_cmdline_user_args())
@@ -62,6 +62,10 @@ func _ready() -> void:
 		if pose == "reload":
 			st.reload_total = 2.0
 			st.reload_left = 1.0
+		if pose == "fetch":  # the left hand at the belt
+			st.reload_total = 2.1
+			st.reload_left = 2.1 * (1 - .61 * .6)
+		st.aim_amount = 1.0 if pose == "aim" else 0.0
 		st.slot = 1 if pose.begins_with("pistol") else 0
 		if pose in ["cook", "butt"]:
 			st.action = PlayerState.Act.COOK if pose == "cook" else PlayerState.Act.MELEE
