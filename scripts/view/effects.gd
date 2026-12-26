@@ -470,7 +470,7 @@ func _process(delta: float) -> void:
 		if s[0].global_position.y < s[4] and s[1].y < 0.0:
 			s[0].global_position.y = s[4]
 			if s[5] == 0:
-				Sfx.play_at("shell_%d" % (randi() % 2), s[0].global_position, -16, 9)
+				Sfx.play_at("shell", s[0].global_position, -16, 9)
 			s[5] += 1
 			s[1] = Vector3(s[1].x * .45, -s[1].y * .32 if s[5] < 3 else 0.0, s[1].z * .45)
 			s[2] = s[2] * .5 if s[5] < 3 else Vector3.ZERO

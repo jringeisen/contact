@@ -8,7 +8,7 @@ This version has three levels (Kestrel Yard, a rail freight yard, Talon Down, a 
 ## Work on it
 
 Open this folder in Godot 4.7.2 and press Play (F5). Nothing is downloaded:
-`tools/make_textures.py` and `tools/make_audio.py` (Python with numpy and Pillow) generate the textures and sounds.
+`tools/make_textures.py` and `tools/make_audio.py` (Python with numpy and Pillow) generate the textures and a few of the sounds; the other sounds are recordings (see Sound).
 `tools/make_soldiers.py` (also needs scipy) turns Jon's "82nd Airborne paratrooper" 3D model into the soldier in `models/`.
 `tools/make_baked_soldier.py` (also needs Blender's `bpy`) does it from a Blender version, as for the "Spetsnaz soldier": a lighter mesh, with the detail baked into two pictures. His `.glb` is too large to keep here. `SoldierBody` uses the pictures when `models/<name>_color.png` exists.
 The gun models are by other artists (see `CREDITS.md`, which must stay with the game). `tools/make_guns.py` turns their downloads into `models/guns/`,
@@ -142,7 +142,14 @@ So `rendering_method.x86_64` in `project.godot` makes them use OpenGL instead. A
 
 ## Sound
 
-`tools/make_audio.py` makes every sound. `Sfx.own_shot` layers the player's own shots: the shot, the action, a thump, and an echo that depends on a roof overhead. Everything else goes through `Sfx.play_at`, which dulls sounds from behind a wall. What a surface is made of comes from the `surface` mark on the level's bodies.
+Most sounds are cut out of two CC0 libraries by `tools/make_recordings.py`, which says where to download them and which moment of which recording is behind each sound. `tools/make_audio.py` makes the signals, and the few sounds with no free recording.
+
+- A file with a number at the end is a take: `step_0`, `step_1` and so on. Code asks for `step`, and `Sfx.take` picks one, never the same twice running. More takes only need more files, imported with Compress off: packing dulls and clips the start of a shot.
+- `Sfx.VOICES` gives each gun its shot, pitch, and the magazine and bolt it is heard with. A new gun needs a line there.
+- Each sound is saved at a set loudness, in the script. Keep steps as loud as each other: hearing an enemy is part of the game.
+- `tests/sounds.tscn` checks that every gun and surface has its sounds, and how loud they are.
+
+`Sfx.own_shot` layers the player's own shots: the shot, the action, a thump, and an echo that depends on a roof overhead. Everything else goes through `Sfx.play_at`, which dulls sounds from behind a wall. What a surface is made of comes from the `surface` mark on the level's bodies.
 
 ## Playing together
 
@@ -164,6 +171,7 @@ One player hosts and the others join; there is no server elsewhere. `Session` is
     godot --headless --fixed-fps 60 --path . res://tests/guns.tscn
     godot --headless --fixed-fps 60 --path . res://tests/aim.tscn
     godot --headless --fixed-fps 60 --path . res://tests/feedback.tscn
+    godot --headless --path . res://tests/sounds.tscn
     godot --headless --fixed-fps 60 --path . res://tests/enemies.tscn
     godot --headless --fixed-fps 60 --path . res://tests/flow.tscn -- 200 1
     godot --headless --path . res://tests/map.tscn

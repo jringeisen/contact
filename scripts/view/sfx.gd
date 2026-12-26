@@ -1,13 +1,28 @@
 extends Node
-## Plays sounds from small pools. Sounds are made by tools/make_audio.py.
+## Plays sounds from small pools. tools/make_recordings.py cuts most of them out of real
+## recordings, and tools/make_audio.py makes the rest.
 
 const WALLED := "Behind walls"
+
+## For each gun: the recorded shot that suits its cartridge, how high to play it, and whose
+## recording to use for its magazine and bolt ("" is the AR-15's).
+const VOICES := {
+	"m4": ["shot_556", 1.0, ""], "m16": ["shot_556", .94, ""], "famas": ["shot_556", 1.09, ""], "m249": ["shot_556", .88, "_ak"],
+	"ak47": ["shot_ak", 1.0, "_ak"], "scar": ["shot_308", .97, ""], "svd": ["shot_54r", 1.0, "_ak"],
+	"m24": ["shot_308", 1.04, ""], "m82": ["shot_50", 1.0, ""],
+	"shotgun": ["shot_12", 1.0, ""], "m1014": ["shot_benelli", 1.0, ""],
+	"mp5": ["shot_smg", 1.0, "_smg"], "scorpion": ["shot_smg", 1.13, "_smg"],
+	"glock": ["shot_9mm", 1.0, "_pistol"], "glock18": ["shot_9mm", 1.05, "_pistol"], "deagle": ["shot_mag", 1.0, "_pistol"],
+	"rpg7": ["launch", 1.0, ""],
+}
 
 var _world: Array[AudioStreamPlayer3D] = []
 var _ui: Array[AudioStreamPlayer] = []
 var _next_world := 0
 var _next_ui := 0
 var _streams := {}
+var _takes := {}  ## sound -> the files that are takes of it: step_0, step_1 and so on
+var _last := {}  ## sound -> the take played last
 
 
 func _ready() -> void:
@@ -25,14 +40,18 @@ func _ready() -> void:
 		p.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 		add_child(p)
 		_world.append(p)
-	for i in 20:
+	for i in 40:  # enough for the tail of a shot to ring out in a long burst
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		_ui.append(p)
 	# Loaded now, so that no sound is late the first time.
 	for file in ResourceLoader.list_directory("res://audio"):
 		if file.ends_with(".wav"):
-			_stream(file.get_basename())
+			var file_name := file.get_basename()
+			_stream(file_name)
+			var cut := file_name.rfind("_")
+			if cut > 0 and file_name.substr(cut + 1).is_valid_int():
+				_takes.get_or_add(file_name.left(cut), []).append(file_name)
 	var wind := AudioStreamPlayer.new()
 	var loop: AudioStreamWAV = _stream("ambience").duplicate()
 	loop.loop_mode = AudioStreamWAV.LOOP_FORWARD
@@ -43,19 +62,32 @@ func _ready() -> void:
 	wind.play()
 
 
-## The sound of a gun, and how high it is played.
+## The sound of a gun's shot, and how high it is played.
 func shot_of(gun: WeaponStats) -> String:
-	if gun.heard_from < WeaponStats.HEARD_FROM:
-		return "shot_quiet"
-	if gun.rocket:
-		return "launch"
-	return {"m82": "shot_heavy", "deagle": "shot_heavy", "shotgun": "shot_shotgun", "glock": "shot_pistol", "mp5": "shot_pistol",
-			"m24": "shot_heavy", "svd": "shot_heavy", "m1014": "shot_shotgun", "scorpion": "shot_pistol", "glock18": "shot_pistol"}.get(gun.id, "shot_%d" % (randi() % 3))
+	return "shot_quiet" if gun.heard_from < WeaponStats.HEARD_FROM else VOICES[gun.id][0]
 
 
 func shot_pitch(gun: WeaponStats) -> float:
-	return {"ak47": .86, "m16": 1.08, "m82": .85, "deagle": 1.35, "mp5": .88,
-			"m24": 1.05, "svd": 1.18, "m1014": 1.08, "scorpion": 1.16, "glock18": 1.06, "scar": .80, "famas": 1.14, "m249": .93}.get(gun.id, 1.0)
+	return VOICES[gun.id][1]
+
+
+## Working a gun: mag_out, mag_in, rack, or close for one that only has to go forward again.
+func handling(what: String, gun: WeaponStats) -> String:
+	var own: String = what + VOICES[gun.id][2]
+	return own if _streams.has(own) else what
+
+
+## One of the takes of a sound, never the same one twice running. Two shots or steps that
+## are exactly alike are what gives a recording away.
+func take(sound: String) -> String:
+	var all: Array = _takes.get(sound, [])
+	if all.is_empty():
+		return sound
+	var pick := randi() % all.size()
+	if all.size() > 1 and all[pick] == _last.get(sound):
+		pick = (pick + 1 + randi() % (all.size() - 1)) % all.size()
+	_last[sound] = all[pick]
+	return all[pick]
 
 
 func _stream(sound: String) -> AudioStream:
@@ -81,7 +113,7 @@ func underfoot(feet: Vector3, world: World3D) -> String:
 
 
 func step_on(kind: String) -> String:
-	return "step_%d" % (randi() % 4) if kind == "hard" else "step_%s_%d" % [kind, randi() % 2]
+	return "step" if kind == "hard" else "step_" + kind
 
 
 ## The player's own gun, in layers: the shot, the action, a thump and the echo.
@@ -105,7 +137,7 @@ func own_shot(gun: WeaponStats, indoors: bool) -> void:
 func play_at(sound: String, at: Vector3, db := 0.0, reach := 60.0, pitch := 1.0) -> void:
 	var p := _world[_next_world]
 	_next_world = (_next_world + 1) % _world.size()
-	p.stream = _stream(sound)
+	p.stream = _stream(take(sound))
 	p.global_position = at
 	var walled := behind_wall(at)
 	p.bus = WALLED if walled else "Master"
@@ -119,7 +151,7 @@ func play_at(sound: String, at: Vector3, db := 0.0, reach := 60.0, pitch := 1.0)
 func play_ui(sound: String, db := 0.0, pitch := 1.0) -> void:
 	var p := _ui[_next_ui]
 	_next_ui = (_next_ui + 1) % _ui.size()
-	p.stream = _stream(sound)
+	p.stream = _stream(take(sound))
 	p.volume_db = db
 	p.pitch_scale = pitch * randf_range(.96, 1.04)
 	p.play()

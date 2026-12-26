@@ -67,12 +67,12 @@ func show_start() -> void:
 	show()
 
 
-## The artists whose models are in the game. Their license requires this.
+## The artists whose models are in the game, which their license requires, and who made the recordings.
 func show_credits() -> void:
 	_screen = show_credits
 	_clear()
 	var credits: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/credits.json"))
-	_title("Credits", "Gun models, changed for this game. License: %s, %s" % [credits.license, credits.license_url])
+	_title("Credits", "Gun models (%s, %s) and recorded sounds (public domain, CC0), changed for this game." % [credits.license, credits.license_url])
 	var list := VBoxContainer.new()
 	list.add_theme_constant_override("separation", 12)
 	list.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -84,6 +84,9 @@ func show_credits() -> void:
 	for m: Dictionary in credits.models:
 		list.add_child(_label("%s:  \"%s\" by %s" % [m.gun, m.title, m.author], 19))
 		list.add_child(_label("%s.  %s" % [m.changes, m.url], 13, Color(.70, .73, .71)))
+	for r: Dictionary in credits.sounds:
+		list.add_child(_label("Sounds:  \"%s\" by %s" % [r.title, r.author], 19))
+		list.add_child(_label("%s.  %s" % [r.use, r.url], 13, Color(.70, .73, .71)))
 	list.add_child(_label("Movement:  Carnegie Mellon University motion capture database", 19))
 	list.add_child(_label(credits.motion, 13, Color(.70, .73, .71)))
 	_gap(4)
