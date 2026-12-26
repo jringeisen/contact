@@ -1,5 +1,6 @@
 extends Node3D
 ## Close-up pictures of a soldier in each pose, on a plain background.
+## Any pose after pistol_, as in pistol_aim, is held with the second gun, which can be the launcher: rpg7 pistol_sprint.
 ## Run: godot --path . res://tests/lineup.tscn -- <folder> [us|russia] [close] [gun] [stand crouch run sprint reload ...], see tests/motion.gd for deaths
 
 const POSES := ["stand", "crouch", "run", "sprint", "reload", "up", "pistol", "pistol_run", "cook", "butt", "slide", "aim", "fetch"]
@@ -45,6 +46,7 @@ func _ready() -> void:
 	for pose: String in (args if args else POSES):
 		if pose in ["close", main, second]:
 			continue
+		var does := pose.trim_prefix("pistol_")
 		var s := Soldier.new()
 		s.setup(null, 0, "Voss", 0, true, WeaponStats.from_table(main), WeaponStats.from_table(second))
 		add_child(s)
@@ -54,22 +56,22 @@ func _ready() -> void:
 		var v := SoldierView.new()
 		v.setup(s, effects, side)
 		add_child(v)
-		st.crouch_amount = 1.0 if pose in ["crouch", "slide"] else 0.0
-		st.sprinting = pose == "sprint"
-		st.move = PlayerState.Move.SLIDE if pose == "slide" else PlayerState.Move.NORMAL
-		st.pitch = .5 if pose == "up" else 0.0
-		s.velocity = {"run": Vector3(0, 0, -4.5), "pistol_run": Vector3(0, 0, -4.5), "sprint": Vector3(0, 0, -6.5), "slide": Vector3(0, 0, -8)}.get(pose, Vector3.ZERO)
-		if pose == "reload":
+		st.crouch_amount = 1.0 if does in ["crouch", "slide"] else 0.0
+		st.sprinting = does == "sprint"
+		st.move = PlayerState.Move.SLIDE if does == "slide" else PlayerState.Move.NORMAL
+		st.pitch = .5 if does == "up" else 0.0
+		s.velocity = {"run": Vector3(0, 0, -4.5), "sprint": Vector3(0, 0, -6.5), "slide": Vector3(0, 0, -8)}.get(does, Vector3.ZERO)
+		if does == "reload":
 			st.reload_total = 2.0
 			st.reload_left = 1.0
-		if pose == "fetch":  # the left hand at the belt
+		if does == "fetch":  # the left hand at the belt
 			st.reload_total = 2.1
 			st.reload_left = 2.1 * (1 - .61 * .6)
-		st.aim_amount = 1.0 if pose == "aim" else 0.0
+		st.aim_amount = 1.0 if does == "aim" else 0.0
 		st.slot = 1 if pose.begins_with("pistol") else 0
-		if pose in ["cook", "butt"]:
-			st.action = PlayerState.Act.COOK if pose == "cook" else PlayerState.Act.MELEE
-			st.action_total = 4.35 if pose == "cook" else .75
+		if does in ["cook", "butt"]:
+			st.action = PlayerState.Act.COOK if does == "cook" else PlayerState.Act.MELEE
+			st.action_total = 4.35 if does == "cook" else .75
 			st.action_left = st.action_total - .2
 		v.set_process(false)
 		for i in 97:

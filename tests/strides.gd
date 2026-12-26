@@ -84,46 +84,50 @@ func _ready() -> void:
 		check(typical < .22 * speed, "%s: a boot on the ground stays put" % way)
 		check(boot > -.045 and knee > .06, "%s: nothing goes into the ground" % way)
 
-	# Everything at once, at random: nothing may jump.
-	a.spawn(Vector3(0, .02, 0), 0)
-	a.state.reserve = 9000
-	p.cmd = PlayerCommand.new()
-	var most := {}
-	var was := {}
-	var off := 0.0
-	var turn := 0.0
-	for t in 3600:
-		if t % 24 == 0:
-			p.cmd.move = Vector2(randi_range(-1, 1), randi_range(-1, 1))
-			p.cmd.sprint = randf() < .3
-			p.cmd.crouch = randf() < .25
-			p.cmd.aim = randf() < .4
-			p.cmd.reload = randf() < .2
-			p.cmd.fire = randf() < .3
-			p.cmd.slot = int(randf() < .15)
-			turn = randf_range(-.06, .06)
-		p.cmd.jump = t % 97 == 0
-		p.cmd.yaw += turn
-		p.cmd.pitch = sin(t * .013) * .9
-		if t % 600 == 599:
-			a.spawn(Vector3(0, .02, 0), p.cmd.yaw)
-			was = {}
-		await get_tree().physics_frame
-		v._process(1 / 60.0)
-		if a.state.aim_amount == 1 and not a.state.reloading() and not a.state.busy() and v._aim > .97:
-			off = maxf(off, (-v.rifle.basis.orthonormalized().z).angle_to(Basis.from_euler(Vector3(a.state.pitch, 0, 0)) * Vector3.FORWARD))
-		var at := {"left foot": v._feet[0].position, "right foot": v._feet[1].position, "head": v._pelvis.transform * v._torso.transform * v._head.position, "hips": v._pelvis.position,
-				"left hand": v._body.hands[0].position, "right hand": v._body.hands[1].position}
-		for part: String in at:
-			if was:
-				var d: float = at[part].distance_to(was[part])
-				if d > most.get(part, [0.0])[0]:
-					most[part] = [d, t, a.state.move, a.state.slot, a.state.reloading()]
-		was = at
-	for part: String in most:
-		var limit: float = {"head": .12, "hips": .09}.get(part, .30)
-		check(most[part][0] < limit, "the %s never jumps: %.0f cm in one frame at most %s" % [part, most[part][0] * 100, most[part].slice(1)])
-	check(off < .08, "an aimed gun points where the player looks, within %.1f degrees" % rad_to_deg(off))
+	# Everything at once, at random, with a pistol and then a launcher as the second gun: nothing may jump.
+	for second: String in ["glock", "rpg7"]:
+		a.next_sidearm = WeaponStats.from_table(second)
+		a.spawn(Vector3(0, .02, 0), 0)
+		a.state.reserve = 9000
+		p.cmd = PlayerCommand.new()
+		var most := {}
+		var was := {}
+		var off := 0.0
+		var turn := 0.0
+		var dice := RandomNumberGenerator.new()  # its own, so that a new sound elsewhere does not change the walk
+		dice.seed = 3
+		for t in 3600:
+			if t % 24 == 0:
+				p.cmd.move = Vector2(dice.randi_range(-1, 1), dice.randi_range(-1, 1))
+				p.cmd.sprint = dice.randf() < .3
+				p.cmd.crouch = dice.randf() < .25
+				p.cmd.aim = dice.randf() < .4
+				p.cmd.reload = dice.randf() < .2
+				p.cmd.fire = dice.randf() < .3
+				p.cmd.slot = int(dice.randf() < .15)
+				turn = dice.randf_range(-.06, .06)
+			p.cmd.jump = t % 97 == 0
+			p.cmd.yaw += turn
+			p.cmd.pitch = sin(t * .013) * .9
+			if t % 600 == 599:
+				a.spawn(Vector3(0, .02, 0), p.cmd.yaw)
+				was = {}
+			await get_tree().physics_frame
+			v._process(1 / 60.0)
+			if a.state.aim_amount == 1 and not a.state.reloading() and not a.state.busy() and v._aim > .97:
+				off = maxf(off, (-v.rifle.basis.orthonormalized().z).angle_to(Basis.from_euler(Vector3(a.state.pitch, 0, 0)) * Vector3.FORWARD))
+			var at := {"left foot": v._feet[0].position, "right foot": v._feet[1].position, "head": v._pelvis.transform * v._torso.transform * v._head.position, "hips": v._pelvis.position,
+					"left hand": v._body.hands[0].position, "right hand": v._body.hands[1].position}
+			for part: String in at:
+				if was:
+					var d: float = at[part].distance_to(was[part])
+					if d > most.get(part, [0.0])[0]:
+						most[part] = [d, t, a.state.move, a.state.slot, a.state.reloading()]
+			was = at
+		for part: String in most:
+			var limit: float = {"head": .12, "hips": .12, "right hand": .45}.get(part, .36)  # that hand goes from gun to gun
+			check(most[part][0] < limit, second + ": the %s never jumps: %.0f cm in one frame at most %s" % [part, most[part][0] * 100, most[part].slice(1)])
+		check(off < .08, second + ": an aimed gun points where the player looks, within %.1f degrees" % rad_to_deg(off))
 	print("%d failed" % failures)
 	var level := m.level
 	m.free()

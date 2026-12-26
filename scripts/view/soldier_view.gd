@@ -26,7 +26,7 @@ const SWING := [
 const RELOAD := [.20, .30, .56, .64]
 const POUCH := Vector3(-.245, .02, -.02)  ## in the chest's own space
 const LOW_READY := Vector3(.0, -.045, .015)  ## where the gun is held when not aiming, from the shoulder
-const OVER_SHOULDER := Vector3(.165, .50, -.02)  ## where a launcher's tube rests, on the chest
+const OVER_SHOULDER := Vector3(.165, .50, -.02)  ## where a launcher's tube rests, on the chest; both its grips are in front of that
 
 var soldier: Soldier
 var effects: Effects
@@ -310,7 +310,7 @@ func _process(delta: float) -> void:
 		shoulder = chest * (Vector3(.03, .40, -.12) if st.sprinting else Vector3(.03, .47, -.12))
 	rifle.position = shoulder + rifle.basis * Vector3(0, 0, -.34 + _recoil * .025)
 	if rifle.launcher:  # over the shoulder, beside the head
-		rifle.position = chest * OVER_SHOULDER + rifle.basis * Vector3(0, 0, -.27 + _recoil * .02)
+		rifle.position = chest * (OVER_SHOULDER + Vector3(0, -.02, -.13) * _smooth(_rush)) + rifle.basis * Vector3(0, 0, -.44 + _recoil * .02)
 	rifle.position += chest.basis * Vector3(.03, -.13, .02) * _smooth(_toss)
 	if st.slot == 0:
 		rifle.position += LOW_READY * (1 - _aim) * ready * (1 - _smooth(_tuck))
@@ -365,7 +365,7 @@ func _stand_body(back: Vector3) -> void:
 	var stood := Moves.standing(_age) if sway > .001 else [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
 	var upright := 1 - _climb
 	var ready := 1 - _smooth(_toss)
-	var long_gun := st.slot == 0
+	var long_gun := not rifle.pistol
 
 	var hip := lerpf(SoldierBody.HIP_Y - .012, _moves.pelvis.y + Moves.FLOOR - SoldierBody.HIP.y, _going)
 	hip = lerpf(hip, .50 + (.075 + _moves.pelvis.y - _moves.height) * _going, st.crouch_amount)
