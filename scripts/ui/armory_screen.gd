@@ -450,7 +450,7 @@ func _show_tabs() -> void:
 	elif _slot == "upgrades":
 		_note.text = "Pick one of each pair. You can change your mind at any time."
 	else:
-		_note.text = "%d of %d attachments fitted." % [fitted.size(), Armory.max_attachments(_gun)]
+		_note.text = "%d of %d attachment spots filled." % [fitted.size(), Armory.slots(_gun).size()]
 
 
 func _show_options() -> void:
@@ -472,13 +472,9 @@ func _show_options() -> void:
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.unlock_level < b.unlock_level)
 	for a: Dictionary in rows:
 		_option(a, SPECIAL.get(a.id, ""), fitted == a.id, int(a.unlock_level), func() -> void:
-			if not Profile.fit(_gun, a.id):
-				_note.text = "All %d attachments are in use. Take one off first." % Armory.max_attachments(_gun)
-				_note.add_theme_color_override("font_color", BAD)
-				return
+			Profile.fit(_gun, a.id)
 			Sfx.play_ui("mag_in", -10)
 			_refresh(), _with("attachments", _slot, a.id))
-	_note.add_theme_color_override("font_color", DIM)
 
 
 ## The current build with one thing changed.
