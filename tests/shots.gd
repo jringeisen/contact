@@ -53,6 +53,25 @@ func _ready() -> void:
 			await frames(10)
 			await save(shot[0])
 			game.armory.hide()
+	var pages := {"shop_finish": ["guns", "finish", "tiger"], "shop_prestige": ["guns", "prestige", ""], "shop_helmet": ["soldier", "helmet", "cover_woodland"], "shop_face": ["soldier", "face", "mask_skull"],
+			"shop_gloves": ["soldier", "gloves", "gloves_red"], "shop_patch": ["soldier", "patch", "patch_star"], "shop_throw": ["supplies", "throw", ""], "shop_boosts": ["supplies", "boosts", ""]}
+	for page: String in pages:
+		if page in only:
+			Profile.money = 60000
+			Profile.xp.m4 = 30000
+			Profile.throws = "smoke"
+			game.menu.hide()
+			game.armory.open()
+			game.armory._section = pages[page][0]
+			if pages[page][0] == "guns":
+				game.armory._slot = pages[page][1]
+			else:
+				game.armory._shop._kind[pages[page][0]] = pages[page][1]
+			game.armory._shop._pick = pages[page][2]
+			game.armory._refresh()
+			await frames(10)
+			await save(page)
+			game.armory.hide()
 	if "sides" in only:
 		game.menu.show_sides()
 		await frames(6)
@@ -120,6 +139,33 @@ func _ready() -> void:
 		"butt": func() -> void: _act(PlayerState.Act.MELEE, .75, .2),
 		"warn": func() -> void: game.current.throw_grenade(game.current.soldiers[-1], p.global_position + Vector3(4, .3, -2), Vector3.ZERO, 1.4),
 	}
+	# Smoke in the open between the player and an enemy, from inside it, and indoors; and a flash wearing off.
+	for shot: Array in [["smoke", Vector3(-26, .05, -22), -PI / 2 + .1, Vector3(-15, .1, -22.5)], ["smoke_in", Vector3(-17.5, .05, -22), -PI / 2 + .1, Vector3(-15, .1, -22.5)], ["smoke_room", Vector3(-11.5, .05, 1), -PI / 2 - .1, Vector3(-4, .1, 1.5)]]:
+		if shot[0] in only:
+			game.current.smokes.clear()
+			_pose_enemy(Vector3(-20, .05, 11.3), PI / 2)
+			place.call(shot[1], shot[2], 0.0)
+			game.current.go_off("smoke", shot[3], p)
+			await frames(200)
+			await save(shot[0])
+	if "dressed" in only:  # everything bought, on the player on someone else, and as the one who shot the player
+		var gun := func(id: String, finish: String, stars: int) -> Array: return [id, {"attachments": {}, "marks": {}, "finish": finish, "stars": stars}]
+		p.carry_next([gun.call("m4", "tiger", 3), p.loadout()[1], Shop.allowed_kit({"throw": "flash", "gear": {"g": "gloves_red"}})])
+		place.call(Vector3(-34, .05, 9.0), -PI / 2 - .1, -.02)
+		game.current.spawned.emit(p)
+		var o: Soldier = game.current.soldiers[-1]
+		o.carry_next([gun.call("ak47", "gold", 2), o.loadout()[1], Shop.allowed_kit({"gear": {"a": "cover_digital", "b": "mask_skull", "c": "gloves_red", "d": "patch_star"}})])
+		o.spawn(Vector3(-31.2, .05, 8.7), PI / 2)
+		game.current.spawned.emit(o)
+		await frames(60)
+		await save("dressed")
+		game.current.apply_damage(p, o, 500, false)
+		await frames(20)
+		await save("dressed_killer")
+	if "blinded" in only:
+		game.current.go_off("flash", p.eye() - p.view_basis().z * 4.0, p)
+		await frames(150)
+		await save("blinded")
 	for key: String in kit:
 		if key in only:
 			kit["tags"].call()

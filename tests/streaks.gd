@@ -229,6 +229,13 @@ func gunner() -> void:
 	game.explode(a.global_position, e)
 	game.apply_damage(a, e, 500, false)
 	check(a.state.alive and a.state.health == 100, "nothing hurts them in there")
+	a.state.specials = 1
+	hand.cmd.special = true
+	game.go_off("flash", a.eye() + Vector3(0, 0, -1), e)
+	await ticks(1)
+	check(a.state.blind == 0 and a.state.action == PlayerState.Act.NONE and a.state.specials == 1, "nor does a flash, and they throw nothing while at the minigun")
+	hand.cmd.special = false
+	a.state.specials = 0
 	var shots := [0, 0]
 	game.support_fired.connect(func(_s: Support, _f: Vector3, _t: Vector3, _n: Vector3, _k: String) -> void: shots[0] += 1)
 	hand.cmd.fire = true

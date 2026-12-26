@@ -122,6 +122,9 @@ func firsts() -> void:
 			await watch(n + "hit on " + kind, func() -> void: game.effects.impact(Vector3(-30, .8, 5), Vector3.LEFT, kind), 3)
 		await watch(n + "grenade", func() -> void: game.current.throw_grenade(foe, Vector3(-29, 1, 5), Vector3.ZERO, 2.0), 3)
 		await watch(n + "blast", func() -> void: game._on_exploded(Vector3(-28, .1, 5)), 5)
+		await watch(n + "smoke grenade", func() -> void: game.current.throw_grenade(foe, Vector3(-29, 1, 5), Vector3.ZERO, 2.0, "smoke"), 3)
+		await watch(n + "smoke", func() -> void: game.current.go_off("smoke", Vector3(-28, .1, 5), foe), 6)
+		await watch(n + "flash", func() -> void: game.current.go_off("flash", Vector3(-29, 1, 5), foe), 6)
 		await watch(n + "rocket", func() -> void:
 			game.current._add_rocket(Rocket.new(foe, WeaponStats.from_table("rpg7"), i, Vector3.LEFT), Vector3(-26, 1, 5))
 			game.effects.launch(Vector3(-27, 1, 5), Vector3(-26, 1, 5), Vector3.LEFT), 5)
@@ -134,6 +137,11 @@ func firsts() -> void:
 		me.cmd.melee = false
 		await watch(n + "enemy death", func() -> void: foe.take_damage(500, game.player.eye()), 6)
 		await watch(n + "enemy spawn", func() -> void: foe.spawn(Vector3(-27, .05, 6.5), PI / 2), 4)
+		await watch(n + "dressed enemy", func() -> void:
+			foe.carry_next([["ak47", {"attachments": {}, "marks": {}, "finish": ["gold", "tiger"][i], "stars": 2}], foe.loadout()[1],
+					Shop.allowed_kit({"gear": {"a": "cover_tiger", "b": ["mask_skull", "mask_tan"][i], "c": "gloves_red", "d": "patch_star"}})])
+			foe.spawn(Vector3(-27, .05, 6.5), PI / 2)
+			game.current.spawned.emit(foe), 6)
 		await watch(n + "own spawn", func() -> void: game.player.spawn(Vector3(-34, .05, 5), -PI / 2), 4)
 		await watch(n + "pistol", func() -> void: me.cmd.slot = 1, 8)
 		await watch(n + "aim", func() -> void: me.cmd.aim = true, 8)

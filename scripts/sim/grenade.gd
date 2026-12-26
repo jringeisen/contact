@@ -1,7 +1,7 @@
 class_name Grenade
 extends CharacterBody3D
-## A live frag grenade: flies, bounces and rolls until its fuse runs out. The
-## Match steps it and works out the damage.
+## A live grenade: flies, bounces and rolls until its fuse runs out. The
+## Match steps it and works out what it does.
 
 signal bounced(speed: float)
 
@@ -11,6 +11,7 @@ const BOUNCE := .38  ## share of speed kept after hitting something
 const ROLL_DRAG := 5.0
 
 var thrower: Soldier
+var kind := "frag"  ## or "smoke" or "flash"
 var fuse := 4.0
 var rolling := false  ## on the ground, not in the air
 

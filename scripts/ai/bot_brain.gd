@@ -5,6 +5,7 @@ extends RefCounted
 
 const VIEW_RANGE := 75.0
 const VIEW_COS := 0.34  ## about 70 degrees either side
+const SEES_AGAIN := .5  ## seconds of a flash still to wear off when it can make people out again
 
 var me: Soldier
 var game: Match
@@ -54,6 +55,7 @@ var _storming := false
 var _reward_wait := 0.0
 var _post: ControlPoint  ## the point it is going to, or standing on
 var _press := false  ## keeps going there while shooting at the enemy now in sight
+var _smoked := 0.0  ## time left firing into smoke that an enemy has just gone behind
 var _guard := 0.0  ## time it stays on one that is already safe
 var _rng := RandomNumberGenerator.new()
 
@@ -91,6 +93,7 @@ func reset() -> void:
 	_storm_considered = true
 	_storming = false
 	_post = null
+	_smoked = 0.0
 
 
 ## The match tells bots about gunfire they could hear.
@@ -123,8 +126,12 @@ func command(delta: float) -> PlayerCommand:
 	var c := PlayerCommand.new()
 	if _way:
 		_use_way(c, delta)
+	elif me.state.blind > SEES_AGAIN:
+		_stumble(c, delta)
 	elif _cover:
 		_hide(c, delta)
+	elif _smoked > 0.0 and not _visible:
+		_fire_into_smoke(c, delta)
 	elif _visible and _pressing():
 		_press_on(c, delta)
 	elif _visible:
@@ -134,7 +141,7 @@ func command(delta: float) -> PlayerCommand:
 	var low := me.state.ammo < me.weapon.magazine * (.2 if _visible else .6)
 	_choose_gun(c, delta, low)
 	c.reload = low and _slot == me.state.slot
-	if _way == null and _cover == null:
+	if _way == null and _cover == null and _smoked <= 0.0 and me.state.blind <= SEES_AGAIN:
 		_use_grenade(c, delta)
 	_flee_grenades(c)
 	c.jump_held = _hold_jump > 0.0
@@ -142,6 +149,33 @@ func command(delta: float) -> PlayerCommand:
 	c.pitch = _pitch
 	_use_rewards(c, delta)
 	return c
+
+
+## Blinded: backs away without shooting, turning a little.
+func _stumble(c: PlayerCommand, delta: float) -> void:
+	_strafe_time -= delta
+	if _strafe_time <= 0.0:
+		_strafe_time = _rng.randf_range(.4, .9)
+		_strafe = _rng.randf_range(-1.0, 1.0)
+		_crouch = _rng.randf() < .4
+	_yaw = wrapf(_yaw + _strafe * .8 * delta, -PI, PI)
+	c.move = Vector2(_strafe, -.6)
+	c.crouch = _crouch
+	_path.clear()
+
+
+## Shoots for a moment at where someone was when smoke hid them, then mostly gives them up.
+func _fire_into_smoke(c: PlayerCommand, delta: float) -> void:
+	_smoked -= delta
+	_turn_to(_last_known + Vector3.UP * 1.1, delta, _error * 1.5)
+	c.aim = true
+	c.move = Vector2(_strafe, 0.0)
+	c.fire = _angle_off(_last_known + Vector3.UP * 1.1) < .15 and fmod(_beat, .7) < .3
+	_path.clear()
+	if _smoked <= 0.0 and _rng.randf() < .6:
+		_lost_for = 99.0
+		_considered = true
+		_repath = 0.0
 
 
 ## Calls in what it has earned: an airstrike on an enemy in the open, the rest at once.
@@ -222,7 +256,7 @@ func _clear_throw(distance: float) -> bool:
 ## Runs from a grenade that could hurt it.
 func _flee_grenades(c: PlayerCommand) -> void:
 	for g in game.grenades:
-		if g.thrower.state.team == me.state.team and g.thrower != me:
+		if g.kind != "frag" or (g.thrower.state.team == me.state.team and g.thrower != me):
 			continue
 		var away := me.global_position - g.global_position
 		away.y = 0
@@ -244,6 +278,9 @@ func _flee_grenades(c: PlayerCommand) -> void:
 
 
 func _look_for_enemies() -> void:
+	if me.state.blind > SEES_AGAIN:
+		_visible = false
+		return
 	var best: Soldier = null
 	var best_d := VIEW_RANGE
 	var facing := -me.view_basis().z
@@ -274,14 +311,17 @@ func _look_for_enemies() -> void:
 	if best:
 		_target = best
 		_last_known = best.global_position
+	elif _visible and game.smoky(me.eye(), _last_known + Vector3.UP * 1.2):
+		_smoked = _rng.randf_range(.4, 1.4)
 	_visible = best != null
 
 
 func can_see(s: Soldier) -> bool:
 	var space := me.get_world_3d().direct_space_state
 	for h: float in [s.eye_height(), s.height() * 0.55]:
-		var q := PhysicsRayQueryParameters3D.create(me.eye(), s.global_position + Vector3.UP * h, Soldier.LAYER_WORLD)
-		if space.intersect_ray(q).is_empty():
+		var at := s.global_position + Vector3.UP * h
+		var q := PhysicsRayQueryParameters3D.create(me.eye(), at, Soldier.LAYER_WORLD)
+		if space.intersect_ray(q).is_empty() and not game.smoky(me.eye(), at):
 			return true
 	return false
 
