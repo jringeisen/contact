@@ -1,6 +1,6 @@
 extends Node3D
 ## Reports what a frame costs at fixed viewpoints, one line per viewpoint.
-## After `--`: quality levels to try (0 1 2). BENCH_AT=corner,wall tries only those viewpoints. GPU time is 0 on Metal, which does not report it.
+## After `--`: quality levels to try (0 1 2). BENCH_AT=corner,wall tries only those viewpoints, and MODE=points draws the points too. GPU time is 0 on Metal, which does not report it.
 
 const PLACES := {"yard": [Vector3(-24.5, .05, 14), -PI / 2 - .5], "rail": [Vector3(-22, .05, -22), -PI / 2 + .1],
 		"inside": [Vector3(-11.5, .05, 1), -PI / 2 - .1], "open": [Vector3(-34, .05, 5), -PI / 2],
@@ -21,6 +21,7 @@ func _ready() -> void:
 	Profile.reset()
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Settings.level = Levels.known(OS.get_environment("LEVEL"))
+	Settings.mode = Modes.known(OS.get_environment("MODE"))
 	game = load("res://main.tscn").instantiate()
 	add_child(game)
 	while game.level == null or not game.menu.visible or game.menu._box.get_child_count() < 5:
