@@ -114,7 +114,7 @@ func apply_quality() -> void:
 	env.ssao_radius = 1.1
 	env.ssil_enabled = q >= 2
 	env.volumetric_fog_enabled = q >= 2
-	env.volumetric_fog_density = .008
+	env.volumetric_fog_density = level.haze
 	env.volumetric_fog_albedo = Color(.9, .88, .84)
 	env.volumetric_fog_sky_affect = .2
 	# Without glow, OpenGL sets colours before adding up the lights, and soldiers turn nearly black.

@@ -48,12 +48,25 @@ Everything runs 60 times a second whatever the frame rate.
 
 `Levels.ALL` lists them, in the order of the menu. Each extends `Level`, which holds the materials, props, daylight, bounds and ways for bots. To add one:
 
-- Set its numbers in `_init`: `half`, `lid`, `walk_top`, `sky`, `circle`, `lane`. They are explained at the top of `level.gd`. The minimap, respawns, bots and rewards read them.
+- Set its numbers in `_init`: `half`, `lid`, `walk_top`, `sky`, `circle`, `haze`, `lane`. They are explained at the top of `level.gd`. The minimap, respawns, bots and rewards read them.
 - Fill in `_build` (which also fills `spawns`), `_backdrop`, `_light` and `_patrol`.
 - Take its picture for the level screen, and crop it to 840 x 480 as `pictures/<id>.jpg`: `LEVEL=<id> godot --path . res://tests/shots.tscn -- <folder> card`.
 - `LEVEL=<id>` before a test runs it there. `flow`, `map`, `bench` and `enemies.tscn -- ways` suit any level; the others stand soldiers at places in Kestrel Yard.
 
 Only one level exists at a time. `Game._use_level` swaps it, behind the menu when one is picked. When playing together the host picks, and everyone else's game builds the same one.
+
+## Ladders
+
+A level adds a `Ladder` (foot, height of the floor above, the way out from the rungs) to `ladders` and draws it itself; Kingpost's `_ladder` does both. The floor needs a gap in its rail there.
+
+- `Mover._ladder` climbs. Moving towards the ladder is up and away from it is down, or the other way round when looking steeply down at it. Jump pushes off, C lets go, and holding sprint slides down. The numbers are `ladder_*` in the tuning file.
+- Both hands are busy, so no shooting, reloading or throwing. The gun comes up again as after a sprint.
+- `LevelSurvey` turns each ladder into ways for bots. `lookouts` are high places that a bot now and then goes up to and watches from (`bot_lookout_chance`, `bot_lookout_time`).
+- When an enemy is high up, one bot at a time may go up after them (`bot_storm_chance`); the others look for a place further off from which to shoot back.
+- `climb` checks the climbing, and `perch` how much the high places see, whether bots get up and down, and how long someone lasts there against five bots:
+
+      godot --headless --fixed-fps 60 --path . res://tests/climb.tscn
+      LEVEL=crane godot --headless --fixed-fps 60 --path . res://tests/perch.tscn
 
 ## Respawns and bots
 

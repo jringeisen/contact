@@ -28,6 +28,7 @@ func _init() -> void:
 	lid = 30.0
 	walk_top = 17.0
 	circle = Vector3(33, 29, 21)
+	haze = .001
 
 
 func _build() -> void:
@@ -674,6 +675,6 @@ func _light() -> void:
 
 
 func menu_view(time: float) -> Transform3D:
-	var a := sin(time * .05) * .5 + .7
-	var eye := Vector3(sin(a) * 38, 10 + sin(time * .07) * 2, cos(a) * 30)
+	var a := sin(time * .05) * .5 + .95
+	var eye := Vector3(sin(a) * 36, 15 + sin(time * .07) * 2, cos(a) * 28)
 	return Transform3D(Basis.looking_at(Vector3(0, 7, -2) - eye), eye)

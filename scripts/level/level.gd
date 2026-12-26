@@ -20,6 +20,7 @@ var lid := 30.0  ## nobody gets higher than this
 var walk_top := 6.0  ## bots find ways up to this height
 var sky := 45.0  ## above everything: bombs fall from here, and jets pass just over it
 var circle := Vector3(33, 21, 21)  ## the attack helicopter's round: half its length, its height, half its width
+var haze := .008  ## how thick the lit air is on High; thinner suits a level with long views
 var lane := 12.0  ## where the outer lanes begin, in z; bots and respawns spread over all three
 
 var spawns := [[], []]  ## Transform3D for each team, at its own end; at least six
