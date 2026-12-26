@@ -1,0 +1,43 @@
+extends Node3D
+## Stills of a level with nobody in it, from any place.
+## Run: LEVEL=crash godot --path . --resolution 960x540 res://tests/look.tscn -- <folder> [name=x,y,z>x,y,z[@fov] ...]
+## Each view goes from the first point towards the second. `plan` looks straight down on everything.
+
+
+func _ready() -> void:
+	var args := OS.get_cmdline_user_args()
+	RenderingServer.render_loop_enabled = false
+	var level := Levels.make(OS.get_environment("LEVEL"))
+	add_child(level)
+	level.sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	RenderingServer.directional_shadow_atlas_set_size(4096, true)
+	var cam := Camera3D.new()
+	add_child(cam)
+	cam.make_current()
+	for i in 3:
+		await get_tree().process_frame
+	RenderingServer.render_loop_enabled = true
+	for a: String in args.slice(1):
+		cam.projection = Camera3D.PROJECTION_PERSPECTIVE
+		if a == "plan":
+			cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+			cam.size = level.half.y * 2 + 4
+			cam.far = 200
+			cam.global_transform = Transform3D(Basis(Vector3.RIGHT, -PI / 2), Vector3(0, 90, 0))
+			level.environment.fog_enabled = false
+		else:
+			var at := a.get_slice("=", 1).get_slice("@", 0)
+			var from := _point(at.get_slice(">", 0))
+			cam.fov = float(a.get_slice("@", 1)) if "@" in a else 60.0
+			cam.look_at_from_position(from, _point(at.get_slice(">", 1)))
+			level.environment.fog_enabled = true
+		for i in 3:
+			await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_jpg("%s/%s.jpg" % [args[0], a.get_slice("=", 0)], .9)
+		print("saved ", a)
+	get_tree().quit()
+
+
+func _point(text: String) -> Vector3:
+	var v := text.split_floats(",")
+	return Vector3(v[0], v[1], v[2])

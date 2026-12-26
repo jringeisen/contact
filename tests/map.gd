@@ -6,6 +6,7 @@ extends Node3D
 const EYE := 1.6
 
 var space: PhysicsDirectSpaceState3D
+var level: Level
 
 
 func ray(from: Vector3, to: Vector3) -> float:
@@ -21,11 +22,11 @@ func solid(at: Vector3) -> bool:
 
 
 func lane(z: float) -> int:
-	return 0 if z < -12 else (2 if z > 12 else 1)
+	return 0 if z < -level.lane else (2 if z > level.lane else 1)
 
 
 func _ready() -> void:
-	var level := Levels.make(OS.get_environment("LEVEL"))
+	level = Levels.make(OS.get_environment("LEVEL"))
 	add_child(level)
 	var map := get_world_3d().navigation_map
 	while not level.walkable():
@@ -34,13 +35,15 @@ func _ready() -> void:
 		await get_tree().physics_frame
 	space = get_world_3d().direct_space_state
 	var survey := LevelSurvey.of(level)
-	var names := ["north rail", "middle", "south yard"]
+	var w := int(level.half.x)
+	var d := int(level.half.y)
+	var names := ["north", "middle", "south"]
 	var views := [[], [], []]
 	var gaps := [[], [], []]
 	var open := []
 	var longest := [[0.0], [0.0], [0.0]]
-	for i in range(-46, 47, 2):
-		for j in range(-30, 31, 2):
+	for i in range(2 - w, w - 1, 2):
+		for j in range(2 - d, d - 1, 2):
 			var at := NavigationServer3D.map_get_closest_point(map, Vector3(i, .1, j))
 			if Vector2(at.x - i, at.z - j).length() > .4 or at.y > .5:
 				continue
@@ -48,10 +51,10 @@ func _ready() -> void:
 			var eye := Vector3(i, EYE, j)
 			for k in 32:
 				var by := Vector3.FORWARD.rotated(Vector3.UP, TAU * k / 32) * 110
-				var d := ray(eye, eye + by)
-				views[l].append(d)
-				if d > longest[l][0]:
-					longest[l] = [d, [i, j], [i + by.normalized().x * d, j + by.normalized().z * d]]
+				var far := ray(eye, eye + by)
+				views[l].append(far)
+				if far > longest[l][0]:
+					longest[l] = [far, [i, j], [i + by.normalized().x * far, j + by.normalized().z * far]]
 			var near := 99.0
 			for s in survey.spots:
 				near = minf(near, s.at.distance_to(Vector3(i, .05, j)))
@@ -62,11 +65,15 @@ func _ready() -> void:
 		var share := func(a: float, b: float) -> int: return roundi(100.0 * views[l].filter(func(d: float) -> bool: return d >= a and d < b).size() / n)
 		gaps[l].sort()
 		print("%s: sees under 10 m %d%%, 10-25 m %d%%, 25-45 m %d%%, over 45 m %d%%; longest %.0f m %s to %s; to cover usually %.1f m, worst %.1f m, %d%% over 4 m" % [names[l], share.call(0, 10), share.call(10, 25), share.call(25, 45), share.call(45, 200), longest[l][0], longest[l][1], longest[l][2], gaps[l][gaps[l].size() / 2], gaps[l][-1], roundi(100.0 * gaps[l].filter(func(g: float) -> bool: return g > 4).size() / gaps[l].size())])
+	var unreached := Array(level.patrol_points).filter(func(p: Vector3) -> bool:
+		var way := NavigationServer3D.map_get_path(map, level.spawns[0][0].origin, p, true)
+		return way.is_empty() or way[-1].distance_to(p) > 1.2)
+	print("places for bots to go: %d, out of reach: %s" % [level.patrol_points.size(), unreached])
 	var cross := []
-	for z: float in [-12.0, 12.0]:
+	for z: float in [-level.lane, level.lane]:
 		var gap := []
-		var x := -47.0
-		while x < 47:
+		var x := 1.0 - w
+		while x < w - 1:
 			var p := NavigationServer3D.map_get_path(map, Vector3(x, .1, z - 2), Vector3(x, .1, z + 2), true)
 			var length := 0.0
 			for i in range(1, p.size()):
@@ -83,13 +90,13 @@ func _ready() -> void:
 	for along: Vector3 in [Vector3.RIGHT, Vector3.BACK]:
 		var side := along.cross(Vector3.UP)
 		for sign_: float in [-1.0, 1.0]:
-			var a := -47.0
-			while a < 47:
+			var a := 1.0 - w
+			while a < w - 1:
 				var run := 0.0
-				var b := -47.0
-				while b <= 47:
+				var b := 1.0 - w
+				while b <= w - 1:
 					var at := along * b + side * a
-					var good := absf(at.x) < 47.5 and absf(at.z) < 31.5
+					var good := absf(at.x) < w - .3 and absf(at.z) < d - .3
 					if good:
 						for h: float in [1.0, 1.6, 2.2]:
 							var foot := at + Vector3.UP * h
@@ -98,7 +105,7 @@ func _ready() -> void:
 							good = good and not solid(at - side * sign_ * .4 + Vector3.UP * h) and ray(at - side * sign_ * .2 + Vector3.UP * h, at - side * sign_ * .2 + along * .5 + Vector3.UP * h) >= .49
 					if good:
 						run += .5
-					if not good or b + .5 > 47:
+					if not good or b + .5 > w - 1:
 						if run >= 5:
 							var end := at - along * .5
 							var start := end - along * run
@@ -108,18 +115,18 @@ func _ready() -> void:
 				a += .5
 	walls.sort_custom(func(p: Array, q: Array) -> bool: return p[0] > q[0])
 	var kept := []
-	for w: Array in walls:
-		if not kept.any(func(o: Array) -> bool: return Vector2(o[1][0] - w[1][0], o[1][1] - w[1][1]).length() < 1.2 and absf(o[0] - w[0]) < 2.5):
-			kept.append(w)
-	print("%d clear walls of 5 m or more, %d of 8 m or more, %d of 12 m or more" % [kept.size(), kept.filter(func(w: Array) -> bool: return w[0] >= 8).size(), kept.filter(func(w: Array) -> bool: return w[0] >= 12).size()])
-	for w: Array in kept.slice(0, 24):
-		print("      ", w)
+	for one: Array in walls:
+		if not kept.any(func(o: Array) -> bool: return Vector2(o[1][0] - one[1][0], o[1][1] - one[1][1]).length() < 1.2 and absf(o[0] - one[0]) < 2.5):
+			kept.append(one)
+	print("%d clear walls of 5 m or more, %d of 8 m or more, %d of 12 m or more" % [kept.size(), kept.filter(func(one: Array) -> bool: return one[0] >= 8).size(), kept.filter(func(one: Array) -> bool: return one[0] >= 12).size()])
+	for one: Array in kept.slice(0, 24):
+		print("      ", one)
 	var args := OS.get_cmdline_user_args()
 	if args:
 		var rows := []
-		for j in range(-128, 128):
+		for j in range(-4 * d, 4 * d):
 			var row := ""
-			for i in range(-192, 192):
+			for i in range(-4 * w, 4 * w):
 				var at := Vector3(i * .25 + .125, 0, j * .25 + .125)
 				row += "3" if solid(at + Vector3.UP * 2.3) else ("2" if solid(at + Vector3.UP * 1.3) else ("1" if solid(at + Vector3.UP * .6) else "0"))
 			rows.append(row)

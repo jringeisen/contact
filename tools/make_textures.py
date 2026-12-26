@@ -141,3 +141,24 @@ c = mix(c, [.40, .40, .37], smooth(blot, .52, .55))
 c = mix(c, [.80, .78, .72], smooth(blot2, .6, .63))
 c = c * (.75 + .3 * weave[..., None])
 save("fabric", c, weave * .15 + fold * 1.2, .92 + .05 * weave, 4)
+
+# Plaster: hand-laid, washed out below, with patches fallen off down to mud brick
+big, fine, hand = noise(91, 2.4), noise(92, .9, 30), noise(93, 1.8, 4, 60, 1.0, .5)
+stain = noise(94, 2.4, 1, 40, .2, 1.0)
+gone = smooth(noise(95, 2.6, 1, 110), .735, .75)
+cr = cracks(96, .007, 2, 80) * smooth(noise(97, 2.5, 1, 8), .5, .62)
+bond = np.minimum((yy * 14) % 1, 1 - (yy * 14) % 1) < .07
+c = flat([.74, .70, .63]) * (.80 + .22 * big[..., None] + .16 * hand[..., None])
+c = mix(c, [.46, .39, .30], smooth(stain, .55, .9) * .45)
+c = mix(c, [.24, .20, .16], cr * .75)
+c = mix(c, mix(flat([.52, .43, .33]), [.38, .31, .24], bond * 1.0) * (.75 + .5 * fine[..., None]), gone)
+save("plaster", c, hand * .22 + fine * .08 - gone * .30 - gone * bond * .15 - cr * .2, .88 + .08 * fine, 5)
+
+# Sand: packed earth with small stones and tyre-worn smooth patches
+big, fine, lump = noise(101, 2.4), noise(102, .5, 60), noise(103, 1.6, 6, 90)
+stone = smooth(noise(104, .2, 40, 130), .80, .86)
+worn = smooth(noise(105, 2.5, 1, 30), .52, .72)
+c = mix(flat([.42, .335, .24]), [.60, .50, .375], big) * (.82 + .30 * fine[..., None] + .10 * lump[..., None])
+c = mix(c, [.62, .54, .43], worn * .35)
+c = mix(c, [.47, .43, .37], stone)
+save("sand", c, lump * .45 * (1 - worn * .6) + fine * .12 + stone * .35, .93 + .05 * fine, 5)

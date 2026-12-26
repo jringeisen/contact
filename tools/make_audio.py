@@ -190,3 +190,10 @@ d = 5.2; a = t(d); near = np.exp(-((a - 1.9) / .55) ** 2) + .55 * np.exp(-np.max
 save("jet", np.tanh(1.5 * (nz(d, 70, 900) + .5 * nz(d, 900, 6000) * np.exp(-((a - 1.85) / .5) ** 2)) * near), .95, .4)
 d = 1.0; a = t(d); beat = (a * 18) % 1  # eighteen blades pass in a second, so it loops without a seam
 save("rotor", (nz(d, 40, 420) * np.exp(-beat * 5) * 1.3 + .22 * nz(d, 900, 4000) * np.exp(-beat * 3) + .12 * np.sin(2 * np.pi * 410 * a)), .8, 0)
+
+# A fire that burns on: a low roar and random crackles. It meets its own start when looped.
+x = .55 * nz(5, 40, 380) + .16 * nz(5, 700, 3500) * (.6 + .4 * np.sin(2 * np.pi * .4 * t(5)))
+for at in np.random.default_rng(12).uniform(0, 4.8, 90):
+    b = t(.05); k = int(at * SR)
+    x[k:k + len(b)] += rng.uniform(.15, .9) * nz(.05, 1200, 9000) * np.exp(-b * rng.uniform(90, 260))
+save("fire", x, .7, 0)
