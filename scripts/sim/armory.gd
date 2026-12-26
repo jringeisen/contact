@@ -62,8 +62,9 @@ static func fitting(id: String, slot: String) -> Array:
 	return table().attachments.filter(func(a: Dictionary) -> bool: return a.slot == slot and id in a.guns)
 
 
-static func max_attachments(id: String) -> int:
-	return int(table().rules.max_attachments[weapon(id).slot])
+## The places on a gun that take a part. All of them can be filled at once.
+static func slots(id: String) -> Array:
+	return table().rules.slots.filter(func(slot: String) -> bool: return not fitting(id, slot).is_empty())
 
 
 static func level_for(xp: int) -> int:
@@ -105,7 +106,7 @@ static func allowed(id: String, build: Variant) -> Dictionary:
 	if fitted is Dictionary:
 		for a: Variant in fitted.values():
 			var row := attachment(a) if a is String else {}
-			if row and id in row.guns and out.attachments.size() < max_attachments(id):
+			if row and id in row.guns:
 				out.attachments[row.slot] = a
 	var chosen: Variant = build.get("marks")
 	if chosen is Dictionary:
