@@ -428,7 +428,12 @@ func progress() -> void:
 	check(Profile.level("m4") == 20, "levels stop at 20")
 	for a: String in ["long", "ext"]:
 		Profile.fit("m4", a)
-	check(not Profile.fit("m4", "light") and Profile.build("m4").attachments.size() == 5, "sixth attachment is refused")
+	check(Profile.fit("m4", "light") and Profile.build("m4").attachments.size() == 6, "every spot on a rifle can be filled")
+	for id: String in Armory.for_sale():
+		var full := {}
+		for slot: String in Armory.slots(id):
+			full[slot] = Armory.fitting(id, slot)[0].id
+		check(Armory.allowed(id, {"attachments": full}).attachments == full, "%s keeps all %d parts when playing together" % [id, full.size()])
 	check(Profile.fit("m4", "short"), "swapping within a full build is allowed")
 	var before := JSON.stringify([Profile.money, Profile.owned, Profile.equipped, Profile.sidearm, Profile.builds])
 	Profile.reset()

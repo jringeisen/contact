@@ -6,10 +6,7 @@
   "health": 100,
   "regen_delay_s": 5,
   "regen_per_s": 40,
-  "max_attachments": {
-   "primary": 5,
-   "secondary": 3
-  },
+  "attachment_rule": "one part in each slot; every slot can be filled",
   "slots": [
    "optic",
    "muzzle",
