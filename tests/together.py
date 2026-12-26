@@ -20,7 +20,7 @@ front = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 front.bind(("127.0.0.1", 0))
 players = [start("host"), start("join", "127.0.0.1", str(front.getsockname()[1]))]
 backs, waiting, count = {}, [], 0
-stop = time.time() + 180
+stop = time.time() + 240
 while any(p.poll() is None for p in players) and time.time() < stop:
     ready, _, _ = select.select([front, *backs.values()], [], [], .001)
     for s in ready:

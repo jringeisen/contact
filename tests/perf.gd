@@ -50,6 +50,7 @@ func _ready() -> void:
 	edge(true)
 	edge(false)
 	Settings.level = Levels.known(OS.get_environment("LEVEL"))
+	Settings.mode = Modes.known(OS.get_environment("MODE"))
 	game = load("res://main.tscn").instantiate()
 	add_child(game)
 	while game.level == null or not game.menu.visible or game.menu._box.get_child_count() < 5:

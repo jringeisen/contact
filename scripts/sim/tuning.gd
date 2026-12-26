@@ -16,6 +16,7 @@ static var _gunplay := {}
 static var _feedback := {}
 static var _match := {}
 static var _streaks := {}
+static var _points := {}
 static var _stamp := -1  ## when the files were last changed
 
 
@@ -46,6 +47,13 @@ static func streaks() -> Dictionary:
 	return _streaks
 
 
+## Capturing points, and how bots go about it.
+static func points() -> Dictionary:
+	if _points.is_empty():
+		reload()
+	return _points
+
+
 ## How shots, hits and movement look and sound. Each player keeps their own.
 static func feedback() -> Dictionary:
 	if _feedback.is_empty():
@@ -61,6 +69,7 @@ static func reload() -> void:
 	_feedback = base.get("feedback", {}).duplicate()
 	_match = base.get("match", {}).duplicate()
 	_streaks = base.get("streaks", {}).duplicate()
+	_points = base.get("points", {}).duplicate()
 	guns = {}
 	# A copy kept from another version would hide new numbers.
 	if own.get("version", "") == _version():
@@ -79,7 +88,7 @@ static func poll() -> bool:
 
 ## Everything another computer needs to play by the same numbers.
 static func shared() -> Dictionary:
-	return {"movement": movement(), "gunplay": gunplay(), "match": rounds(), "streaks": streaks(), "guns": guns}
+	return {"movement": movement(), "gunplay": gunplay(), "match": rounds(), "streaks": streaks(), "points": points(), "guns": guns}
 
 
 ## Takes numbers from another computer. Only known ones of the right kind count.
@@ -92,6 +101,7 @@ static func adopt(from: Variant) -> void:
 		_gunplay = base.gunplay.duplicate()
 		_match = base.match.duplicate()
 		_streaks = base.streaks.duplicate()
+		_points = base.points.duplicate()
 		guns = {}
 	_apply_all(from)
 
@@ -122,7 +132,7 @@ static func write_copy() -> String:
 				if row.has(key):
 					mine[key] = row[key]
 			all[row.id] = mine
-		f.store_string(JSON.stringify({"version": _version(), "movement": movement(), "gunplay": gunplay(), "match": rounds(), "streaks": streaks(), "feedback": feedback(), "guns": all}, " ", false))
+		f.store_string(JSON.stringify({"version": _version(), "movement": movement(), "gunplay": gunplay(), "match": rounds(), "streaks": streaks(), "points": points(), "feedback": feedback(), "guns": all}, " ", false))
 		f.close()
 		_stamp = _changed()
 	return ProjectSettings.globalize_path(OWN)
@@ -143,6 +153,7 @@ static func _apply_all(from: Variant) -> void:
 	_apply(_gunplay, from.get("gunplay"))
 	_apply(_match, from.get("match"))
 	_apply(_streaks, from.get("streaks"))
+	_apply(_points, from.get("points"))
 	var theirs: Variant = from.get("guns")
 	if not theirs is Dictionary:
 		return

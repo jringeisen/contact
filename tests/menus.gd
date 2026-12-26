@@ -16,6 +16,7 @@ func _ready() -> void:
 	Profile.path = "user://test_menus.json"
 	Settings.quality = 0
 	Settings.level = Levels.known(OS.get_environment("LEVEL"))
+	Settings.mode = Modes.known(OS.get_environment("MODE"))
 	var game: Game = load("res://main.tscn").instantiate()
 	add_child(game)
 	while game.level == null:

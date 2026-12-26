@@ -90,6 +90,16 @@ func clear_strip() -> Array:
 	return tries[0]
 
 
+func level_end(team: int) -> Vector3:
+	return game.level.spawns[team][0].origin
+
+
+## Somewhere to stand on a point.
+func foothold(p: ControlPoint, turn := 0.0) -> Vector3:
+	var map := game.get_world_3d().navigation_map
+	return NavigationServer3D.map_get_closest_point(map, p.at + Vector3(3.0, .1, 0).rotated(Vector3.UP, turn)) + Vector3.UP * .05
+
+
 func put(s: Soldier, at: Vector3, yaw: float) -> void:
 	s.spawn(at, yaw)
 	game.current.spawned.emit(s)
@@ -128,6 +138,7 @@ func host() -> void:
 	Settings.player_name = "Ann"
 	Settings.together = false
 	Settings.bots_each = 0
+	Settings.mode = "kills"
 	Settings.side = "us"
 	game.menu.show_together()  # looks for games first, as a person would
 	await wait(.2)
@@ -240,6 +251,33 @@ func host() -> void:
 	game.leave_round()
 	check(game.menu.visible and s.in_lobby() and s.lobby.people.size() == 2, "back to the lobby together")
 	await hear("in_lobby")
+
+	# Capturing points against each other.
+	Settings.mode = "points"
+	game.menu.play_pressed.emit()
+	m = game.current
+	me = game.player
+	her = m.soldiers[1]
+	var b := m.points[1]
+	check(m.points.size() == 3 and m.score_limit == Modes.limit("points"), "a round for three points")
+	put(me, level_end(0), 0)
+	put(her, foothold(b), 0)
+	say("points")
+	check(await until(func() -> bool: return b.team == 1, 12), "they take one")
+	put(me, foothold(b, PI), 0)
+	await wait(1.0)
+	check(b.contested() and b.team == 1, "both on it, and nothing moves")
+	say("both")
+	await hear("saw_both")
+	put(her, level_end(1), 0)
+	check(await until(func() -> bool: return b.team == 0, 20), "the host takes it back")
+	await hear("saw_taken")
+	m.points[1].hold = 1.0
+	m.score = [Modes.limit("points") - 1, 3]
+	await wait(5.0)
+	check(m.over and m.score[1] == 3, "holding it wins the round")
+	await hear("saw_points_end")
+	game.leave_round()
 
 	# On one team, against bots.
 	Settings.together = true
@@ -441,6 +479,28 @@ func join(args: PackedStringArray) -> void:
 	check(Profile.money == purse + 250, "is paid for finishing")
 	check(await until(func() -> bool: return game.current == null, 10) and game.menu._screen == game.menu.show_lobby, "goes back to the lobby")
 	say("in_lobby")
+
+	await hear("points")
+	check(await until(func() -> bool: return game.current != null and game.current.points.size() == 3, 10), "is in a round for three points")
+	r = game.current
+	me = game.player
+	check(s.lobby.mode == "points" and r.score_limit == Modes.limit("points"), "as the host chose")
+	var turns := []
+	r.point_changed.connect(func(p: ControlPoint, team: int, by: Array) -> void:
+		turns.append([p.letter(), team, by.map(func(o: Soldier) -> int: return o.state.id)]))
+	purse = Profile.money
+	check(await until(func() -> bool: return r.points[1].share(1) > .4 and r.points[1].here == [0, 1], 12), "sees it being taken")
+	check(await until(func() -> bool: return turns == [["B", 1, [1]]], 12), "hears that it is theirs: %s" % [turns])
+	check(Profile.money == purse + int(Armory.table().shop.earn.objective), "is paid for it")
+	await hear("both")
+	check(await until(func() -> bool: return r.points[1].contested(), 3), "sees that both are on it")
+	say("saw_both")
+	check(await until(func() -> bool: return turns.size() == 3, 20) and turns[1].slice(0, 2) == ["B", -1] and turns[2] == ["B", 0, [0]], "sees it lost and taken: %s" % [turns])
+	check(await until(func() -> bool: return r.points[1].team == 0, 2), "and the map agrees")
+	say("saw_taken")
+	check(await until(func() -> bool: return r.over, 12) and r.score[0] >= r.score_limit, "sees the round won on points: %s" % [r.score])
+	say("saw_points_end")
+	await until(func() -> bool: return game.current == null, 10)
 
 	await hear("coop")
 	check(await until(func() -> bool: return game.current != null and game.player.life > 0, 10), "plays on the same team")

@@ -5,6 +5,11 @@ extends Level
 ##   north: rail sidings (z -30..-12)   middle: warehouse   south: container yard (z 12..30)
 
 
+func _init() -> void:
+	# Among the containers on each side, and the warehouse.
+	points = [[Vector3(-26, 0, 21.5), 4.5], [Vector3.ZERO, 5.0], [Vector3(26, 0, 21.5), 4.5]]
+
+
 func _build() -> void:
 	_rng.seed = 20
 	_ground()

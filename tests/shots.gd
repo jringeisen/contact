@@ -18,6 +18,7 @@ func _ready() -> void:
 	Profile.money = 5250
 	Settings.quality = int(OS.get_environment("SHOT_QUALITY")) if OS.has_environment("SHOT_QUALITY") else Settings.quality
 	Settings.level = Levels.known(OS.get_environment("LEVEL"))
+	Settings.mode = Modes.known(OS.get_environment("MODE"))
 	game = load("res://main.tscn").instantiate()
 	add_child(game)
 	while game.level == null or not game.menu.visible or game.menu._box.get_child_count() < 5:
@@ -89,6 +90,10 @@ func _ready() -> void:
 			game.input._reload_queued = true,
 	}
 	# Any place, on any level: at=<name>:<x>,<y>,<z>,<yaw>,<pitch>
+	if "points" in only:  # with MODE=points: one held by each side, and one being taken
+		for i in 3:
+			game.current.points[i].team = [0, -1, 1][i]
+			game.current.points[i].hold = [1.0, .4, -1.0][i]
 	for a: String in only:
 		if a.begins_with("at="):
 			var v := a.get_slice(":", 1).split_floats(",")
