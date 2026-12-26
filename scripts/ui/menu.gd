@@ -116,17 +116,20 @@ func show_move() -> void:
 	if _screen != show_move:
 		return
 	_clear()
+	var move := func() -> void:
+		_show_work("Moving to Applications", "The game opens again by itself when it is done.")
+		_try(Updates.move, "Not moved", show_move)
 	if there and not Updates.newer(Session.version(), there.version):
 		_title("Already in Applications", "Version %s is in your Applications folder. This is the copy you downloaded, version %s." % [there.version, Session.version()])
 		_button("Open the one in Applications", func() -> void:
 			_show_work("Opening", "This copy closes and the other one opens.")
 			_try(Updates.open_installed, "Not opened", show_move), true)
+		if there.version == Session.version():  # it may be a test build, or damaged
+			_button("Replace it with this copy", move)
 	else:
 		_title("Move to Applications?", "Contact can only update itself from your Applications folder." +
 				(" The older version %s there is replaced." % there.version if there else ""))
-		_button("Move to Applications", func() -> void:
-			_show_work("Moving to Applications", "The game opens again by itself when it is done.")
-			_try(Updates.move, "Not moved", show_move), true)
+		_button("Move to Applications", move, true)
 	_note("Your money, guns and settings stay as they are.")
 	_button("Not now", show_start)
 	show()
