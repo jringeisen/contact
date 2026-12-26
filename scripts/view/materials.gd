@@ -1,6 +1,10 @@
 class_name Materials
 extends RefCounted
-## Surface looks, by name. Textures are made by tools/make_textures.py.
+## Surface looks, by name. Generated textures are made by tools/make_textures.py, photographed
+## ones by tools/make_scanned.py. Levels draw all of them photographed, through ScannedArea.
+
+const SCANS := "res://textures/scanned/%s_%s.jpg"
+const GENERATED := ["paint", "metal", "fabric"]  ## for guns, soldiers and kit; other sets have only photographs
 
 const SRGB_CODE := "shader_type spatial;
 uniform vec4 tint : source_color;
@@ -39,10 +43,17 @@ static func get_material(set_name: String, tint := Color.WHITE, tile := 2.5, met
 		return _cache[key]
 	var m := StandardMaterial3D.new()
 	m.albedo_color = tint
-	m.albedo_texture = load("res://textures/%s_albedo.png" % set_name)
 	m.normal_enabled = true
-	m.normal_texture = load("res://textures/%s_normal.png" % set_name)
-	m.roughness_texture = load("res://textures/%s_rough.png" % set_name)
+	if set_name in GENERATED:
+		m.albedo_texture = load("res://textures/%s_albedo.png" % set_name)
+		m.normal_texture = load("res://textures/%s_normal.png" % set_name)
+		m.roughness_texture = load("res://textures/%s_rough.png" % set_name)
+	else:
+		m.albedo_texture = load(SCANS % [set_name, "colour"])
+		m.normal_texture = load(SCANS % [set_name, "normal"])
+		m.roughness_texture = load(SCANS % [set_name, "arm"])
+		m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+	m.set_meta("set", set_name)
 	m.metallic = metal
 	m.metallic_specular = 0.4
 	m.uv1_triplanar = true

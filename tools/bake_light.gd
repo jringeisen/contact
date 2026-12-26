@@ -26,7 +26,10 @@ func _dump(folder: String) -> void:
 		if mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
 			continue
 		for i in mi.mesh.get_surface_count():
-			var colour := _colour(mi.get_active_material(i))
+			var mat := mi.get_active_material(i)
+			if mat is ShaderMaterial and mat.shader != ScannedArea.SHADER:
+				continue  # fire and smoke
+			var colour := _colour(mat)
 			var arrays := mi.mesh.surface_get_arrays(i)
 			var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 			var order = arrays[Mesh.ARRAY_INDEX]
@@ -41,11 +44,21 @@ func _dump(folder: String) -> void:
 	FileAccess.open(folder + "/sky.bin", FileAccess.WRITE).store_buffer(await _sky(level))
 	var sun := level.sun.light_color.srgb_to_linear() * level.sun.light_energy
 	var to := level.sun.global_basis.z
-	var area := level.b.scanned.area
+	var area := level.scanned.area
+	var lamps := []  # those that never move or flicker are the level's own children
+	for node in level.get_children():
+		var lamp := node as Light3D
+		if lamp is OmniLight3D or lamp is SpotLight3D:
+			var c := lamp.light_color.srgb_to_linear() * lamp.light_energy
+			var at := lamp.position
+			var ahead := -lamp.basis.z
+			lamps.append({"at": [at.x, at.y, at.z], "colour": [c.r, c.g, c.b],
+				"range": lamp.get_param(Light3D.PARAM_RANGE), "ahead": [ahead.x, ahead.y, ahead.z],
+				"angle": deg_to_rad(lamp.spot_angle) if lamp is SpotLight3D else 0.0})
 	FileAccess.open(folder + "/level.json", FileAccess.WRITE).store_string(JSON.stringify({
 		"sun": [sun.r, sun.g, sun.b], "to_sun": [to.x, to.y, to.z],
 		"from": [area.position.x, area.position.y, area.position.z], "size": [area.size.x, area.size.y, area.size.z],
-		"sky": SKY, "sky_energy": level.environment.ambient_light_energy}))
+		"sky": SKY, "lamps": lamps, "sky_energy": level.environment.ambient_light_energy}))
 
 
 ## The sky as the ambient light sees it, without the sun's own disc: six square pictures,
@@ -83,11 +96,11 @@ func _sky(level: Level) -> PackedByteArray:
 func _colour(mat: Material) -> Color:
 	var tex: Texture2D
 	var tint := Color.WHITE
-	var paint := 0.0
+	var coated := 0.0
 	if mat is ShaderMaterial:
 		tex = mat.get_shader_parameter("colour_map")
 		tint = mat.get_shader_parameter("tint")
-		paint = mat.get_shader_parameter("paint")
+		coated = mat.get_shader_parameter("coated")
 	elif mat is StandardMaterial3D:
 		tex = mat.albedo_texture
 		tint = mat.albedo_color
@@ -101,7 +114,7 @@ func _colour(mat: Material) -> Color:
 	image.srgb_to_linear()
 	image.resize(1, 1, Image.INTERPOLATE_LANCZOS)
 	var c := image.get_pixel(0, 0)
-	if paint > 0:  # as in scanned.gdshader
+	if coated > 0:  # as in scanned.gdshader
 		var grey := c.r * .3 + c.g * .55 + c.b * .15
 		c = Color(grey, grey, grey) * 2.2
 	return c * tint
@@ -115,7 +128,9 @@ func _pack(folder: String, to: String) -> void:
 	var data := FileAccess.get_file_as_bytes(folder + "/baked.bin")
 	var slices: Array[Image] = []
 	for z in d:
-		slices.append(Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, data.slice(z * w * h * 8, (z + 1) * w * h * 8)))
+		var slice := Image.create_from_data(w, h, false, Image.FORMAT_RGBF, data.slice(z * w * h * 12, (z + 1) * w * h * 12))
+		slice.convert(Image.FORMAT_RGBE9995)  # a third of the size
+		slices.append(slice)
 	var tex := ImageTexture3D.new()
-	tex.create(Image.FORMAT_RGBAH, w, h, d, false, slices)
+	tex.create(Image.FORMAT_RGBE9995, w, h, d, false, slices)
 	print("saved ", to, " ", error_string(ResourceSaver.save(tex, to, ResourceSaver.FLAG_COMPRESS)))

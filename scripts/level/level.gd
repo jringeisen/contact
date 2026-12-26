@@ -32,6 +32,7 @@ var sun: DirectionalLight3D
 var environment: Environment
 var survey: LevelSurvey  ## null for the first second
 
+var scanned: ScannedArea
 var b: LevelBuilder
 var concrete: Material
 var dark_concrete: Material
@@ -67,8 +68,9 @@ func _ready() -> void:
 	glass.albedo_color = Color(.09, .12, .14)
 	glass.roughness = 0.08
 	glass.metallic_specular = 0.8
-	(asphalt as StandardMaterial3D).normal_scale = .45
 
+	scanned = ScannedArea.make(id, half)
+	_surfaces()
 	b = LevelBuilder.new(self)
 	_build()
 	b.finish()
@@ -84,6 +86,11 @@ func _ready() -> void:
 
 ## Everything solid, with `b`. Also fills `spawns`.
 func _build() -> void:
+	pass
+
+
+## For changes to `scanned`, before anything is drawn.
+func _surfaces() -> void:
 	pass
 
 

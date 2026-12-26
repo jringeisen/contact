@@ -1,5 +1,5 @@
 shader_type spatial;
-// Photographed surfaces lit by a baked volume of bounced light (see README, "Realistic corners").
+// Photographed surfaces lit by a baked volume of bounced light (see README, "Realistic surfaces").
 // UV is in metres, laid by LevelBuilder.
 
 uniform sampler2D colour_map : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -7,10 +7,9 @@ uniform sampler2D normal_map : hint_normal, filter_linear_mipmap_anisotropic, re
 uniform sampler2D arm_map : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;  // shade, roughness, metal
 uniform sampler2D wear_map : filter_linear_mipmap, repeat_enable;  // large blotches, streaks that run down, damp
 uniform vec3 tint : source_color = vec3(1.0);
-uniform float paint = 0.0;  // 1 gives bright parts of the photograph the tint and leaves rust as it is
+uniform float coated = 0.0;  // 1 gives grey parts of the photograph the tint, and leaves the rust or brick under it
 uniform float tile = 2.0;  // metres that one repeat covers
 uniform float bump = 1.0;
-uniform float metal = 1.0;
 uniform float damp = 0.0;  // how far the damp patches on the ground show
 
 uniform sampler3D bounce : filter_linear, repeat_disable;  // six blocks along x, one for each way a surface can face
@@ -42,9 +41,9 @@ vec3 from_linear(vec3 c) {
 }
 
 // Light from one of the six directions, at a place given in 0..1 of the volume.
-vec4 from_side(vec3 at, float side) {
+vec3 from_side(vec3 at, float side) {
 	at.x = (clamp(at.x, 0.5 / cells.x, 1.0 - 0.5 / cells.x) + side) / 6.0;
-	return textureLod(bounce, at, 0.0);
+	return textureLod(bounce, at, 0.0).rgb;
 }
 
 void fragment() {
@@ -59,12 +58,12 @@ void fragment() {
 	float grey = dot(colour, vec3(0.3, 0.55, 0.15));
 	float rust = smoothstep(0.12, 0.35, (colour.r - colour.b) / (colour.r + 0.02));
 	float coat = grey;
-	// Rust breaks out in some places and not in others, or its pattern would show.
+	// Rust or brick breaks out in some places and not in others, or the pattern would show.
 	float sound = (1.0 - smoothstep(0.34, 0.48, wear.r)) * rust;
 	coat = mix(coat, 0.4, sound);
 	rust -= sound;
 	vec3 painted = mix(shade * coat * 2.2, colour, rust);
-	vec3 c = mix(colour * shade, painted, paint);
+	vec3 c = mix(colour * shade, painted, coated);
 	// No two metres alike: slow changes of tone, streaks down walls, and dirt at their foot.
 	c *= mix(0.78, 1.18, wear.r);
 	float grime = upright * (0.7 * smoothstep(0.5, 0.8, wear.g) + 0.55 * (1.0 - smoothstep(0.0, 0.7, place.y + 0.35 * wear.r)));
@@ -74,15 +73,15 @@ void fragment() {
 
 	ALBEDO = from_linear(c);
 	NORMAL_MAP = texture(normal_map, uv).rgb;
-	NORMAL_MAP_DEPTH = bump * (1.0 - 0.7 * wet);
+	NORMAL_MAP_DEPTH = bump * (1.0 - 0.7 * wet) * (1.0 - 0.8 * sound * coated);
 	ROUGHNESS = mix(clamp(arm.g + 0.15 * grime, 0.0, 1.0), 0.22, wet);
-	METALLIC = arm.b * metal * (1.0 - grime);
+	METALLIC = arm.b * (1.0 - grime);
 
 	// Half a cell off the surface, so that light from inside a wall does not count.
 	vec3 at = (place + n * area_size / cells * 0.55 - area_from) / area_size;
 	vec3 share = n * n;
 	// Most surfaces face squarely one way and need only one of the three reads.
-	vec4 light = vec4(0.0);
+	vec3 light = vec3(0.0);
 	if (share.x > 0.002) {
 		light += from_side(at, n.x > 0.0 ? 0.0 : 1.0) * share.x;
 	}
@@ -94,7 +93,7 @@ void fragment() {
 	}
 	vec2 edge = min(place.xz - area_from.xz, area_from.xz + area_size.xz - place.xz);
 	float known = smoothstep(0.0, 2.0, min(edge.x, edge.y));
-	IRRADIANCE = vec4(light.rgb * arm.r, known);
-	// Where little sky is in sight, little of it can shine back.
-	SPECULAR = 0.5 * mix(1.0, light.a, known) * arm.r;
+	IRRADIANCE = vec4(light * arm.r, known);
+	// Dark places have little sky in sight to shine back.
+	SPECULAR = 0.5 * mix(1.0, smoothstep(0.0, 0.16, light.g), known) * arm.r;
 }
