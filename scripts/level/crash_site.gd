@@ -35,6 +35,10 @@ func _init() -> void:
 	points = [[Vector3(-22, 0, 26.5), 5.0], [Vector3.ZERO, 6.0], [Vector3(22, 0, -26.5), 5.0]]
 
 
+func _surfaces() -> void:
+	scanned.damp = 0.0
+
+
 func _build() -> void:
 	_rng.seed = 7
 	plaster = Materials.get_material("plaster", Color(1.02, .98, .90), 3.4)

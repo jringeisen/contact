@@ -1,70 +1,87 @@
 class_name ScannedArea
 extends RefCounted
-## Part of a level drawn with photographed surfaces and baked bounced light. LevelBuilder
-## asks `swap` for each piece it draws; what is solid stays the same.
+## Draws a level with photographed surfaces and light that was worked out beforehand (see
+## README, "Realistic surfaces"). LevelBuilder asks `swap` for the material of all it draws;
+## what is solid stays the same.
 
 const SHADER := preload("res://scripts/view/scanned.gdshader")
-## For each generated texture set, the photographed one: metres a repeat covers, bump,
-## damp, how dark it is made, and whether the material's own colour is paint laid over it.
+const TOP := 9.0  ## the light is known up to this height; above it, that of the highest layer counts
+## For each set of textures: metres a repeat covers, bump, how far damp patches show, how dark
+## it is made, a hue, and whether the material's own colour is a coat laid over it.
 const LOOKS := {
 	"asphalt": {"tile": 4.0, "bump": 1.0, "damp": 1.0, "tone": .5},
-	"concrete": {"tile": 2.0, "bump": 1.0, "tone": .95},
-	"brick": {"tile": 1.4, "bump": 1.0},
+	"concrete": {"tile": 2.0, "bump": 1.0, "tone": 1.15},
+	"floor": {"tile": 3.0, "bump": 1.0, "damp": .5, "tone": 1.9},  # concrete seen from above, without the marks of its mould
+	"brick": {"tile": 1.4, "bump": 1.0, "tone": .75},
 	"wood": {"tile": 1.6, "bump": 1.0},
-	"paint": {"tile": 2.0, "bump": .8, "paint": true},
-	"metal": {"from": "paint", "tile": 1.5, "bump": .6, "paint": true},
+	"gravel": {"tile": 2.0, "bump": 1.0, "damp": .6, "tone": .40},
+	"rock": {"tile": 7.0, "bump": 1.0},
+	"sand": {"tile": 2.6, "bump": 1.0, "hue": Color(1.0, .87, .68)},
+	"plaster": {"tile": 3.2, "bump": 1.0, "coat": true, "hue": Color(.90, .84, .73)},
+	"paint": {"tile": 2.0, "bump": .8, "coat": true},
+	"metal": {"from": "paint", "tile": 1.5, "bump": .6, "coat": true},
+	"fabric": {"tile": .45, "bump": 1.0, "coat": true, "hue": Color(.88, .88, .86)},
 }
 
 var area: AABB
+var damp := 1.0  ## 0 in a dry place
 var _light: Texture3D
-var _mine := {}  ## generated material -> photographed one
+var _mine := {}  ## plain material -> the one drawn
+var _from_above := {}  ## the same for floors
 
 
-static func make(id: String, p_area: AABB) -> ScannedArea:
+static func make(id: String, half: Vector2) -> ScannedArea:
 	var s := ScannedArea.new()
-	s.area = p_area
+	s.area = AABB(Vector3(-half.x - 1, 0, -half.y - 1), Vector3(half.x * 2 + 2, TOP, half.y * 2 + 2))
 	var path := "res://data/light/%s.res" % id
 	if ResourceLoader.exists(path):
 		s._light = load(path)
 	return s
 
 
-## Whether the ground plan of a piece centred here lies in the area.
-func holds(at: Vector3) -> bool:
-	return at.x > area.position.x and at.x < area.end.x and at.z > area.position.z and at.z < area.end.z
-
-
-func swap(mat: Material, at: Vector3) -> Material:
-	if not holds(at) or not mat is StandardMaterial3D or mat.albedo_texture == null:
+func swap(mat: Material, from_above := false) -> Material:
+	if not mat.has_meta("set") or (mat as StandardMaterial3D).cull_mode == BaseMaterial3D.CULL_DISABLED:
 		return mat
-	if not _mine.has(mat):
-		_mine[mat] = _photographed(mat)
-	return _mine[mat]
+	from_above = from_above and mat.get_meta("set") == "concrete"
+	var mine := _from_above if from_above else _mine
+	if not mine.has(mat):
+		mine[mat] = _photographed(mat, "floor" if from_above else mat.get_meta("set"))
+	return mine[mat]
 
 
-func _photographed(from: StandardMaterial3D) -> Material:
-	var set_name := from.albedo_texture.resource_path.get_file().get_slice("_", 0)
-	if not LOOKS.has(set_name):
-		return from
+func _photographed(from: StandardMaterial3D, set_name: String) -> Material:
 	var look: Dictionary = LOOKS[set_name]
-	var painted: bool = look.get("paint", false)
+	var coat: bool = look.get("coat", false)
 	var tint := from.albedo_color
-	if not painted:  # keep only how light or dark the level wants it: the photograph has the colour
-		var v: float = clampf(tint.get_luminance(), .7, 1.0) * look.get("tone", 1.0)
-		tint = Color(v, v, v).linear_to_srgb()
+	if coat:
+		tint = tint * (look.get("hue", Color.WHITE) as Color)
+	else:  # the photograph has the colour, so the level's own only shades it
+		tint = tint * (look.get("tone", 1.0) / maxf(1.0, maxf(tint.r, maxf(tint.g, tint.b)))) * (look.get("hue", Color.WHITE) as Color)
+		tint = Color(tint.r, tint.g, tint.b).linear_to_srgb()
 	var m := ShaderMaterial.new()
 	m.shader = SHADER
 	for map: String in ["colour", "normal", "arm"]:
-		m.set_shader_parameter(map + "_map", load("res://textures/scanned/%s_%s.jpg" % [look.get("from", set_name), map]))
+		m.set_shader_parameter(map + "_map", load(Materials.SCANS % [look.get("from", set_name), map]))
 	m.set_shader_parameter("wear_map", load("res://textures/scanned/wear.png"))
 	m.set_shader_parameter("tint", tint)
-	m.set_shader_parameter("paint", 1.0 if painted else 0.0)
+	m.set_shader_parameter("coated", 1.0 if coat else 0.0)
 	m.set_shader_parameter("tile", look.tile)
 	m.set_shader_parameter("bump", look.bump)
-	m.set_shader_parameter("damp", look.get("damp", 0.0))
-	if _light:
-		m.set_shader_parameter("bounce", _light)
-		m.set_shader_parameter("area_from", area.position)
-		m.set_shader_parameter("area_size", area.size)
-		m.set_shader_parameter("cells", Vector3(_light.get_width() / 6.0, _light.get_height(), _light.get_depth()))
+	m.set_shader_parameter("damp", look.get("damp", 0.0) * damp)
+	light(m)
 	return m
+
+
+## Whether the light was worked out for this level.
+func known() -> bool:
+	return _light != null
+
+
+## Tells a material that draws with the baked light where to find it.
+func light(m: ShaderMaterial) -> void:
+	if _light == null:
+		return
+	m.set_shader_parameter("bounce", _light)
+	m.set_shader_parameter("area_from", area.position)
+	m.set_shader_parameter("area_size", area.size)
+	m.set_shader_parameter("cells", Vector3(_light.get_width() / 6.0, _light.get_height(), _light.get_depth()))

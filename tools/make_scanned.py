@@ -15,7 +15,9 @@ URL = "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/{0}/{0}_{1}_2k.jp
 PARTS = {"colour": "diff", "normal": "nor_gl", "arm": "arm"}
 # our name: theirs, size of the colour picture, of the normals
 SETS = {"asphalt": ("asphalt_04", 2048, 2048), "concrete": ("concrete_layers_02", 2048, 1024),
-        "brick": ("red_brick", 2048, 2048), "wood": ("old_planks_02", 2048, 1024)}
+        "floor": ("concrete_floor_worn_001", 2048, 1024),
+        "brick": ("red_brick", 2048, 2048), "wood": ("old_planks_02", 2048, 1024), "gravel": ("gravel_floor_02", 1024, 1024),
+        "rock": ("rock_boulder_dry", 1024, 1024), "sand": ("sandy_gravel", 2048, 1024)}
 
 
 def noise(seed, beta, lo, hi, sx=1.0, size=1024):
@@ -45,26 +47,27 @@ def save(name, part, image, size):
     image.resize((size, size), Image.LANCZOS).save(os.path.join(OUT, f"{name}_{part}.jpg"), quality=92, subsampling=0)
 
 
-def paint():
-    """Old paint for any colour, 2 m wide: a painted plate made grey so that it takes a tint, with
-    rust from another plate coming through in patches. The shader tells the two apart by colour."""
-    def tiled(name, part, times):
-        a = np.asarray(fetch(name, part).resize((1024 // times,) * 2, Image.LANCZOS), np.float32) / 255
-        return np.tile(a, (times, times, 1))
+def tiled(name, part, times):
+    a = np.asarray(fetch(name, part).resize((1024 // times,) * 2, Image.LANCZOS), np.float32) / 255
+    return np.tile(a, (times, times, 1))
 
-    coat, rust = tiled("green_metal_rust", "colour", 2), tiled("rusty_metal_04", "colour", 1)
-    grey = coat @ np.array([.3, .55, .15], np.float32)
+
+def coated(ours, coat, under, times, patches, low, high, stain=(1.0, 1.0, 1.0)):
+    """A coat that takes any colour, because it is made grey, with something else coming through where
+    `patches` is high. The shader tells the two apart: what is under it is brown. `times` is how often
+    the coat and what is under it repeat across the picture."""
+    grey = tiled(coat, "colour", times[0]) @ np.array([.3, .55, .15], np.float32)
     grey = np.clip(grey / np.median(grey), .55, 1.35) * .70  # sRGB .70 is linear .45, which the shader takes as the plain tint
-    patches = noise(121, 2.2, 2, 300) * .6 + noise(122, 2.0, 2, 200, .15) * .4
-    t = smooth(patches, .665, .685)[..., None]
-    edge = (smooth(patches, .652, .668)[..., None]) * (1 - t)  # bare primer round the rust
-    rust = np.clip(rust * [1.0, .72, .52], 0, 1)
-    colour = np.repeat(grey[..., None], 3, 2) * (1 - .35 * edge) * (1 - t) + rust * t
-    normal = tiled("green_metal_rust", "normal", 2) * (1 - t) + tiled("rusty_metal_04", "normal", 1) * t
-    arm = tiled("green_metal_rust", "arm", 2) * (1 - t) + tiled("rusty_metal_04", "arm", 1) * t
-    arm[..., 2] = 0  # paint and rust are not bare metal
-    for part, a in (("colour", colour), ("normal", normal), ("arm", arm)):
-        save("paint", part, Image.fromarray((np.clip(a, 0, 1) * 255).astype(np.uint8)), 1024)
+    if under is None:
+        parts = {"colour": np.repeat(grey[..., None], 3, 2), "normal": tiled(coat, "normal", times[0]), "arm": tiled(coat, "arm", times[0])}
+    else:
+        t = smooth(patches, low, high)[..., None]
+        edge = smooth(patches, low - .013, high - .017)[..., None] * (1 - t)  # bare and dull round the hole
+        parts = {part: tiled(coat, part, times[0]) * (1 - t) + tiled(under, part, times[1]) * t for part in ("normal", "arm")}
+        parts["colour"] = np.repeat(grey[..., None], 3, 2) * (1 - .35 * edge) * (1 - t) + np.clip(tiled(under, "colour", times[1]) * stain, 0, 1) * t
+    parts["arm"][..., 2] = 0  # none of these is bare metal
+    for part, a in parts.items():
+        save(ours, part, Image.fromarray((np.clip(a, 0, 1) * 255).astype(np.uint8)), 1024)
 
 
 def wear():
@@ -79,5 +82,8 @@ if __name__ == "__main__":
         save(ours, "colour", fetch(theirs, "colour"), colour)
         save(ours, "normal", fetch(theirs, "normal"), normal)
         save(ours, "arm", fetch(theirs, "arm"), 1024)
-    paint()
+    # Old paint with rust, 2 m wide; plaster fallen off to the brick, 3 m wide; and sacking.
+    coated("paint", "green_metal_rust", "rusty_metal_04", (2, 1), noise(121, 2.2, 2, 300) * .6 + noise(122, 2.0, 2, 200, .15) * .4, .665, .685, (1.0, .72, .52))
+    coated("plaster", "painted_plaster_wall", "factory_brick", (1, 2), noise(131, 2.5, 1, 160), .72, .735, (1.0, .92, .80))
+    coated("fabric", "hessian_230", None, (1, 1), None, 0, 0)
     wear()

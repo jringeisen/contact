@@ -70,16 +70,19 @@ Everything runs 60 times a second whatever the frame rate.
 
 Only one level exists at a time. `Game._use_level` swaps it, behind the menu when one is picked. When playing together the host picks, and everyone else's game builds the same one.
 
-## Realistic corners
+## Realistic surfaces
 
-`KestrelYard.CORNER` is drawn with photographed surfaces and light that was worked out beforehand, as a trial for the other levels. Only the look differs: what is solid is the same.
+Every level is drawn with photographed surfaces and light that was worked out beforehand. Only the look depends on it, not what is solid.
 
-- `LevelBuilder.scanned` holds a `ScannedArea`. It swaps the material of each piece drawn inside the area, cuts long pieces at its edge, and lists the photographed set for each generated one (`LOOKS`).
-- `scripts/view/scanned.gdshader` lays wear over the photographs at a larger scale, so that they do not visibly repeat. For painted things it gives the grey paint the material's colour and leaves the rust.
-- `data/light/kestrel_corner.res` holds the bounced light, and how much sky is in sight, every half metre for six directions. It costs one or two texture reads for most pixels, and works on Intel Macs. Soldiers and guns do not use it.
-- After moving anything there, or changing the sun, the sky or a surface, work the light out again, or old shadows stay behind. It takes about ten seconds and needs a screen, `numpy` and `embreex`:
+- `Level.scanned` holds a `ScannedArea`. `LevelBuilder` asks it for the material of all it draws; `LOOKS` gives the scale, tone and hue of each photographed set. Concrete seen from above gets a floor of its own. A level can change it in `_surfaces()`; Talon Down turns the damp patches off there.
+- `scripts/view/scanned.gdshader` lays wear over the photographs at a larger scale, so that they do not visibly repeat. For coated things (paint, plaster, cloth) it gives the grey parts the material's colour and leaves the rust or brick.
+- `data/light/<level id>.res` holds the bounced light every half metre for six directions, up to 9 m high. It costs one texture read for most pixels, and works on Intel Macs. `ScannedArea.light` hands it to a material, and `bounce.gdshaderinc` reads it.
+- Soldiers, guns and what they carry use it too. They are built with plain materials, and `Materials.light` then swaps those for stand-ins (`lit.gdshaderinc`) that look the same but take the light of the place they are in. Call it on anything new that is held or thrown, once it is built. The armory keeps the plain ones, as it has its own lamps.
+- The reflection probes in rooms give no light of their own where the baked light is known, or they would hide it.
+- After moving anything in a level, or changing its sun, sky, lamps or a surface, work its light out again, or old shadows stay behind. It takes about a minute a level and needs a screen, `numpy` and `embreex`. A level without the file still works, with plain light from the sky:
 
-      python3 tools/bake_light.py kestrel kestrel_corner
+      python3 tools/bake_light.py kestrel crash crane
+      godot --headless --import
 
 - `tools/make_scanned.py` downloads the photographs from Poly Haven (CC0) and makes `textures/scanned/`. New files there need the import settings of the others: VRAM compression, mipmaps, and for normals `normal_map=1`.
 - With OpenGL a shader gets colours as sRGB and `ALBEDO` must be sRGB too, hence `to_linear` and `from_linear`.
@@ -253,6 +256,6 @@ Install the 4.7.2 export templates in Godot, then:
 
 Then, on a Mac with the Developer ID certificate, sign it and have Apple scan it, so that it opens without a warning:
 
-    tools/sign-mac.sh Contact-mac.zip Contact-0.20.0.zip
+    tools/sign-mac.sh Contact-mac.zip Contact-0.21.0.zip
 
-The signed zip goes on this repository's Releases page, under a tag such as `v0.20.0`.
+The signed zip goes on this repository's Releases page, under a tag such as `v0.21.0`.

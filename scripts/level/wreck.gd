@@ -97,6 +97,10 @@ static func _shell(to: Node3D, rings: Array, at_z: Array, paint: Material, insid
 ## Paint that takes its colour from the mesh.
 static func _skin(set_name: String) -> StandardMaterial3D:
 	var m: StandardMaterial3D = Materials.get_material(set_name, Color(1.25, 1.25, 1.25), 1.0).duplicate()
+	m.albedo_texture = load(Materials.SCANS % [set_name, "colour"])
+	m.normal_texture = load(Materials.SCANS % [set_name, "normal"])
+	m.roughness_texture = load(Materials.SCANS % [set_name, "arm"])
+	m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
 	m.uv1_triplanar = false
 	m.uv1_scale = Vector3.ONE
 	m.vertex_color_use_as_albedo = true

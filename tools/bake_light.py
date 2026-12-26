@@ -1,7 +1,7 @@
-"""Works out the light that reaches the scanned part of a level by bouncing off the ground and
-walls, and how much sky each place sees. Run it again after moving anything there, or
-changing the sun, the sky or a surface. Needs a screen, numpy and embreex.
-Run: python3 tools/bake_light.py kestrel kestrel_corner   -> writes data/light/kestrel_corner.res"""
+"""Works out the light in a level that comes from the sky, or bounces off the ground and walls,
+sunlight and lamplight included. Run it again after moving anything, or changing a light, the
+sky or a surface. Needs a screen, numpy and embreex. Takes about a minute for each level.
+Run: python3 tools/bake_light.py kestrel [crash crane]   -> writes data/light/<level>.res"""
 import json
 import os
 import subprocess
@@ -17,7 +17,8 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 GODOT = os.environ.get("GODOT", "godot")
 CELL = .5  # metres
 RAYS = 256
-BOUNCES = 4
+BOUNCES = 3
+FILL = .13  # what the darkest corner gets, so that nobody has to play in the black
 FACES = np.array([[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]], np.float32)
 
 
@@ -64,57 +65,97 @@ def bake(folder):
     v = (.5 - (dirs * up).sum(1) / ahead * .5) * across
     sky_seen = sky[face, np.clip(v, 0, across - 1).astype(int), np.clip(u, 0, across - 1).astype(int)]
 
+    lamps = about["lamps"]
+    parts = np.array_split(np.arange(len(probes)), max(1, len(probes) // 2000))
+
     def trace(part):
         o = np.repeat(probes[part], RAYS, 0)
         d = np.tile(dirs, (len(part), 1))
         hit = scene.run(o, d, output=True)
-        tri, far = hit["primID"].astype(np.int32), hit["tfar"].astype(np.float32)
-        found = tri >= 0
-        normal = normals[np.where(found, tri, 0)]
-        inside = found & ((normal * d).sum(1) > 0)
-        at = o + d * np.where(found, far, 0)[:, None] + normal * .01
-        lit = np.zeros(len(o), bool)
-        ask = np.flatnonzero(found & ~inside & (normal @ to_sun > 0))
-        if len(ask):
-            lit[ask] = scene.run(at[ask], np.tile(to_sun, (len(ask), 1))) < 0
-        direct = np.where(lit, normal @ to_sun, 0).astype(np.float16)
+        tri = hit["primID"].astype(np.int32)
+        f = np.flatnonzero(tri >= 0)
+        tri, d = tri[f], d[f]
+        normal = normals[tri]
+        behind = (normal * d).sum(1) > 0
+        at = o[f] + d * hit["tfar"][f, None].astype(np.float32) + normal * .01
+        direct = np.maximum(normal @ to_sun, 0)
+        ask = np.flatnonzero(~behind & (direct > 0))
+        direct[behind] = 0
+        direct[ask[scene.run(at[ask], np.tile(to_sun, (len(ask), 1))) >= 0]] = 0
+        direct = direct[:, None] * sun
+        for lamp in lamps:
+            direct += lamplight(lamp, at, normal)
+        seen = np.tile(sky_seen, (len(part), 1))
+        seen[f] = colours[tri] * direct
         cell = np.clip((at + normal * CELL * .55 - start) / size * n, 0, n - 1).astype(np.int32)
         side = np.abs(normal).argmax(1)
         face = side * 2 + (np.take_along_axis(normal, side[:, None], 1)[:, 0] < 0)
         flat = ((cell[:, 0] * n[1] + cell[:, 1]) * n[2] + cell[:, 2]) * 6 + face
-        return found, tri, direct, flat.astype(np.int32), inside.reshape(-1, RAYS).mean(1)
+        inside = np.bincount(f[behind] // RAYS, minlength=len(part)) / RAYS
+        return gathered(seen), f.astype(np.int32), tri, flat.astype(np.int32), inside
 
-    parts = np.array_split(np.arange(len(probes)), max(1, len(probes) // 500))
+    def lamplight(lamp, at, normal):
+        """As Godot does it, with a shadow."""
+        out = np.zeros((len(at), 3), np.float32)
+        to = np.array(lamp["at"], np.float32) - at
+        far = np.linalg.norm(to, axis=1)
+        near = np.flatnonzero(far < lamp["range"])
+        to, far = to[near] / far[near, None], far[near]
+        facing = np.maximum((normal[near] * to).sum(1), 0)
+        power = np.maximum(1 - (far / lamp["range"]) ** 4, 0) ** 2 / np.maximum(far, .1) * facing
+        if lamp["angle"]:
+            edge = np.cos(lamp["angle"])
+            power *= 1 - (1 - np.maximum(-to @ np.array(lamp["ahead"], np.float32), edge)) / (1 - edge)
+        lit = np.flatnonzero(power > .001)
+        if len(lit):
+            ray = scene.run(at[near[lit]], to[lit], output=True)
+            # What is near the lamp is its own fitting.
+            clear = (ray["primID"] < 0) | (ray["tfar"] > far[lit] - .5)
+            lit = lit[clear]
+            out[near[lit]] = power[lit, None] * np.array(lamp["colour"], np.float32)
+        return out
+
+    def gathered(seen):
+        return np.einsum("prc,rf->pfc", seen.reshape(-1, RAYS, 3), weight, optimize=True)
+
     with ThreadPoolExecutor(os.cpu_count()) as pool:
         traced = list(pool.map(trace, parts))
         solid = np.concatenate([t[4] for t in traced]) > .25
-        print(f"{len(tris)} triangles, {len(probes)} places, {solid.mean():.0%} inside something")
-        light = np.zeros((len(probes), 6, 3), np.float32)
-        for bounce in range(BOUNCES):
+        print(f"{len(tris)} triangles, {len(probes)} places, {solid.mean():.0%} inside something, {len(lamps)} lamps")
+        first = np.concatenate([t[0] for t in traced])
+        light = spread(first, solid, n)
+        for bounce in range(1, BOUNCES):
             last = light.reshape(-1, 3)
 
             def gather(t):
-                found, tri, direct, flat, _ = t
-                seen = np.tile(sky_seen, (len(found) // RAYS, 1))
-                f = np.flatnonzero(found)
-                seen[f] = colours[tri[f]] * (direct[f, None] * sun + last[flat[f]])
-                return np.einsum("prc,rf->pfc", seen.reshape(-1, RAYS, 3), weight, optimize=True)
+                seen = np.zeros((len(t[4]) * RAYS, 3), np.float32)
+                seen[t[1]] = colours[t[2]] * last[t[3]]
+                return gathered(seen)
 
-            light = spread(np.concatenate(list(pool.map(gather, traced))), solid, n)
+            light = spread(first + np.concatenate(list(pool.map(gather, traced))), solid, n)
             print(f"bounce {bounce}: average {light[~solid].mean():.3f}")
-        open_sky = np.concatenate([np.einsum("pr,rf->pf", ~t[0].reshape(-1, RAYS), weight) for t in traced])
-        above = weight * (dirs[:, 1:2] > 0)
-        open_sky = spread((open_sky / np.maximum(above.sum(0), .2)).clip(0, 1)[:, :, None].astype(np.float32), solid, n)
-    out = np.concatenate([light, open_sky], 2).reshape(*n, 6, 4)
-    out = out.transpose(2, 1, 3, 0, 4).reshape(n[2], n[1], 6 * n[0], 4)
-    out.astype(np.float16).tofile(folder + "/baked.bin")
+    light = light + FILL * np.exp(-light.mean(2, keepdims=True) / FILL)
+    out = light.reshape(*n, 6, 3).transpose(2, 1, 3, 0, 4).reshape(n[2], n[1], 6 * n[0], 3)
+    out.astype(np.float32).tofile(folder + "/baked.bin")
     json.dump({"width": int(6 * n[0]), "height": int(n[1]), "depth": int(n[2])}, open(folder + "/baked.json", "w"))
 
 
 def spread(values, solid, n):
-    """Fills places inside solid things from their neighbours, so that nothing dark leaks out."""
-    v = values.reshape(*n, -1).copy()
+    """Fills places inside solid things from their neighbours, so that nothing dark leaks out.
+    What a surface shows comes from in front of it: a wall is lit from its own side, not from both."""
+    v = values.reshape(*n, 6, 3).copy()
     known = ~solid.reshape(n)
+    ahead = np.zeros((*n, 6), bool)
+    for face in range(6):
+        axis, step = face // 2, -1 if face % 2 == 0 else 1
+        ok = np.roll(known, step, axis) & ~known
+        edge = [slice(None)] * 3
+        edge[axis] = -1 if step < 0 else 0
+        ok[tuple(edge)] = False
+        v[ok, face] = np.roll(v[..., face, :], step, axis)[ok]
+        ahead[..., face] = ok
+    kept = v.copy()
+    v = v.reshape(*n, -1)
     v[~known] = 0
     for _ in range(4):
         total, count = np.zeros_like(v), np.zeros(n, np.float32)
@@ -126,11 +167,14 @@ def spread(values, solid, n):
         new = ~known & (count > 0)
         v[new] = total[new] / count[new][:, None]
         known |= new
+    v = v.reshape(kept.shape)
+    v[ahead] = kept[ahead]
     return v.reshape(values.shape)
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory() as folder:
-        godot(sys.argv[1], "dump", folder)
-        bake(folder)
-        godot(sys.argv[1], "pack", folder, f"res://data/light/{sys.argv[2]}.res")
+    for level in sys.argv[1:] or ["kestrel"]:
+        with tempfile.TemporaryDirectory() as folder:
+            godot(level, "dump", folder)
+            bake(folder)
+            godot(level, "pack", folder, f"res://data/light/{level}.res")

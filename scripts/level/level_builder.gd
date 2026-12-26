@@ -7,7 +7,7 @@ const SURFACE_KIND := {"paint": "metal", "metal": "metal", "wood": "wood", "grav
 
 var root: Node3D
 var casts := true  ## whether the next pieces cast a shadow; turn off for flat trim on something that does
-var scanned: ScannedArea  ## where pieces are drawn with photographed surfaces, if anywhere
+var scanned: ScannedArea  ## draws the pieces with photographed surfaces, if set
 var _tools := {}
 var _trim := {}  ## the same, for pieces that cast none
 var _shades := {}  ## seen by nothing but the sun
@@ -17,11 +17,12 @@ var _axis := 0  ## world axis the current face looks along
 
 func _init(p_root: Node3D) -> void:
 	root = p_root
+	scanned = root.scanned if root is Level else null
 
 
-func _tool(mat: Material, at: Vector3) -> SurfaceTool:
+func _tool(mat: Material, from_above := false) -> SurfaceTool:
 	if scanned:
-		mat = scanned.swap(mat, at)
+		mat = scanned.swap(mat, from_above)
 	return _tool_in(_tools if casts else _trim, mat)
 
 
@@ -47,40 +48,14 @@ func body(kind: String) -> StaticBody3D:
 
 
 func _kind(mat: Material) -> String:
-	var tex: Texture2D = mat.albedo_texture if mat is StandardMaterial3D else null
-	if tex:
-		return SURFACE_KIND.get(tex.resource_path.get_file().get_slice("_", 0), "hard")
-	return "hard"
+	return SURFACE_KIND.get(mat.get_meta("set", ""), "hard")
 
 
 ## A box centred on xf.
 func box(mat: Material, xf: Transform3D, size: Vector3, collide := true) -> void:
-	_draw_box(mat, xf, size)
+	_box(_tool(mat), xf, size, _tool(mat, true))
 	if collide:
 		solid(_kind(mat), xf, size)
-
-
-## Cuts a long square-on box where the scanned area begins, so that each part gets its own surface.
-func _draw_box(mat: Material, xf: Transform3D, size: Vector3) -> void:
-	if scanned and size[size.max_axis_index()] > 7.0 and xf.basis.is_equal_approx(Basis.IDENTITY.rotated(Vector3.UP, snappedf(xf.basis.get_euler().y, PI / 2))):
-		var whole := xf * AABB(-size / 2, size)
-		for axis: int in [0, 2]:
-			for edge: float in [scanned.area.position[axis], scanned.area.end[axis]]:
-				if _crosses(whole) and edge > whole.position[axis] + .01 and edge < whole.end[axis] - .01:
-					var near := whole
-					near.size[axis] = edge - whole.position[axis]
-					var far := whole
-					far.position[axis] = edge
-					far.size[axis] = whole.end[axis] - edge
-					for part: AABB in [near, far]:
-						_draw_box(mat, Transform3D(Basis.IDENTITY, part.get_center()), part.size)
-					return
-	_box(_tool(mat, xf.origin), xf, size)
-
-
-func _crosses(whole: AABB) -> bool:
-	var area := scanned.area
-	return whole.end.x > area.position.x and whole.position.x < area.end.x and whole.end.z > area.position.z and whole.position.z < area.end.z
 
 
 ## The shadow of a box, without the box: a cheap stand-in for something round drawn with `casts` off.
@@ -88,12 +63,13 @@ func shade(mat: Material, xf: Transform3D, size: Vector3) -> void:
 	_box(_tool_in(_shades, mat), xf, size)
 
 
-func _box(st: SurfaceTool, xf: Transform3D, size: Vector3) -> void:
+func _box(sides: SurfaceTool, xf: Transform3D, size: Vector3, top: SurfaceTool = null) -> void:
 	var h := size / 2
 	for axis in 3:
 		for side: float in [-1.0, 1.0]:
 			var n := Vector3.ZERO
 			n[axis] = side
+			var st := top if top and (xf.basis * n).y > .7 else sides
 			var u := Vector3.ZERO
 			u[(axis + 1) % 3] = 1.0
 			var v := Vector3.ZERO
@@ -158,7 +134,7 @@ func mesh(mat: Material, m: Mesh, xf: Transform3D) -> void:
 	var arrays := m.surface_get_arrays(0)
 	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
-	var st := _tool(mat, xf.origin)
+	var st := _tool(mat)
 	var order = arrays[Mesh.ARRAY_INDEX]
 	if order == null or order.is_empty():
 		order = PackedInt32Array(range(verts.size()))

@@ -32,6 +32,7 @@ var sun: DirectionalLight3D
 var environment: Environment
 var survey: LevelSurvey  ## null for the first second
 
+var scanned: ScannedArea
 var b: LevelBuilder
 var concrete: Material
 var dark_concrete: Material
@@ -67,8 +68,9 @@ func _ready() -> void:
 	glass.albedo_color = Color(.09, .12, .14)
 	glass.roughness = 0.08
 	glass.metallic_specular = 0.8
-	(asphalt as StandardMaterial3D).normal_scale = .45
 
+	scanned = ScannedArea.make(id, half)
+	_surfaces()
 	b = LevelBuilder.new(self)
 	_build()
 	b.finish()
@@ -84,6 +86,11 @@ func _ready() -> void:
 
 ## Everything solid, with `b`. Also fills `spawns`.
 func _build() -> void:
+	pass
+
+
+## For changes to `scanned`, before anything is drawn.
+func _surfaces() -> void:
 	pass
 
 
@@ -335,7 +342,8 @@ func _probe(at: Vector3, size: Vector3, ambient: Color, energy: float) -> void:
 	p.interior = true
 	p.box_projection = true
 	p.blend_distance = .6
-	p.ambient_mode = ReflectionProbe.AMBIENT_COLOR
+	# The baked light is better than one colour for the whole room, which would hide it.
+	p.ambient_mode = ReflectionProbe.AMBIENT_DISABLED if scanned.known() else ReflectionProbe.AMBIENT_COLOR
 	p.ambient_color = ambient
 	p.ambient_color_energy = energy
 	p.max_distance = 60
