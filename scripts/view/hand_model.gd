@@ -21,6 +21,9 @@ static var _materials := {}
 var hold: Array = []  ## what is shown now
 var _left: bool
 var _skeleton: Skeleton3D
+var _mesh: MeshInstance3D
+var _side: String
+var _near: bool
 var _joints := []  ## for each moving bone: its number, its turn at rest, and its place in the hold
 
 
@@ -31,6 +34,9 @@ func _init(left: bool, side: String, first_person: bool) -> void:
 	add_child(scene)
 	_skeleton = scene.find_children("*", "Skeleton3D", true, false)[0]
 	var mesh: MeshInstance3D = scene.find_children("*", "MeshInstance3D", true, false)[0]
+	_mesh = mesh
+	_side = side
+	_near = first_person
 	mesh.material_override = glove(side, first_person)
 	if first_person:
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -41,6 +47,11 @@ func _init(left: bool, side: String, first_person: bool) -> void:
 	_joint("Thumb_Proximal" + end, 25)
 	_joint("Thumb_Distal" + end, 26)
 	take(RELAXED)
+
+
+## Puts on gloves that were bought, or the side's own with "".
+func wear(bought: String) -> void:
+	_mesh.material_override = glove(_side, _near, bought)
 
 
 func _joint(bone: String, at: int) -> void:
@@ -139,11 +150,11 @@ func bend(a: Array) -> void:
 
 
 ## The gloves' material, for the cuffs too.
-static func glove(side: String, first_person: bool) -> StandardMaterial3D:
-	var key := side + str(first_person)
+static func glove(side: String, first_person: bool, bought := "") -> StandardMaterial3D:
+	var key := side + str(first_person) + bought
 	if not _materials.has(key):
 		var m := StandardMaterial3D.new()
-		m.albedo_color = Sides.ALL[side].glove.darkened(.2)
+		m.albedo_color = Color(Shop.gear(bought).color) if bought else Sides.ALL[side].glove.darkened(.2)
 		m.normal_enabled = true
 		m.normal_texture = load("res://models/hands/glove_normal.png")
 		m.normal_scale = .8

@@ -60,6 +60,7 @@ static var _surfaces := {}
 
 var id := "m4"
 var fitted := {}  ## slot -> attachment id
+var finish := ""  ## one of Materials.FINISHES
 var pistol := false
 var launcher := false  ## carried over the shoulder; its "magazine" is the rocket in the end of it
 var sight_x := 0.0
@@ -105,6 +106,7 @@ func _init(first_person := false, p_id := "m4", build := {}) -> void:
 	_near = first_person
 	id = p_id
 	fitted = build.get("attachments", {})
+	finish = build.get("finish", "")
 
 
 func _part(slot: String) -> String:
@@ -203,8 +205,10 @@ func _prongs(tip: float) -> void:
 
 
 ## The gun's own surface: colour, roughness and metal from its pictures.
-static func surface(gun: String, sheet: String, close: bool) -> StandardMaterial3D:
-	var key := "%s_%s_%s" % [gun, sheet, close]
+static func surface(gun: String, sheet: String, close: bool, finish := "") -> Material:
+	var key := "%s_%s_%s_%s" % [gun, sheet, close, finish]
+	if finish and not _surfaces.has(key):
+		_surfaces[key] = Materials.finished(surface(gun, sheet, close), finish)
 	if not _surfaces.has(key):
 		var m := StandardMaterial3D.new()
 		var path := "res://models/guns/%s_%s_%%s.jpg" % [gun, sheet]
@@ -284,7 +288,7 @@ func _build() -> void:
 		m.position = source.position
 		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if _near else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		for i in m.mesh.get_surface_count():
-			m.set_surface_override_material(i, surface(id, m.mesh.surface_get_material(i).resource_name, _near))
+			m.set_surface_override_material(i, surface(id, m.mesh.surface_get_material(i).resource_name, _near, "" if part == "scope" or (launcher and part == "magazine") else finish))
 		match part:
 			"magazine":
 				mag_rest = m.position
@@ -334,7 +338,7 @@ func _borrow_magazine(from: String, shift: Vector3) -> void:
 	m.mesh = source.mesh
 	mag_rest = source.position + shift
 	for i in m.mesh.get_surface_count():
-		m.set_surface_override_material(i, surface(from, m.mesh.surface_get_material(i).resource_name, _near))
+		m.set_surface_override_material(i, surface(from, m.mesh.surface_get_material(i).resource_name, _near, finish))
 	gun.free()
 
 

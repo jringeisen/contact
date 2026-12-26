@@ -153,6 +153,8 @@ func _draw() -> void:
 			var p := Vector2.from_angle(a - i * .035) * RADIUS
 			draw_line(c, c + p, Color(Hud.ALLY, .5 * (1 - i / 14.0)), 3.0)
 	for g in game.grenades:
+		if g.kind != "frag":
+			continue
 		if g.global_position.distance_to(here) < REACH:
 			draw_circle(c + place(g.global_position), 3.5, Hud.GOLD, true, -1, true)
 	for p in game.points:

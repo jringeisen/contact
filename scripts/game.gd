@@ -207,6 +207,8 @@ func _begin(info: Dictionary) -> void:
 	_earned = 0
 	for r: Dictionary in info.roster:
 		current.add_soldier(r.name, r.team, r.bot, WeaponStats.from_table(r.guns[0][0], r.guns[0][1]), WeaponStats.from_table(r.guns[1][0], r.guns[1][1]))
+		if r.guns.size() > 2:
+			current.outfit(current.soldiers[-1], r.guns[2])
 	player = current.soldiers[info.you]
 	if following:
 		(current as Replica).me = player
@@ -245,7 +247,19 @@ func _begin(info: Dictionary) -> void:
 		if g.thrower == player:
 			Sfx.play_ui("throw", -8)
 		else:
-			Sfx.play_at("throw", g.global_position, -4, 18))
+			Sfx.play_at("throw", g.global_position, -4, 18)
+		if g.thrower == player and Shop.throw_price(g.kind):
+			hud.spend(Shop.grenade(g.kind).name, Profile.pay_throw(g.kind))
+			_hand_over())  # there may be no money left for the next one
+	current.smoke_began.connect(func(s: Smoke) -> void:
+		effects.show_smoke(s, current)
+		Sfx.play_at("smoke", s.at, 0, 30))
+	current.flash_burst.connect(func(at: Vector3) -> void:
+		effects.flash(at)
+		Sfx.play_at("explosion", at, 0, 60, 1.7))
+	current.blinded.connect(func(s: Soldier, seconds: float) -> void:
+		if s == player and seconds > .8:
+			Sfx.play_ui("ring", linear_to_db(clampf(seconds / 3.0, .2, 1.0)) - 10))
 	current.rocket_launched.connect(func(r: Rocket) -> void: effects.show_rocket(r, view.rifle.muzzle.global_position if r.by == player else Vector3.INF))
 	current.rocket_ended.connect(effects.end_rocket)
 	current.exploded.connect(_on_exploded)
@@ -277,6 +291,10 @@ func _begin(info: Dictionary) -> void:
 	input.enabled = true
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_rehearse()
+	# What was paid for this round is used up, and must not be brought to the next one too.
+	Profile.use_boosts(player.kit.get("boosts", []))
+	if following:
+		session.send_loadout()
 
 
 ## Draws everything a fight can show once, behind a cover. Whatever the graphics card
@@ -356,6 +374,9 @@ func _connect_session() -> void:
 		s.state.is_bot = false
 		current.brains[s] = person.brain
 		s.carry_next(person.loadout)
+		s.kit = {}  # not what the one before them had
+		s.state.rewards = [0, 0, 0, 0]
+		current.outfit(s, person.loadout[2])
 		current.respawn(s))
 	session.seat_named.connect(func(id: int, to: String) -> void:
 		current.soldiers[id].state.name = to)
@@ -451,11 +472,15 @@ func set_paused(on: bool) -> void:
 ## New purchases and fittings reach the player at the next spawn.
 func _on_armory_closed() -> void:
 	menu.refresh()
-	if current and not current.over:
-		if session.active() and not session.hosting:
-			session.send_loadout()  # the host hands it over
-		else:
-			player.carry_next(Profile.loadout())
+	_hand_over()
+
+
+## Tells whoever runs the round what the player now carries.
+func _hand_over() -> void:
+	if session.active() and not session.hosting:
+		session.send_loadout()  # the host hands it over
+	elif current and not current.over:
+		player.carry_next(Profile.loadout())
 
 
 func leave_round() -> void:

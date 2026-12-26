@@ -1,10 +1,23 @@
 class_name GrenadeModel
 extends Node3D
-## Round frag grenade, about 65 mm across, with its lever and pin.
+## A grenade with its lever and pin: a round frag about 65 mm across, or a can of smoke or
+## flash powder.
 
 const PIN_OUT := .22  ## seconds into a throw that the pin comes out
 
 var first_person := false
+var kind := "frag":  ## or "smoke" or "flash"
+	set(to):
+		if to != kind:
+			kind = to
+			if is_node_ready():
+				for c in get_children():
+					if c != _ring:
+						c.free()
+				for c in _ring.get_children():
+					c.free()
+				_build()
+				Materials.light(self)
 var has_lever := true
 var flies: Grenade  ## the live one this shows, once thrown
 
@@ -47,16 +60,27 @@ func _process(delta: float) -> void:
 
 
 func _ready() -> void:
-	var paint := Materials.get_material("paint", Color(.20, .24, .13), .3, 0, false)
+	add_child(_ring)
+	_build()
+
+
+func _build() -> void:
+	var paint := Materials.get_material("paint", {"smoke": Color(.42, .45, .43), "flash": Color(.09, .095, .10)}.get(kind, Color(.20, .24, .13)), .3, 0, false)
+	var band := Materials.get_material("paint", Color(.62, .60, .22) if kind == "smoke" else Color(.55, .57, .58), .3, 0, false)
 	var steel := Materials.get_material("metal", Color(.45, .45, .44), .2, .8, false)
 	if first_person:
 		paint = RifleModel.near(paint)
 		steel = RifleModel.near(steel)
+		band = RifleModel.near(band)
 	var shadows := not first_person
-	Parts.add(self, Parts.ball(.032), paint, Vector3.ZERO, Vector3.ZERO, shadows)
-	Parts.add(self, Parts.turned([[-.036, .0315], [-.034, .0325], [.034, .0325], [.036, .0315]].map(func(p: Array) -> Array: return [p[0] * .06, p[1]]), 28), paint, Vector3.ZERO, Vector3(PI / 2, 0, 0), shadows)
+	if kind == "frag":
+		Parts.add(self, Parts.ball(.032), paint, Vector3.ZERO, Vector3.ZERO, shadows)
+		Parts.add(self, Parts.turned([[-.036, .0315], [-.034, .0325], [.034, .0325], [.036, .0315]].map(func(p: Array) -> Array: return [p[0] * .06, p[1]]), 28), paint, Vector3.ZERO, Vector3(PI / 2, 0, 0), shadows)
+	else:  # turned about z, so stood up
+		Parts.add(self, Parts.turned([[-.062, .0240], [-.060, .0275], [.028, .0275], [.031, .0230], [.033, .0125]], 28), paint, Vector3.ZERO, Vector3(-PI / 2, 0, 0), shadows)
+		for y: float in ([-.040, -.030] if kind == "smoke" else [-.050, .018]):
+			Parts.add(self, Parts.turned([[y - .003, .0272], [y - .003, .0281], [y + .003, .0281], [y + .003, .0272]], 28), band, Vector3.ZERO, Vector3(-PI / 2, 0, 0), shadows)
 	Parts.add(self, Parts.turned([[0, .0125], [.004, .0125], [.005, .0100], [.020, .0095], [.022, .0080]], 20), steel, Vector3(0, .029, 0), Vector3(-PI / 2, 0, 0), shadows)
-	add_child(_ring)
 	if has_lever:
 		Parts.add(self, Parts.block(Vector3(.0090, .0030, .030), .001), steel, Vector3(0, .0500, .010), Vector3(.25, 0, 0), shadows)
 		Parts.add(self, Parts.block(Vector3(.0090, .0480, .0026), .001), steel, Vector3(0, .0230, .0335), Vector3(.10, 0, 0), shadows)

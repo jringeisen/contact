@@ -187,7 +187,11 @@ func carry(m: Match) -> void:
 	m.assisted.connect(func(helper: Soldier, victim: Soldier) -> void:
 		_event(["assisted", helper.state.id, victim.state.id]))
 	m.grenade_thrown.connect(func(g: Grenade) -> void:
-		_event(["grenade", g.thrower.state.id, g.global_position, g.velocity, g.fuse]))
+		_event(["grenade", g.thrower.state.id, g.global_position, g.velocity, g.fuse, g.kind]))
+	m.smoke_began.connect(func(s: Smoke) -> void: _event(["smoke", s.at, s.began]))
+	m.flash_burst.connect(func(at: Vector3) -> void: _event(["flash", at]))
+	m.blinded.connect(func(s: Soldier, seconds: float) -> void:
+		_event(["blinded", seconds], func(p: Dictionary) -> bool: return p.seat == s.state.id))
 	m.rocket_launched.connect(func(r: Rocket) -> void:  # whoever fired it already sees it
 		_event(["rocket", r.by.state.id, r.key, r.global_position, r.way], func(p: Dictionary) -> bool: return p.seat != r.by.state.id))
 	m.rocket_ended.connect(func(r: Rocket, how: Rocket.End, normal: Vector3) -> void:
@@ -453,13 +457,15 @@ func _seat_late(peer: ENetPacketPeer) -> void:
 		return  # they wait in the lobby for the next round
 	_rename(best, p.name, false)
 	for i in _info.roster.size():
-		_info.roster[i].guns = _match.soldiers[i].loadout()
+		_info.roster[i].guns = p.loadout if i == best else _match.soldiers[i].loadout()
 	p.seat = best
 	p.brain = RemoteBrain.new()
 	_send_round(peer)
 	seat_taken.emit(best, p)
 	for sup in _match.supports:  # already in the air
 		_tell(peer, ["event", _round, _match.tick, _support(sup)])
+	for s in _match.smokes:
+		_tell(peer, ["event", _round, _match.tick, ["smoke", s.at, s.began]])
 
 
 ## Someone who joined: something from the host.
@@ -511,7 +517,15 @@ func _happened(tick: int, e: Array) -> void:
 		"assisted":
 			r.assisted.emit(all[e[1]], all[e[2]])
 		"grenade":
-			r.at_tick(tick, r.show_grenade.bind(all[e[1]], e[2], e[3], e[4]))
+			r.at_tick(tick, r.show_grenade.bind(all[e[1]], e[2], e[3], e[4], e[5]))
+		"smoke":
+			r.at_tick(tick, r.show_smoke.bind(e[1], e[2]))
+		"flash":
+			r.at_tick(tick, r.show_flash.bind(e[1]))
+		"blinded":
+			r.at_tick(tick, func() -> void:
+				r.me.state.blind = e[1]
+				r.blinded.emit(r.me, e[1]))
 		"exploded":
 			r.last_blast = e[1]
 			if r.own_blast(e[1]):

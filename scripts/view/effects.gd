@@ -75,7 +75,14 @@ func rehearse(at: Vector3, right: Vector3) -> void:
 		impact(at, Vector3.UP, kind, true, false)
 	explode(at)
 	eject_shell(Transform3D(Basis.IDENTITY, at))
-	here.add_child(GrenadeModel.new())
+	for kind: String in ["frag", "smoke", "flash"]:
+		var g := GrenadeModel.new()
+		g.kind = kind
+		here.add_child(g)
+	flash(at)
+	var cloud := SmokeView.new()
+	here.add_child(cloud)
+	cloud.rehearse(at)
 	here.add_child(RocketModel.new(self))
 	Materials.light(here)
 	for i in 3:
@@ -177,6 +184,7 @@ func impact(point: Vector3, normal: Vector3, kind: String, bullet := true, heard
 ## Gives a live grenade a body, and a sound when it bounces.
 func show_grenade(g: Grenade) -> void:
 	var m := GrenadeModel.new()
+	m.kind = g.kind
 	m.fly(g)
 	g.add_child(m)
 	Materials.light(m)
@@ -301,6 +309,35 @@ func explode(at: Vector3, size := 1.0, ground := true) -> void:
 	var down := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(at + Vector3.UP * .1, at + Vector3.DOWN * .6, Soldier.LAYER_WORLD))
 	if down:
 		_mark(down.position, down.normal, 2.4 * size)
+
+
+## A flash grenade going off: white light, sparks and a little smoke.
+func flash(at: Vector3) -> void:
+	var spot := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2.ONE * 3.0
+	spot.mesh = q
+	spot.material_override = _blast_mat
+	spot.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(spot)
+	spot.global_position = at + Vector3.UP * .3
+	var light := OmniLight3D.new()
+	light.light_color = Color(.92, .96, 1)
+	light.light_energy = 14
+	light.omni_range = 16
+	spot.add_child(light)
+	var tw := create_tween()
+	tw.tween_property(light, "light_energy", 0.0, .14)
+	tw.parallel().tween_property(spot, "transparency", 1.0, .10)
+	tw.tween_callback(spot.queue_free)
+	_sparks(at + Vector3.UP * .1, Vector3.UP, 30, 11.0)
+	_puff(at, Vector3.UP, Color(.72, .72, .72, .7), 10, 3.0, 3.0, 1.6)
+
+
+func show_smoke(s: Smoke, game: Match) -> void:
+	var v := SmokeView.new()
+	v.setup(s, game)
+	add_child(v)
 
 
 func _puff(point: Vector3, normal: Vector3, tint: Color, amount: int, size: float, speed := 2.6, life := .7) -> void:

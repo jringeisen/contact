@@ -175,7 +175,8 @@ func _hunt(m: Match, delta: float) -> void:
 		_look = .2
 		var best: Soldier = null
 		for s: Soldier in _enemies(m):
-			if m.clear(gun, s.global_position + Vector3.UP * s.height() * .7):
+			var at := s.global_position + Vector3.UP * s.height() * .7
+			if m.clear(gun, at) and not m.smoky(gun, at):
 				if s == _target:
 					best = s
 					break

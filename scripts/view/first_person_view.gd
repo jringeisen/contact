@@ -88,6 +88,7 @@ var _blow := []
 var _step_side := 1.0
 var _time := 0.0
 var _shown: WeaponStats
+var _gloves := ""  ## bought ones that are on
 var _side := "us"
 var _tipped := 0.0  ## shotgun rolled over for loading
 var _reload_left := 0.0
@@ -227,6 +228,16 @@ func _hands() -> void:
 	_set_layer(_gun)
 
 
+## Changes every hand there is, and the cuffs.
+func _wear_gloves() -> void:
+	_gloves = soldier.kit.get("gear", {}).get("gloves", "")
+	for hand: HandModel in [_right_hand, _left_hand, _throw_hand, _climbers[0][0], _climbers[1][0]]:
+		hand.wear(_gloves)
+	for arm: Node3D in [_right_arm, _left_arm, _throw_sleeve, _climbers[0][1], _climbers[1][1]]:
+		(arm.get_child(0) as MeshInstance3D).material_override = HandModel.glove(_side, true, _gloves)
+	Materials.light(camera)
+
+
 ## A sleeve and the glove's cuff, from the wrist back along +z.
 func _arm() -> Node3D:
 	var arm := Node3D.new()
@@ -294,6 +305,8 @@ func _through_scope() -> bool:
 func _process(delta: float) -> void:
 	if soldier == null:
 		return
+	if soldier.kit.get("gear", {}).get("gloves", "") != _gloves:
+		_wear_gloves()
 	if soldier.weapon != _shown:
 		_show_weapon()
 	_time += delta
@@ -601,6 +614,7 @@ func _pose_throw(act: PlayerState.Act, t: float, delta: float) -> void:
 		var out := GrenadeModel.release_at()
 		var held := cooking or t < out
 		_grenade.visible = held
+		_grenade.kind = soldier.held_kind()
 		_grenade.show_pin(cooking and t < GrenadeModel.PIN_OUT)
 		var at := Transform3D(Basis.from_euler(_throw_pose[1]), _throw_pose[0])
 		_grenade.transform = at

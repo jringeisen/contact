@@ -1,7 +1,7 @@
 extends Node3D
 ## Close-up pictures of a soldier in each pose, on a plain background.
 ## Any pose after pistol_, as in pistol_aim, is held with the second gun, which can be the launcher: rpg7 pistol_sprint.
-## Run: godot --path . res://tests/lineup.tscn -- <folder> [us|russia] [close] [gun] [stand crouch run sprint reload ...], see tests/motion.gd for deaths
+## Run: godot --path . res://tests/lineup.tscn -- <folder> [us|russia] [close] [gun] [gear ...] [stand crouch run sprint reload ...], see tests/motion.gd for deaths
 
 const POSES := ["stand", "crouch", "run", "sprint", "reload", "up", "pistol", "pistol_run", "cook", "butt", "slide", "aim", "fetch"]
 
@@ -43,6 +43,11 @@ func _ready() -> void:
 				second = a
 			else:
 				main = a
+	var gear := {}  # any piece of gear by its id, worn in every picture
+	for a: String in args.duplicate():
+		if Shop.gear(a):
+			gear[Shop.gear(a).kind] = a
+			args.erase(a)
 	for pose: String in (args if args else POSES):
 		if pose in ["close", main, second]:
 			continue
@@ -51,6 +56,7 @@ func _ready() -> void:
 		s.setup(null, 0, "Voss", 0, true, WeaponStats.from_table(main), WeaponStats.from_table(second))
 		add_child(s)
 		s.set_physics_process(false)
+		s.kit = {"gear": gear}
 		s.spawn(Vector3.ZERO, 0.0)
 		var st := s.state
 		var v := SoldierView.new()

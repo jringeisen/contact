@@ -6,6 +6,16 @@ extends RefCounted
 const SCANS := "res://textures/scanned/%s_%s.jpg"
 const GENERATED := ["paint", "metal", "fabric"]  ## for guns, soldiers and kit; other sets have only photographs
 
+const PATTERNS := "res://textures/finishes/%s.png"
+## How each finish in Shop looks: a pattern and the metres it covers, or a plain coat.
+const FINISHES := {
+	"tan": {"coat": Color(.62, .52, .37)},
+	"woodland": {"pattern": "woodland", "tile": .24},
+	"digital": {"pattern": "digital", "tile": .20},
+	"tiger": {"pattern": "tiger", "tile": .26},
+	"gold": {"coat": Color(1.0, .74, .27), "metal": .72, "rough": .34},
+}
+
 const SRGB_CODE := "shader_type spatial;
 uniform vec4 tint : source_color;
 uniform float rough;
@@ -86,6 +96,15 @@ static func file_colours(m: StandardMaterial3D) -> Material:
 	return s
 
 
+## A gun's own material with a finish over it (see Shop). `mat` may be shared, so it is copied.
+static func finished(mat: StandardMaterial3D, finish: String) -> ShaderMaterial:
+	var m: StandardMaterial3D = mat.duplicate()
+	m.set_meta("finish", finish)
+	var s := _stand_in(m, false, true)
+	s.set_meta("plain", m)
+	return s
+
+
 ## Draws a soldier, gun or anything held with the baked light of the place it is in, by
 ## swapping the materials of all meshes under `node`, once they are built. Not for the
 ## armory, which has lamps of its own.
@@ -110,15 +129,16 @@ static func _lit(mat: Material) -> Material:
 	var m := mat.get_meta("plain", mat) as StandardMaterial3D
 	if m == null or m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or m.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED or m.emission_enabled:
 		return mat
-	var s: ShaderMaterial = m.get_meta("lit") if m.has_meta("lit") else _stand_in(m, mat != m)
+	var s: ShaderMaterial = m.get_meta("lit") if m.has_meta("lit") else _stand_in(m, mat != m and not m.has_meta("finish"))
 	m.set_meta("lit", s)
 	area.light(s)
 	return s
 
 
-static func _stand_in(m: StandardMaterial3D, file_colours: bool) -> ShaderMaterial:
+static func _stand_in(m: StandardMaterial3D, file_colours: bool, plain_light := false) -> ShaderMaterial:
 	var kind := ""
-	for d: Array in [["TRIPLANAR", m.uv1_triplanar], ["PAINTED", m.vertex_color_use_as_albedo], ["FILE_COLOURS", file_colours], ["NEAR", m.use_z_clip_scale]]:
+	var finish: String = m.get_meta("finish", "")
+	for d: Array in [["TRIPLANAR", m.uv1_triplanar], ["PAINTED", m.vertex_color_use_as_albedo], ["FILE_COLOURS", file_colours], ["NEAR", m.use_z_clip_scale], ["FINISH", finish != ""], ["PLAIN_LIGHT", plain_light]]:
 		if d[1]:
 			kind += "#define %s\n" % d[0]
 	if not _lit_shaders.has(kind):
@@ -140,6 +160,13 @@ static func _stand_in(m: StandardMaterial3D, file_colours: bool) -> ShaderMateri
 	s.set_shader_parameter("metal_mapped", 1.0 if m.metallic_texture else 0.0)
 	s.set_shader_parameter("shine", m.metallic_specular)
 	s.set_shader_parameter("uv_scale", m.uv1_scale)
+	if finish:
+		var look: Dictionary = FINISHES[finish]
+		s.set_shader_parameter("pattern", load(PATTERNS % look.pattern) if look.has("pattern") else null)
+		s.set_shader_parameter("coat", look.get("coat", Color.WHITE))
+		s.set_shader_parameter("pattern_scale", 1.0 / look.get("tile", .25))
+		s.set_shader_parameter("coat_metal", look.get("metal", 0.0))
+		s.set_shader_parameter("coat_rough", look.get("rough", .7))
 	return s
 
 
