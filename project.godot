@@ -38,6 +38,7 @@ textures/default_filters/anisotropic_filtering_level=3
 Settings="*res://scripts/settings.gd"
 Profile="*res://scripts/profile.gd"
 Sfx="*res://scripts/view/sfx.gd"
+Updates="*res://scripts/updates.gd"
 
 [navigation]
 
