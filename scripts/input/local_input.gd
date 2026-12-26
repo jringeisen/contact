@@ -123,6 +123,7 @@ func command(_delta: float) -> PlayerCommand:
 		c.slide = _slide_queued
 		c.reload = _reload_queued
 		c.grenade = Input.is_physical_key_pressed(KEY_G)
+		c.special = Input.is_physical_key_pressed(KEY_F)
 		c.melee = _melee_queued
 		c.reward = _rewards.pop_front() if _rewards else 0
 	else:

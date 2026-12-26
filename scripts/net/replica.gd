@@ -26,7 +26,8 @@ var _later: Array = []  ## [tick, Callable], events waiting until they are seen 
 
 # Only the host may do these.
 func respawn(_s: Soldier) -> void: pass
-func throw_grenade(_by: Soldier, _from: Vector3, _speed: Vector3, _fuse: float) -> void: pass
+func throw_grenade(_by: Soldier, _from: Vector3, _speed: Vector3, _fuse: float, _kind := "frag") -> void: pass
+func go_off(_kind: String, _at: Vector3, _by: Soldier) -> void: pass
 func explode(_at: Vector3, _by: Soldier, _rule := {}, _how := "grenade", _spare := false) -> void: pass
 func use_reward(_s: Soldier, _kind: int) -> void: pass
 func hurt_support(_sup: Support, _amount: float, _by: Soldier) -> void: pass
@@ -87,6 +88,8 @@ func at_tick(t: int, what: Callable) -> void:
 
 func spawn_soldier(s: Soldier, life: int, at: Vector3, yaw: float, guns: Array) -> void:
 	s.carry_next(guns)
+	s.next_kit = {}
+	s.kit = guns[2]
 	if s == me:
 		_guesses.clear()
 		s.spawn(at, yaw)
@@ -113,8 +116,8 @@ func fall(s: Soldier) -> void:
 		_guesses.clear()
 
 
-func show_grenade(by: Soldier, from: Vector3, speed: Vector3, fuse: float) -> void:
-	super.throw_grenade(by, from, speed, fuse)
+func show_grenade(by: Soldier, from: Vector3, speed: Vector3, fuse: float, kind: String) -> void:
+	super.throw_grenade(by, from, speed, fuse, kind)
 
 
 ## The player's own flies at once, ahead of the host's word, like the shot itself.
@@ -188,11 +191,26 @@ func show_falling(at: Vector3, lands: int, by: Soldier, kind: int) -> void:
 
 
 func show_blast(at: Vector3, size: float) -> void:
-	for g in grenades:
-		if g.fuse < .5 and g.global_position.distance_to(at) < 4.0:
-			_remove(g)
-			break
+	_take_grenade("frag", at)
 	exploded.emit(at, size)
+
+
+func show_smoke(at: Vector3, began: int) -> void:
+	_take_grenade("smoke", at)
+	start_smoke(at, began)
+
+
+func show_flash(at: Vector3) -> void:
+	_take_grenade("flash", at)
+	flash_burst.emit(at)
+
+
+## The one that has just gone off here.
+func _take_grenade(kind: String, at: Vector3) -> void:
+	for g in grenades:
+		if g.kind == kind and g.fuse < .5 and g.global_position.distance_to(at) < 4.0:
+			_remove(g)
+			return
 
 
 func _remove(g: Grenade) -> void:
@@ -221,6 +239,7 @@ func _physics_process(delta: float) -> void:
 		elif r.step(self, delta) or r.flown > Rocket.LEVEL_EDGE:
 			r.met = true
 			r.behind = 0.0
+	_clear_eyes(delta)
 	falling = falling.filter(func(f: Support.Falling) -> bool: return f.lands > _view)
 	if over:
 		return
@@ -268,7 +287,7 @@ func _show_others() -> void:
 			p = q if k >= .5 else p
 			q = p
 		var st := s.state
-		for key: String in ["on_floor", "sprinting", "move", "slot", "action", "reload_total", "action_total"]:
+		for key: String in ["on_floor", "sprinting", "move", "slot", "action", "reload_total", "action_total", "special_held"]:
 			st.set(key, p[key])
 		var since: float = maxf(0, _view - a.tick) * TICK
 		st.reload_left = maxf(0.0, p.reload_left - since)

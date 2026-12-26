@@ -29,7 +29,9 @@ static var _materials := {}  ## model -> one material per surface
 
 var model: String  ## its name in models/
 var hands: Array[HandModel] = []  ## left, right
-var _skeleton: Skeleton3D
+var skeleton: Skeleton3D
+var mesh: MeshInstance3D
+var _gear: Array[Node] = []
 var _bones := {}
 var _undo := {}  ## bone -> takes a point from the modelled pose into that bone's own space
 
@@ -38,10 +40,10 @@ func _init(p_side: String) -> void:
 	model = Sides.ALL[p_side].model
 	var scene: Node = load("res://models/%s.glb" % model).instantiate()
 	add_child(scene)
-	_skeleton = scene.find_children("*", "Skeleton3D", true, false)[0]
-	for i in _skeleton.get_bone_count():
-		_bones[_skeleton.get_bone_name(i)] = i
-	var mesh: MeshInstance3D = scene.find_children("*", "MeshInstance3D", true, false)[0]
+	skeleton = scene.find_children("*", "Skeleton3D", true, false)[0]
+	for i in skeleton.get_bone_count():
+		_bones[skeleton.get_bone_name(i)] = i
+	mesh = scene.find_children("*", "MeshInstance3D", true, false)[0]
 	if not _materials.has(model):
 		_materials[model] = [_baked(model)] if ResourceLoader.exists("res://models/%s_color.png" % model) else [Materials.file_colours(_cloth()), Materials.file_colours(_smooth()), _patches(model)]
 	for i in mesh.mesh.get_surface_count():
@@ -69,10 +71,25 @@ func _init(p_side: String) -> void:
 		_undo[bone] = (_undo[bone] as Transform3D).affine_inverse()
 
 
+## Puts on {kind: id} in place of what was bought before.
+func wear(gear: Dictionary) -> void:
+	for n in _gear:
+		n.queue_free()
+	_gear = GearView.dress(self, gear)
+
+
+## The number that the model's corners know a bone by.
+func bone_in_skin(bone: String) -> int:
+	for i in mesh.skin.get_bind_count():
+		if mesh.skin.get_bind_name(i) == bone or (mesh.skin.get_bind_name(i) == "" and mesh.skin.get_bind_bone(i) == _bones[bone]):
+			return i
+	return -1
+
+
 ## Puts a bone where `to` says, given in this node's space.
 func place(bone: String, to: Transform3D) -> void:
 	var i: int = _bones[bone]
-	_skeleton.set_bone_pose(i, to * _undo[bone] * _skeleton.get_bone_rest(i))
+	skeleton.set_bone_pose(i, to * _undo[bone] * skeleton.get_bone_rest(i))
 
 
 ## A limb segment hanging down -y from `from`, with `front` as its -z side.

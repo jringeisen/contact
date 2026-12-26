@@ -35,6 +35,7 @@ var rifle: RifleModel  ## the gun in hand, rifle or pistol
 
 var _guns: Array[RifleModel] = []
 var _shown: Array[WeaponStats] = []  ## what those are models of
+var _worn := {}  ## the gear that is on
 var _body: SoldierBody
 var _root := Node3D.new()
 var _pelvis := Node3D.new()
@@ -87,6 +88,7 @@ func setup(s: Soldier, p_effects: Effects, side: String, enemy := false) -> void
 	_grenade.hide()
 	_root.add_child(_body)
 	_take_guns()
+	_dress()
 	_add_joints()
 	s.fired.connect(func(_from: Vector3, hits: Array) -> void:
 		_recoil = 1.0
@@ -176,6 +178,16 @@ func _take_guns() -> void:
 	_take_gun()
 
 
+## Puts on the gear in the kit, which can change at a spawn as well.
+func _dress() -> void:
+	if soldier.kit.get("gear", {}) == _worn:
+		return
+	_worn = soldier.kit.gear.duplicate()
+	_body.wear(_worn)
+	if is_node_ready():
+		Materials.light(_body)
+
+
 func _take_gun() -> void:
 	rifle = _guns[soldier.state.slot]
 	for g in _guns:
@@ -259,6 +271,7 @@ func _process(delta: float) -> void:
 		_rise()
 	if _shown != soldier.guns:
 		_take_guns()
+	_dress()
 	global_position = soldier.get_global_transform_interpolated().origin
 	var vel := soldier.velocity
 	var flat := Vector3(vel.x, 0, vel.z)
@@ -559,6 +572,8 @@ func _hold(delta: float, left: Vector3, right: Vector3, chest: Transform3D) -> v
 				break
 			hands[0].position += rifle.basis.z * (short + .004)
 	_grenade.visible = soldier.holds_grenade() and _toss > .3
+	if _grenade.visible:
+		_grenade.kind = soldier.held_kind()
 	_grenade.show_pin(st.action == PlayerState.Act.COOK and st.action_time() < GrenadeModel.PIN_OUT)
 	# A reload cut short, or another gun, does not make the hand jump.
 	var hand_at := chest.affine_inverse() * hands[0].position

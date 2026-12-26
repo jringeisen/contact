@@ -11,6 +11,9 @@ signal spawned(soldier: Soldier)
 signal finished(winner: int)
 signal point_changed(point: ControlPoint, team: int, by: Array)  ## team is -1 when it was only lost; `by` stood on it
 signal grenade_thrown(grenade: Grenade)
+signal smoke_began(smoke: Smoke)
+signal flash_burst(at: Vector3)
+signal blinded(soldier: Soldier, seconds: float)
 signal exploded(at: Vector3, size: float)  ## size 1 is a frag grenade
 signal reward_earned(soldier: Soldier, kind: int)
 signal support_called(sup: Support)
@@ -28,6 +31,7 @@ var level: Level
 var soldiers: Array[Soldier] = []
 var brains := {}  ## Soldier -> object with command(delta) -> PlayerCommand
 var grenades: Array[Grenade] = []  ## live ones
+var smokes: Array[Smoke] = []
 var rockets: Array[Rocket] = []  ## in the air
 var supports: Array[Support] = []  ## called in and not over yet
 var falling: Array = []  ## Support.Falling
@@ -54,6 +58,15 @@ func add_soldier(p_name: String, team: int, bot: bool, weapon: WeaponStats = nul
 	past[s] = []
 	add_child(s)
 	return s
+
+
+## Gives someone what they brought to this round, boosts included.
+func outfit(s: Soldier, kit: Dictionary) -> void:
+	s.kit = kit
+	for id: String in kit.get("boosts", []):
+		var extra: Dictionary = Shop.boost(id).get("rewards", {})
+		for kind: String in extra:
+			s.state.rewards[int(kind)] += int(extra[kind])
 
 
 ## One of Modes.ALL. Set before anyone spawns, once there is a level.
@@ -98,6 +111,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _step(delta: float) -> void:
+	_clear_eyes(delta)
 	for s in soldiers:
 		if s.state.alive:
 			var brain = brains.get(s)
@@ -138,7 +152,7 @@ func _step(delta: float) -> void:
 	for g: Grenade in grenades.duplicate():
 		if g.step(delta):
 			grenades.erase(g)
-			explode(g.global_position, g.thrower)
+			go_off(g.kind, g.global_position, g.thrower)
 			g.queue_free()
 
 
@@ -164,8 +178,9 @@ func _step_points(delta: float) -> void:
 		finished.emit(0 if score[0] > score[1] else 1)
 
 
-func throw_grenade(by: Soldier, from: Vector3, speed: Vector3, fuse: float) -> void:
+func throw_grenade(by: Soldier, from: Vector3, speed: Vector3, fuse: float, kind := "frag") -> void:
 	var g := Grenade.new()
+	g.kind = kind
 	g.thrower = by
 	g.fuse = fuse
 	g.velocity = speed
@@ -174,6 +189,55 @@ func throw_grenade(by: Soldier, from: Vector3, speed: Vector3, fuse: float) -> v
 	g.reset_physics_interpolation()
 	grenades.append(g)
 	grenade_thrown.emit(g)
+
+
+## What a grenade does when its time is up.
+func go_off(kind: String, at: Vector3, by: Soldier) -> void:
+	match kind:
+		"smoke":
+			start_smoke(at + Vector3.UP * .9 if clear(at, at + Vector3.UP * 1.1) else at, tick)
+		"flash":
+			_flash(at, by)
+		_:
+			explode(at, by)
+
+
+func start_smoke(at: Vector3, began: int) -> void:
+	var s := Smoke.new(at, began)
+	s.fit(get_world_3d())
+	smokes.append(s)
+	smoke_began.emit(s)
+
+
+## Whether smoke hides one place from another.
+func smoky(from: Vector3, to: Vector3) -> bool:
+	for s in smokes:
+		if s.hides(from, to, now()):
+			return true
+	return false
+
+
+## Blinds enemies who can see it, and whoever threw it: longer close by and looking at it.
+func _flash(at: Vector3, by: Soldier) -> void:
+	flash_burst.emit(at)
+	var rule := Shop.grenade("flash")
+	for s in soldiers:
+		if not s.state.alive or (s.state.team == by.state.team and s != by):
+			continue
+		var to := at - s.eye()
+		if to.length() > rule.radius_m or not clear(s.eye(), at + Vector3.UP * .1) or smoky(s.eye(), at):
+			continue
+		var facing := clampf((-s.view_basis().z).dot(to.normalized()) * 1.4 + .3, rule.from_behind, 1.0)
+		var near := 1.0 - .7 * smoothstep(rule.full_m, rule.radius_m, to.length())
+		s.state.blind = maxf(s.state.blind, rule.blind_s * facing * near)
+		blinded.emit(s, s.state.blind)
+
+
+## Eyes recover, and old smoke blows away.
+func _clear_eyes(delta: float) -> void:
+	for s in soldiers:
+		s.state.blind = maxf(0.0, s.state.blind - delta)
+	smokes = smokes.filter(func(s: Smoke) -> bool: return not s.over(now()))
 
 
 ## Fires what is in the launcher in hand. It leaves from the eye, so that it goes where the sights point.

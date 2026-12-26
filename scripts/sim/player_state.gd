@@ -78,6 +78,9 @@ var slot := 0  ## gun in hand: 0 rifle, 1 pistol
 var stowed_ammo := 0  ## rounds in the gun not in hand
 var stowed_reserve := 0
 var grenades := 0
+var specials := 0  ## smoke or flash grenades, whichever is in the kit
+var special_held := false  ## the one in the hand is that, not a frag
+var blind := 0.0  ## seconds until the eyes recover from a flash
 var fuse := 0.0  ## time left on a grenade held with its pin out
 var action := Act.NONE
 var action_left := 0.0
@@ -117,5 +120,5 @@ func to_dict() -> Dictionary:
 		"crouch": crouch_amount, "sprint": sprinting, "hp": health, "alive": alive,
 		"ammo": ammo, "reserve": reserve, "aim": aim_amount, "reload": reload_left,
 		"shots": shots_fired, "kills": kills, "deaths": deaths,
-		"slot": slot, "stowed": [stowed_ammo, stowed_reserve], "nades": grenades, "act": action, "act_left": action_left, "act_total": action_total,
+		"slot": slot, "stowed": [stowed_ammo, stowed_reserve], "nades": grenades, "specials": specials, "act": action, "act_left": action_left, "act_total": action_total,
 	}

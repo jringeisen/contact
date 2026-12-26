@@ -37,6 +37,8 @@ var weapon: WeaponStats  ## the gun in hand
 var guns: Array[WeaponStats] = []  ## rifle, then pistol or rocket launcher
 var next_weapon: WeaponStats  ## rifle to swap in at the next spawn
 var next_sidearm: WeaponStats
+var kit := {}  ## what goes with the guns, see Shop
+var next_kit := {}  ## the same, from the next spawn on; its boosts are not used
 var game: Node  ## the Match, which owns scoring
 var born := 0  ## the tick of the last spawn
 var life := 0  ## counts spawns, so late messages about an earlier life can be told apart
@@ -95,6 +97,20 @@ func view_basis() -> Basis:
 	return Basis.from_euler(Vector3(state.pitch, state.yaw, 0))
 
 
+func max_health() -> float:
+	return PlayerState.MAX_HEALTH + Shop.boosted(kit, "health")
+
+
+## What it carries in place of one frag: "smoke" or "flash", or "frag" if nothing.
+func special_kind() -> String:
+	return kit.get("throw", "frag")
+
+
+## The kind of grenade in the hand.
+func held_kind() -> String:
+	return special_kind() if state.special_held else "frag"
+
+
 func spawn(at: Vector3, yaw: float) -> void:
 	life += 1
 	if next_weapon:
@@ -103,16 +119,23 @@ func spawn(at: Vector3, yaw: float) -> void:
 	if next_sidearm:
 		guns[1] = next_sidearm
 		next_sidearm = null
+	if next_kit:
+		next_kit["boosts"] = kit.get("boosts", [])
+		kit = next_kit
+		next_kit = {}
 	weapon = guns[0]
 	state.slot = 0
 	state.stowed_ammo = guns[1].magazine
 	state.stowed_reserve = guns[1].reserve
-	state.grenades = int(Armory.equipment("frag").carried)
+	state.specials = 1 if Shop.grenade(special_kind()) else 0
+	state.special_held = false
+	state.blind = 0.0
+	state.grenades = int(Armory.equipment("frag").carried) - state.specials + Shop.boosted(kit, "frags")
 	state.action = PlayerState.Act.NONE
 	state.action_left = 0.0
 	_melee_ask = 0.0
 	_burst_left = 0
-	state.health = PlayerState.MAX_HEALTH
+	state.health = max_health()
 	state.alive = true
 	state.damaged_by.clear()
 	state.since_damage = 99.0
@@ -169,8 +192,8 @@ func step(cmd: PlayerCommand, delta: float) -> void:
 	state.eye_before = eye_now
 	state.since_damage += delta
 	if state.since_damage > REGEN_DELAY:
-		state.health = minf(PlayerState.MAX_HEALTH, state.health + REGEN_RATE * delta)
-		if state.health == PlayerState.MAX_HEALTH:
+		state.health = minf(max_health(), state.health + REGEN_RATE * delta)
+		if state.health == max_health():
 			state.damaged_by.clear()
 	state.position = global_position
 	state.velocity = velocity
@@ -179,8 +202,9 @@ func step(cmd: PlayerCommand, delta: float) -> void:
 ## Switching guns, grenades and melee. Starting one drops any reload under way.
 func _step_action(cmd: PlayerCommand, delta: float) -> void:
 	_melee_ask = MELEE_MEMORY if cmd.melee else maxf(0.0, _melee_ask - delta)
-	var pull := cmd.grenade and not _had_grenade_down
-	_had_grenade_down = cmd.grenade
+	var special := cmd.special and state.specials > 0
+	var pull := (cmd.grenade or special) and not _had_grenade_down
+	_had_grenade_down = cmd.grenade or cmd.special
 	if state.move == PlayerState.Move.LADDER:  # both hands are on it
 		_melee_ask = 0.0
 		return
@@ -188,10 +212,10 @@ func _step_action(cmd: PlayerCommand, delta: float) -> void:
 		if _melee_ask > 0.0:
 			_melee_ask = 0.0
 			_begin(PlayerState.Act.MELEE, Armory.equipment("melee").time_s)
-		elif pull and state.grenades > 0:
-			var frag := Armory.equipment("frag")
-			state.fuse = frag.fuse_s
-			_begin(PlayerState.Act.COOK, frag.pin_s + frag.fuse_s)
+		elif pull and (special or state.grenades > 0):
+			state.special_held = special
+			state.fuse = Shop.fuse(held_kind())
+			_begin(PlayerState.Act.COOK, Armory.equipment("frag").pin_s + state.fuse)
 		elif cmd.slot != state.slot:
 			var up := guns[cmd.slot].draw_time
 			_begin(PlayerState.Act.SWITCH, up if up > 0.0 else SWITCH_TIME[cmd.slot])
@@ -210,7 +234,7 @@ func _step_action(cmd: PlayerCommand, delta: float) -> void:
 				state.fuse -= delta
 				if state.fuse <= 0.0:
 					_blow_up_in_hand()
-				elif not cmd.grenade:
+				elif not (cmd.special if state.special_held else cmd.grenade):
 					_begin(PlayerState.Act.THROW, Armory.equipment("frag").throw_s)
 			return
 		PlayerState.Act.THROW:  # the arm swings first; the grenade leaves the hand on the way
@@ -253,11 +277,18 @@ func _swap() -> void:
 	_click = 0.0
 
 
+func _spend_grenade() -> void:
+	if state.special_held:
+		state.specials -= 1
+	else:
+		state.grenades -= 1
+
+
 func _blow_up_in_hand() -> void:
-	state.grenades -= 1
+	_spend_grenade()
 	state.action = PlayerState.Act.NONE
 	state.action_left = 0.0
-	game.explode(eye() + view_basis() * Vector3(-.2, -.1, -.4), self)
+	game.go_off(held_kind(), eye() + view_basis() * Vector3(-.2, -.1, -.4), self)
 
 
 ## Whether there is a grenade in the hand, pin out or not.
@@ -272,12 +303,12 @@ func holds_live_grenade() -> bool:
 
 
 func _throw(speed: Vector3) -> void:
-	state.grenades -= 1
+	_spend_grenade()
 	# From the left hand, unless that is inside a wall.
 	var from := eye()
 	var hand := from + view_basis() * Vector3(-.13, .055, -.50)
 	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, hand, LAYER_WORLD))
-	game.throw_grenade(self, from if hit else hand, speed, state.fuse)
+	game.throw_grenade(self, from if hit else hand, speed, state.fuse, held_kind())
 
 
 ## Hits the nearest enemy within reach in front.
@@ -579,7 +610,7 @@ func save() -> Array:
 		st.stowed_ammo, st.stowed_reserve, st.grenades, st.action, st.action_left, st.action_total, st.fuse,
 		st.aim_amount, st.reload_left, st.reload_total, st.fire_cooldown, st.sprint_lock, st.bloom, st.shots_fired,
 		_was_firing, _click, _burst_left, _melee_ask, _had_grenade_down,
-		_had_sprint_down, st.reload_loaded, st.spray, st.since_shot, st.eye_before, st.sprint_wait] + st.movement()
+		_had_sprint_down, st.reload_loaded, st.spray, st.since_shot, st.eye_before, st.sprint_wait, st.specials, st.special_held] + st.movement()
 
 
 func load_save(d: Array) -> void:
@@ -619,7 +650,9 @@ func load_save(d: Array) -> void:
 	st.since_shot = d[30]
 	st.eye_before = d[31]
 	st.sprint_wait = d[32]
-	st.load_movement(d.slice(33))
+	st.specials = d[33]
+	st.special_held = d[34]
+	st.load_movement(d.slice(35))
 	weapon = guns[st.slot]
 	_set_height(height())
 
@@ -652,13 +685,15 @@ func place(at: Vector3, alive: bool) -> void:
 	_set_height(height())
 
 
-## The guns carried, plainly enough to send: [[id, build], [id, build]].
+## The guns and kit carried, plainly enough to send: [[id, build], [id, build], kit].
 func loadout() -> Array:
-	return guns.map(func(g: WeaponStats) -> Array: return [g.id, g.build])
+	return guns.map(func(g: WeaponStats) -> Array: return [g.id, g.build]) + [kit]
 
 
-## Carries these from the next spawn on.
+## Carries these from the next spawn on. Boosts are only given at the start of a round.
 func carry_next(p_loadout: Array) -> void:
 	var now := loadout()
 	next_weapon = null if p_loadout[0] == now[0] else WeaponStats.from_table(p_loadout[0][0], p_loadout[0][1])
 	next_sidearm = null if p_loadout[1] == now[1] else WeaponStats.from_table(p_loadout[1][0], p_loadout[1][1])
+	if p_loadout.size() > 2:
+		next_kit = p_loadout[2].duplicate()

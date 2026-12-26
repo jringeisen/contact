@@ -4,7 +4,7 @@ extends RefCounted
 ## the host, and the state of the match back.
 
 const SEND_AGAIN := 8  ## commands in each packet, so one lost packet loses nothing
-const FLAGS := ["fire", "aim", "sprint", "crouch", "jump", "reload", "grenade", "melee", "jump_held", "slide"]
+const FLAGS := ["fire", "aim", "sprint", "crouch", "jump", "reload", "grenade", "melee", "jump_held", "slide", "special"]
 
 
 ## `commands` is [[number, PlayerCommand], ...] with numbers one apart.
@@ -74,7 +74,7 @@ static func pack_match(round_id: int, m: Match, me: Soldier, done: int) -> Packe
 	b.put_u8(m.soldiers.size())
 	for s in m.soldiers:
 		var st := s.state
-		b.put_u8(int(st.alive) | int(st.on_floor) << 1 | int(st.sprinting) << 2 | st.slot << 3 | st.action << 4)
+		b.put_u8(int(st.alive) | int(st.on_floor) << 1 | int(st.sprinting) << 2 | st.slot << 3 | st.action << 4 | int(st.special_held) << 7)
 		b.put_float(st.position.x)
 		b.put_float(st.position.y)
 		b.put_float(st.position.z)
@@ -105,7 +105,7 @@ static func unpack_match(data: PackedByteArray, round_id: int, count: int) -> Di
 	b.get_u8()
 	for i in count:
 		var bits := b.get_u8()
-		var row := {"alive": bits & 1 == 1, "on_floor": bits & 2 == 2, "sprinting": bits & 4 == 4, "slot": bits >> 3 & 1, "action": mini(bits >> 4, PlayerState.Act.MELEE)}
+		var row := {"alive": bits & 1 == 1, "on_floor": bits & 2 == 2, "sprinting": bits & 4 == 4, "slot": bits >> 3 & 1, "action": mini(bits >> 4 & 7, PlayerState.Act.MELEE), "special_held": bits & 128 == 128}
 		row.position = Vector3(b.get_float(), b.get_float(), b.get_float())
 		row.velocity = Vector3(b.get_half(), b.get_half(), b.get_half())
 		for key: String in ["yaw", "pitch", "reload_left", "reload_total", "action_left", "action_total"]:

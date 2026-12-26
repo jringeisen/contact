@@ -22,11 +22,12 @@ var _hit_age := 9.0
 var _flash := 0.0  ## just been hurt
 var _beat := 0.0  ## until the next heartbeat
 var _hurts := []  ## [world position, age, damage]
-var _feed := []  ## [killer, victim, killer team, victim team, how, age]
+var _feed := []  ## [killer, victim, killer team, victim team, how, age, stars on the gun]
 var _awards := []  ## [text, money, age]
 var _levels := []  ## [title, detail, age], shown one at a time
 var _alerts := []  ## [text, good for us, age]
 var _killer := ""
+var _killer_stars := 0  ## on the gun that did it
 var _notice := ""
 var _notice_age := 9.0
 var _meter := 0.0  ## how plainly the energy shows
@@ -53,9 +54,10 @@ func setup(p_match: Match, s: Soldier, cam: Camera3D, p_input: LocalInput) -> vo
 				_hit_age = 0.0
 			Sfx.play_ui(["hitmarker", "hit_head", "killmarker", "kill_head"][int(head) + 2 * int(lethal)], -4 if head or lethal else -8))
 	game.killed.connect(func(victim: Soldier, killer: Soldier, head: bool, how: String) -> void:
-		_feed.push_front([killer.state.name, victim.state.name, killer.state.team, victim.state.team, how if how != "shot" else ("headshot" if head else "shot"), 0.0])
+		_feed.push_front([killer.state.name, victim.state.name, killer.state.team, victim.state.team, how if how != "shot" else ("headshot" if head else "shot"), 0.0, _stars_of(killer) if how == "shot" else 0])
 		_feed.resize(mini(_feed.size(), 5))
 		if victim == soldier:
+			_killer_stars = _stars_of(killer) if how == "shot" else 0
 			var cause: String = {"airstrike": "airstrike", "helicopter": "helicopter", "barrage": "barrage", "rocket": "rocket"}.get(how, "")
 			if killer == soldier:
 				_killer = "your own %s" % (cause if cause else "grenade")
@@ -121,6 +123,10 @@ func notice(what: String) -> void:
 func award(what: String, cash: int) -> void:
 	_awards.push_front([what, cash, 0.0])
 	_awards.resize(mini(_awards.size(), 4))
+
+
+func spend(what: String, cash: int) -> void:
+	award(what, -cash)
 
 
 func level_up(gun: String, level: int, unlocks: Array) -> void:
@@ -192,7 +198,7 @@ func _look_around() -> void:
 		var reach := NAME_REACH * (soldier.weapon.zoom if soldier.looks_through_scope() else 1.0)
 		var ray := PhysicsRayQueryParameters3D.create(eye, eye + soldier.view_basis() * Vector3.FORWARD * reach, Soldier.LAYER_WORLD | Soldier.LAYER_SOLDIER, [soldier.get_rid()])
 		var hit := space.intersect_ray(ray)
-		if hit and hit.collider is Soldier:
+		if hit and hit.collider is Soldier and not game.smoky(eye, hit.position):
 			_pointed = hit.collider
 
 
@@ -224,7 +230,8 @@ func _draw() -> void:
 		return
 	var st := soldier.state
 	var c := size / 2
-	_draw_health(st)  # first, so that its red never covers anything
+	_draw_blind(st)
+	_draw_health(st)  # early, so that its red never covers anything
 	_draw_tags()
 	if st.alive:
 		if soldier.looks_through_scope():
@@ -241,6 +248,8 @@ func _draw() -> void:
 			_text(c + Vector2(0, 104), "Let go to call in the airstrike.  Right click cancels" if input.strike_ok else "Point at the ground", 20, INK if input.strike_ok else ENEMY, HORIZONTAL_ALIGNMENT_CENTER)
 	else:
 		_text(c + Vector2(0, -30), "Killed by %s" % _killer, 34, INK, HORIZONTAL_ALIGNMENT_CENTER, true)
+		if _killer_stars:
+			_stars(c + Vector2(0, -78), _killer_stars, 11, GOLD)
 		_text(c + Vector2(0, 8), "Back in %d" % ceili(st.respawn_in), 22, INK, HORIZONTAL_ALIGNMENT_CENTER)
 	_draw_awards(c)
 	if _hit > 0:
@@ -299,13 +308,15 @@ func _draw_tags() -> void:
 func _draw_pointed(c: Vector2) -> void:
 	if _pointed and _pointed.state.alive and _pointed.state.team != soldier.state.team:
 		_text(c + Vector2(0, -44 if soldier.state.aim_amount > .5 else 52), _pointed.state.name, 18, ENEMY, HORIZONTAL_ALIGNMENT_CENTER, true)
+		if _stars_of(_pointed):
+			_stars(c + Vector2(0, -70 if soldier.state.aim_amount > .5 else 66), _stars_of(_pointed), 7, GOLD)
 
 
 ## Time left on a grenade held with its pin out.
 func _draw_fuse(c: Vector2, st: PlayerState) -> void:
 	if st.action != PlayerState.Act.COOK:
 		return
-	var left: float = st.fuse / Armory.equipment("frag").fuse_s
+	var left: float = st.fuse / Shop.fuse(soldier.held_kind())
 	draw_arc(c, 34, 0, TAU, 48, SHADE, 6, true)
 	draw_arc(c, 34, -PI / 2, -PI / 2 + TAU * left, 48, ENEMY if left < .4 else GOLD, 4, true)
 
@@ -313,7 +324,7 @@ func _draw_fuse(c: Vector2, st: PlayerState) -> void:
 ## Points at any grenade close enough to hurt.
 func _draw_grenades(c: Vector2) -> void:
 	for g in game.grenades:
-		if g.thrower != soldier and g.thrower.state.team == soldier.state.team:
+		if g.kind != "frag" or (g.thrower != soldier and g.thrower.state.team == soldier.state.team):
 			continue
 		var to := g.global_position - soldier.global_position
 		if to.length() > GRENADE_NEAR:
@@ -396,6 +407,41 @@ func _grenade_icon(at: Vector2, r: float, color: Color) -> void:
 	draw_line(at + Vector2(r * .2, -r * 1.4), at + Vector2(r * 1.05, -r * .75), color, r * .28, true)
 
 
+## A smoke grenade, or a flash grenade with holes in its side.
+func _can_icon(at: Vector2, r: float, color: Color, holes: bool) -> void:
+	draw_rect(Rect2(at + Vector2(-r * .62, -r * .95), Vector2(r * 1.24, r * 2.0)), color)
+	draw_rect(Rect2(at + Vector2(-r * .30, -r * 1.55), Vector2(r * .60, r * .5)), color)
+	draw_line(at + Vector2(r * .2, -r * 1.5), at + Vector2(r * 1.05, -r * .75), color, r * .28, true)
+	if holes:
+		for y: float in [-.35, .5]:
+			for x: float in [-.28, .28]:
+				draw_circle(at + Vector2(x, y) * r, r * .17, Color(0, 0, 0, .8), true, -1, true)
+	else:
+		draw_rect(Rect2(at + Vector2(-r * .62, r * .1), Vector2(r * 1.24, r * .3)), Color(0, 0, 0, .7))
+
+
+## White after a flash, clearing slowly.
+func _draw_blind(st: PlayerState) -> void:
+	if st.blind > 0.0 and st.alive:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(1, 1, 1, .97 * pow(clampf(st.blind / 1.8, 0, 1), .8)))
+
+
+## How often the gun in someone's hand has been started over, see Shop.
+func _stars_of(s: Soldier) -> int:
+	return int(s.weapon.build.get("stars", 0))
+
+
+## A star with the number beside it, if more than one, round a place.
+func _stars(at: Vector2, n: int, r: float, color: Color) -> void:
+	if n > 1:
+		at.x -= r
+		_text(at + Vector2(r * 1.4, r * .75), str(n), roundi(r * 2.1), color, HORIZONTAL_ALIGNMENT_LEFT, true)
+	var shape := PackedVector2Array()
+	for i in 10:
+		shape.append(at + Vector2.UP.rotated(i * PI / 5) * (r if i % 2 == 0 else r * .42))
+	draw_colored_polygon(shape, color)
+
+
 func _draw_crosshair(c: Vector2, st: PlayerState) -> void:
 	var alpha := 1.0 - clampf(st.aim_amount * 2.2, 0, 1)
 	if st.sprinting or alpha <= 0 or st.busy():
@@ -437,7 +483,7 @@ func _draw_awards(c: Vector2) -> void:
 	for a: Array in _awards:
 		var fade := clampf((Tuning.feedback().popup_s - a[2]) * 2, 0, 1)
 		var pop := roundi(10 * (1 - smoothstep(0, .12, a[2])))
-		_text(Vector2(c.x + 90, y), "+%s" % Money.text(a[1]), 24 + pop, Color(GOLD, fade), HORIZONTAL_ALIGNMENT_LEFT, true)
+		_text(Vector2(c.x + 90, y), ("+%s" if a[1] >= 0 else "−%s") % Money.text(absi(a[1])), 24 + pop, Color(GOLD if a[1] >= 0 else INK, fade), HORIZONTAL_ALIGNMENT_LEFT, true)
 		_text(Vector2(c.x + 180, y), a[0], 20, Color(INK, fade))
 		y += 30
 	if _levels:
@@ -457,6 +503,10 @@ func _draw_ammo(st: PlayerState) -> void:
 	_text(p + Vector2(0, -74), "%d   %s   %d" % [2 - st.slot, other.display_name, st.stowed_ammo], 17, Color(INK, .7), HORIZONTAL_ALIGNMENT_RIGHT)
 	for i in st.grenades:
 		_grenade_icon(p + Vector2(-8 - i * 26, -106), 8, Color(INK, .9))
+	if st.specials:
+		var at := p + Vector2(-8 - st.grenades * 26 - 10, -106)
+		_can_icon(at, 8, Color(INK, .9), soldier.special_kind() == "flash")
+		_text(at + Vector2(-16, 7), "F", 15, Color(INK, .7), HORIZONTAL_ALIGNMENT_RIGHT, true)
 	if st.reloading():
 		var w := 130.0
 		var at := Vector2(size.x / 2 - w / 2, size.y / 2 + 70)
@@ -477,7 +527,7 @@ func _draw_energy(c: Vector2, st: PlayerState) -> void:
 
 
 func _draw_health(st: PlayerState) -> void:
-	var hurt := 1.0 - st.health / PlayerState.MAX_HEALTH
+	var hurt := maxf(0.0, 1.0 - st.health / PlayerState.MAX_HEALTH)
 	var t := Tuning.feedback()
 	var strong: float = .62 * hurt + t.hurt_flash * _flash * _flash
 	if st.alive and st.health < t.heartbeat_below:
@@ -495,7 +545,7 @@ func _draw_health(st: PlayerState) -> void:
 			draw_polygon(PackedVector2Array(q), PackedColorArray([red, red, clear, clear]))
 	var at := Vector2(56, size.y - 62)
 	draw_rect(Rect2(at, Vector2(220, 7)), SHADE)
-	draw_rect(Rect2(at, Vector2(220 * st.health / PlayerState.MAX_HEALTH, 7)), INK if st.health > 35 else ENEMY)
+	draw_rect(Rect2(at, Vector2(220 * st.health / soldier.max_health(), 7)), INK if st.health > 35 else ENEMY)
 	_text(at + Vector2(0, -12), "%d" % ceili(st.health), 26, INK, HORIZONTAL_ALIGNMENT_LEFT, true)
 
 
@@ -521,4 +571,7 @@ func _draw_feed() -> void:
 		_text(Vector2(x, y), how, 15, Color(INK, .7 * a), HORIZONTAL_ALIGNMENT_RIGHT)
 		x -= _font.get_string_size(how, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 10
 		_text(Vector2(x, y), f[0], 18, col.call(f[2]), HORIZONTAL_ALIGNMENT_RIGHT)
+		if f[6]:
+			x -= _font.get_string_size(f[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 30
+			_stars(Vector2(x, y - 6), f[6], 7, Color(GOLD, a))
 		y += 27

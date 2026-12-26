@@ -1,6 +1,7 @@
 class_name ArmoryScreen
 extends Control
 ## Buy guns, choose which rifle and pistol to carry, and fit attachments and upgrades.
+## Everything else money buys is on the pages in ShopPages.
 
 signal closed
 
@@ -13,8 +14,8 @@ const PANEL := Color(.13, .145, .155)
 const PICKED := Color(.25, .27, .28)
 const ORANGE := Color(.86, .56, .17)
 
-const SLOTS := ["optic", "muzzle", "barrel", "grip", "magazine", "stock", "upgrades"]
-const SLOT_NAMES := {"optic": "Sight", "muzzle": "Muzzle", "barrel": "Barrel", "grip": "Grip", "magazine": "Magazine", "stock": "Stock", "upgrades": "Upgrades"}
+const SLOTS := ["optic", "muzzle", "barrel", "grip", "magazine", "stock", "upgrades", "finish", "prestige"]
+const SLOT_NAMES := {"optic": "Sight", "muzzle": "Muzzle", "barrel": "Barrel", "grip": "Grip", "magazine": "Magazine", "stock": "Stock", "upgrades": "Upgrades", "finish": "Finish", "prestige": "Prestige"}
 const STANDARD := {"optic": "Iron sights", "muzzle": "Standard muzzle", "barrel": "Standard barrel", "grip": "No grip", "magazine": "Standard magazine", "stock": "Standard stock"}
 
 ## Table key -> [name, true if a higher number is better]. Bullet speed is left
@@ -35,6 +36,9 @@ const SPECIAL := {
 
 var _gun := ""
 var _slot := "optic"
+var _section := "guns"  ## or a page of ShopPages
+var _shop := ShopPages.new(self)
+var _sections := HBoxContainer.new()
 var _hover := {}  ## a build being considered, shown in the stat bars
 var _money: Label
 var _guns := VBoxContainer.new()
@@ -75,8 +79,11 @@ func _ready() -> void:
 	top.add_theme_constant_override("separation", 28)
 	page.add_child(top)
 	var title := _label("Armory", 44)
-	title.size_flags_horizontal = SIZE_EXPAND_FILL
 	top.add_child(title)
+	_sections.add_theme_constant_override("separation", 8)
+	_sections.size_flags_horizontal = SIZE_EXPAND_FILL
+	_sections.size_flags_vertical = SIZE_SHRINK_CENTER
+	top.add_child(_sections)
 	_money = _label("", 32, GOLD)
 	top.add_child(_money)
 	var done := _button("Back", PANEL, close)
@@ -178,6 +185,8 @@ func _build_stage(parent: Control) -> void:
 func open() -> void:
 	_gun = Profile.equipped
 	_slot = "optic"
+	_section = "guns"
+	_shop.forget()
 	_hover = {}
 	_spin = .35
 	_tilt = .12
@@ -204,11 +213,27 @@ func _process(delta: float) -> void:
 func _refresh() -> void:
 	_money.text = Money.text(Profile.money)
 	_hover = {}
+	_show_sections()
+	_stats.visible = _section == "guns"
+	if _section != "guns":
+		_shop.show_page(_section)
+		return
 	_list_guns()
 	_show_gun()
 	_show_stats()
 	_show_tabs()
 	_show_options()
+
+
+func _show_sections() -> void:
+	_clear(_sections)
+	for id: String in ShopPages.SECTIONS:
+		var b := _button(ShopPages.SECTIONS[id], PICKED if id == _section else PANEL, func() -> void:
+			_section = id
+			_shop.forget()
+			_refresh())
+		b.custom_minimum_size = Vector2(120, 48)
+		_sections.add_child(b)
 
 
 func _clear(box: Node) -> void:
@@ -287,13 +312,14 @@ func _list_guns() -> void:
 		var row := Armory.weapon(id)
 		var state: Array
 		if id == Profile.carried(id):
-			state = ["Carrying, level %d" % Profile.level(id), 17, GOOD]
+			state = ["Carrying, level %d%s" % [Profile.level(id), ShopPages.stars(id)], 17, GOOD]
 		elif Profile.owns(id):
-			state = ["Owned, level %d" % Profile.level(id), 17, DIM]
+			state = ["Owned, level %d%s" % [Profile.level(id), ShopPages.stars(id)], 17, DIM]
 		else:
 			state = [Money.text(Armory.price(id)), 17, GOLD if Profile.money >= Armory.price(id) else DIM]
 		_guns.add_child(_card([[[row.name, 21, INK], [row.class, 15, DIM, true]], [state]], id == _gun, func() -> void:
 			_gun = id
+			_shop.forget()
 			if _slot not in _slots():
 				_slot = "optic"
 			_refresh()))
@@ -314,7 +340,7 @@ func _kind() -> String:
 
 ## The places something can be fitted on this gun.
 func _slots() -> Array:
-	return SLOTS.filter(func(slot: String) -> bool: return slot == "upgrades" or Armory.fitting(_gun, slot))
+	return SLOTS.filter(func(slot: String) -> bool: return slot in ["upgrades", "finish", "prestige"] or Armory.fitting(_gun, slot))
 
 
 func _show_gun() -> void:
@@ -325,6 +351,8 @@ func _show_gun() -> void:
 		_about.text += "\nGreen and red show how it compares with your %s." % Armory.weapon(Profile.carried(_gun)).name
 	_show_model(Profile.build(_gun))
 	_clear(_action)
+	if Profile.owns(_gun) and _slot in ["finish", "prestige"] and _shop.gun_action():
+		return
 	if not Profile.owns(_gun):
 		var price := Armory.price(_gun)
 		var short := price - Profile.money
@@ -358,6 +386,7 @@ func _show_gun() -> void:
 
 
 func _show_model(build: Dictionary) -> void:
+	_shop.clear_stage()
 	if _model:
 		_model.queue_free()
 	_model = RifleModel.new(true, _gun, build)
@@ -440,6 +469,7 @@ func _show_tabs() -> void:
 	for slot: String in _slots():
 		var b := _button(SLOT_NAMES[slot], PICKED if slot == _slot else PANEL, func() -> void:
 			_slot = slot
+			_shop.forget()
 			_refresh(), 17)
 		b.custom_minimum_size = Vector2(104, 42)
 		if fitted.has(slot):
@@ -447,6 +477,8 @@ func _show_tabs() -> void:
 		_tabs.add_child(b)
 	if not Profile.owns(_gun):
 		_note.text = "Buy this %s to fit attachments. They unlock as you level it up." % _kind()
+	elif _slot in ["finish", "prestige"]:
+		_note.text = _shop.gun_note()
 	elif _slot == "upgrades":
 		_note.text = "Pick one of each pair. You can change your mind at any time."
 	else:
@@ -455,6 +487,9 @@ func _show_tabs() -> void:
 
 func _show_options() -> void:
 	_clear(_options)
+	if _slot in ["finish", "prestige"]:
+		_shop.gun_options()
+		return
 	if _slot == "upgrades":
 		for m: Dictionary in Armory.table().marks:
 			var mark := str(int(m.mark))

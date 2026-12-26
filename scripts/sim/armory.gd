@@ -114,18 +114,24 @@ static func allowed(id: String, build: Variant) -> Dictionary:
 			var row := mark(m) if m is String else {}
 			if row:
 				out.marks[str(int(row.mark))] = m
+	if Shop.finish(build.get("finish")):
+		out.finish = build.finish
+	var stars: Variant = build.get("stars")
+	if stars is int and stars > 0:
+		out.stars = mini(stars, Shop.MOST_STARS)
 	return out
 
 
-## A rifle and a pistol from another computer, made safe: [[id, build], [id, build]].
+## A rifle, a pistol and a kit (see Shop) from another computer, made safe: [[id, build], [id, build], kit].
 static func allowed_loadout(guns: Variant) -> Array:
-	var out := [["m4", allowed("m4", null)], ["glock", allowed("glock", null)]]
-	if not guns is Array or guns.size() != 2:
+	var out := [["m4", allowed("m4", null)], ["glock", allowed("glock", null)], Shop.allowed_kit(null)]
+	if not guns is Array or guns.size() != 3:
 		return out
 	for i in 2:
 		var g: Variant = guns[i]
 		if g is Array and g.size() == 2 and g[0] is String and g[0] in for_sale("secondary" if i else "primary"):
 			out[i] = [g[0], allowed(g[0], g[1])]
+	out[2] = Shop.allowed_kit(guns[2])
 	return out
 
 

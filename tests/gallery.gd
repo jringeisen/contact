@@ -2,7 +2,7 @@ extends Node3D
 ## Close-up pictures of rifles on a plain background.
 ## GALLERY_VIEWS=side,three picks the views; GALLERY_HANDS=right,hold puts hands on the gun,
 ## the right one's hold and then the left one's (- for none).
-## Run: godot --path . res://tests/gallery.tscn -- <folder> [gun[:attachment,attachment...]] ...
+## Run: godot --path . res://tests/gallery.tscn -- <folder> [gun[:attachment,attachment,finish...]] ...
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -29,9 +29,13 @@ func _ready() -> void:
 		builds = PackedStringArray(Armory.for_sale())
 	for b: String in builds:
 		var fitted := {}
+		var finish := ""
 		for a: String in b.get_slice(":", 1).split(",") if ":" in b else []:
-			fitted[Armory.attachment(a).slot] = a
-		var gun := RifleModel.new(true, b.get_slice(":", 0), {"attachments": fitted})
+			if Shop.finish(a):
+				finish = a
+			else:
+				fitted[Armory.attachment(a).slot] = a
+		var gun := RifleModel.new(true, b.get_slice(":", 0), {"attachments": fitted, "finish": finish})
 		add_child(gun)
 		var holds := OS.get_environment("GALLERY_HANDS").split(",", false)
 		for i in holds.size():

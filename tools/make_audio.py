@@ -75,3 +75,8 @@ a = t(.55)
 save("radio", (nz(.55, 500, 3000) * .5 + np.sin(2 * np.pi * 900 * a) * (a < .12)) * np.exp(-a * 5), .45)
 a = t(1.2)
 save("alarm", np.tanh(3 * np.sin(2 * np.pi * np.where((a * 5).astype(int) % 2, 620, 820) * a)) * np.exp(-a * 1.2), .4, .1)
+# smoke and flash grenades: the can hissing, and ears ringing after a flash
+d = 2.6; a = t(d)
+save("smoke", nz(d, 1500, 9000) * (1 - np.exp(-a * 40)) * np.exp(-a * 1.5) + .8 * nz(d, 80, 500) * np.exp(-a * 9), .6, .4)
+d = 3.2; a = t(d)
+save("ring", (np.sin(2 * np.pi * 3900 * a) + .5 * np.sin(2 * np.pi * 4130 * a)) * (1 - np.exp(-a * 60)) * np.exp(-a * 1.3), .35, .3)
