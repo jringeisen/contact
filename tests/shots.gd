@@ -37,7 +37,7 @@ func _ready() -> void:
 		game.menu.show_credits()
 		await frames(4)
 		await save("credits")
-	for shot: Array in [["armory", "m4", "optic"], ["armory_ak47", "ak47", "muzzle"], ["armory_glock", "glock", "optic"], ["armory_buy", "m82", "upgrades"], ["armory_famas", "famas", "optic"], ["armory_m24", "m24", "optic"], ["armory_glock18", "glock18", "muzzle"]]:
+	for shot: Array in [["armory", "m4", "optic"], ["armory_ak47", "ak47", "muzzle"], ["armory_glock", "glock", "optic"], ["armory_buy", "m82", "upgrades"], ["armory_famas", "famas", "optic"], ["armory_m24", "m24", "optic"], ["armory_glock18", "glock18", "muzzle"], ["armory_rpg7", "rpg7", "upgrades"]]:
 		if shot[0] in only:
 			game.menu.hide()
 			game.armory.open()
@@ -231,6 +231,64 @@ func _ready() -> void:
 				game.effects.impact(Vector3(-28, 1.4, 8.2), Vector3.LEFT, "hard")
 			await frames([2, 6, 18][i])
 			await save("blast%d" % i)
+	if "rocket_heli" in only:  # up at an enemy helicopter, and what becomes of it
+		var foe: Soldier = game.current.soldiers[-1]
+		foe.state.rewards = [0, 0, 1, 0]
+		game.current.use_reward(foe, 2)
+		var sup: Support = game.current.supports[-1]
+		p.next_sidearm = WeaponStats.from_table("rpg7")
+		place.call(Vector3(-44.5, .05, 25), 0.0, .3)
+		game.input._slot = 1
+		game.input._aim_toggle = true
+		await frames(300)
+		while p.eye().distance_to(sup.place(game.current.tick)) > 60 or not game.current.clear(p.eye(), sup.place(game.current.tick + 40)):
+			p.state.health = 100
+			await frames(5)
+		var to := sup.place(game.current.tick + p.eye().distance_to(sup.place(game.current.tick)) / 115.0 * 60 + 2) - p.eye()
+		game.input.yaw = atan2(-to.x, -to.z)
+		game.input.pitch = atan2(to.y, Vector2(to.x, to.z).length())
+		await frames(2)
+		await save("rocket_heli0")
+		_click()
+		for i in 4:
+			await frames([7, 9, 14, 20][i])
+			await save("rocket_heli%d" % (i + 1))
+		game.input._aim_toggle = false
+	if "rocket" in only:  # one fired, on its way and going off, then others with a launcher
+		p.next_sidearm = WeaponStats.from_table("rpg7")
+		place.call(Vector3(-34, .05, 9.0), -PI / 2 - .1, .0)
+		_pose_enemy(Vector3(-14, .05, 11.0), PI / 2)
+		game.input._slot = 1
+		await frames(70)
+		_click()
+		for i in 5:
+			await frames([3, 5, 7, 14, 40][i])
+			await save("rocket%d" % i)
+		var other: Soldier = game.current.soldiers[-1]
+		other.next_sidearm = WeaponStats.from_table("rpg7")
+		_pose_enemy(Vector3(-22, .05, 12), .5)
+		var with := Launcher.new()
+		game.current.brains[other] = with
+		game.hud.hide()
+		cam.make_current()
+		cam.look_at_from_position(Vector3(-23.6, 1.5, 9.6), Vector3(-22.1, 1.15, 11.7))
+		await frames(90)
+		await save("rocket_carried")
+		cam.look_at_from_position(Vector3(-19.6, 1.5, 11.0), Vector3(-22.0, 1.15, 11.8))
+		await save("rocket_carried_right")
+		cam.look_at_from_position(Vector3(-18.6, 2.5, 4.7), Vector3(-23.6, 1.4, 9.0))
+		with.fire = true
+		for i in 3:
+			await frames([6, 4, 14][i])
+			await save("rocket_fired%d" % i)
+		cam.look_at_from_position(Vector3(-23.6, 1.5, 9.6), Vector3(-22.1, 1.15, 11.7))
+		await frames(60)
+		with.reload = true
+		for i in 3:
+			await frames([75, 45, 30][i])
+			await save("rocket_loading%d" % i)
+		game.hud.show()
+		game.view.camera.make_current()
 	for id: String in Armory.for_sale():
 		for pose: String in ["hip", "aim", "reload"]:
 			var shot := "%s_%s" % [id, pose]
@@ -343,6 +401,21 @@ class Climber:
 		pass
 
 
+class Launcher:
+	var fire := false
+	var reload := false
+	func command(_d: float) -> PlayerCommand:
+		var c := PlayerCommand.new()
+		c.yaw = .5
+		c.slot = 1
+		c.aim = true
+		c.fire = fire
+		c.reload = reload
+		return c
+	func reset() -> void:
+		pass
+
+
 class Turned:
 	var yaw := 0.0
 	func command(_d: float) -> PlayerCommand:
@@ -352,6 +425,16 @@ class Turned:
 		return c
 	func reset() -> void:
 		pass
+
+
+func _click() -> void:
+	for down: bool in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.pressed = down
+		Input.parse_input_event(e)
+		if down:
+			await get_tree().physics_frame
 
 
 func _key(code: Key, down: bool) -> void:

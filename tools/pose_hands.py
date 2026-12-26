@@ -216,6 +216,7 @@ RIGHT = {
     "famas": {"trigger": (.014, -.052), "web": (.076, -.050), "rake": 18}, "scar": {"trigger": (.015, -.072), "web": (.074, -.062), "rake": 33},
     "m249": {"trigger": (.015, -.100), "web": (.092, -.090), "rake": 28}, "m1014": {"trigger": (.013, -.051), "web": (.080, -.062), "rake": 24},
     "svd": {"trigger": (.016, -.052), "web": (.094, -.038), "rake": 20}, "m24": {"trigger": (.016, -.074)},
+    "rpg7": {"trigger": (.013, -.055), "web": (.072, -.080), "rake": 4},
 }
 
 
@@ -281,6 +282,11 @@ def left_hands(gun, parts, solid, right):
             back = m[np.abs(m[:, 1] - y) < .03][:, 2].max() if np.any(np.abs(m[:, 1] - y) < .03) else high[2]
             mag = mirrored(surface(parts["magazine"]))
             out["mag"] = solve(mag, (.014, y, back + .004), (-.30, .30, -.90), (-1, 0, -.1), shape=[0, .45, .7, .35] * 4 + WRAP[16:], touch=ALL)
+    elif gun == "rpg7":  # the left hand has a grip of its own behind the trigger, and brings up the next rocket
+        body = mirrored(solid)
+        out["hold"] = solve(body, (.006, -.052, .222), (-.40, -.05, -.90), (-1, 0, -.2), shape=[0, .9, 1.0, .5] * 4 + WRAP[16:], touch=ALL)
+        out["mag"] = solve(mirrored(surface(parts["magazine"])), (.046, -.020, -.250), (-.62, .12, -.78), (-.15, .98, .1), shape=WRAP, touch=ALL)
+        return out
     elif gun == "scorpion":  # nothing ahead of the magazine to hold, so that is what the hand takes
         mag = mirrored(surface(parts["magazine"]))
         out["hold"] = solve(mag, (.014, -.052, -.022), (-.30, .10, -.95), (-1, 0, -.1), shape=[0, .45, .7, .35] * 4 + WRAP[16:], touch=ALL)

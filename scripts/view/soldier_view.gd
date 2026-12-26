@@ -26,6 +26,7 @@ const SWING := [
 const RELOAD := [.20, .30, .56, .64]
 const POUCH := Vector3(-.245, .02, -.02)  ## in the chest's own space
 const LOW_READY := Vector3(.0, -.045, .015)  ## where the gun is held when not aiming, from the shoulder
+const OVER_SHOULDER := Vector3(.165, .50, -.02)  ## where a launcher's tube rests, on the chest
 
 var soldier: Soldier
 var effects: Effects
@@ -68,6 +69,7 @@ var _toss_from := []  ## the pose the swing set off from
 var _toss_act := PlayerState.Act.NONE
 var _body_yaw := 0.0
 var _enemy := false
+var _spent := false  ## the launcher is empty. What others have left is not sent, so it is worked out from what they do
 var _was_alive := false
 var _was_on_floor := true
 var _was_move := PlayerState.Move.NORMAL
@@ -93,6 +95,9 @@ func setup(s: Soldier, p_effects: Effects, side: String, enemy := false) -> void
 			_since_shot = 0.0
 		if s.weapon.shows_flash:
 			effects.muzzle_flash(rifle.muzzle, false)
+		if s.weapon.rocket and rifle.launcher:
+			_spent = true
+			effects.launch(rifle.muzzle.global_position, rifle.to_global(Vector3(0, 0, RifleModel.PLACES[rifle.id].heel[1])), -rifle.global_basis.z.normalized())
 		for h: Dictionary in hits:
 			effects.tracer(rifle.muzzle.global_position, h.point))
 
@@ -128,6 +133,8 @@ func _listen(st: PlayerState) -> void:
 			_pushing = true
 		elif st.on_floor or st.velocity.y < -_fell - .01:
 			_pushing = false
+	if st.alive and not _was_alive:
+		_spent = false
 	_was_alive = st.alive
 	_was_on_floor = st.on_floor
 	_was_move = st.move
@@ -193,7 +200,7 @@ func _fall() -> void:
 	_blow = []
 	_grenade.hide()
 	rifle.magazine.transform = Transform3D(Basis.IDENTITY, rifle.mag_rest)
-	rifle.magazine.visible = not rifle.by_shell
+	rifle.magazine.visible = not rifle.by_shell and not (rifle.launcher and _spent)
 	var front := rifle.muzzle.position.z
 	var back: float = .07 if rifle.pistol else RifleModel.PLACES[rifle.id].heel[1]
 	_fallen_gun = _fallen.drop(rifle, Vector3(.045, .13, back - front), Vector3(0, -.03, (front + back) / 2))
@@ -299,9 +306,11 @@ func _process(delta: float) -> void:
 	elif _toss > 0.0:  # held low in one hand
 		gun_rot = gun_rot.slerp(Basis.from_euler(Vector3(-.55, .35, .25)), _smooth(_toss))
 	rifle.basis = rifle.basis.orthonormalized().slerp(gun_rot.orthonormalized(), 1 - exp(-delta * 14))
-	if st.slot == 1:  # a pistol is held out in front in both hands
+	if rifle.pistol:  # held out in front in both hands
 		shoulder = chest * (Vector3(.03, .40, -.12) if st.sprinting else Vector3(.03, .47, -.12))
 	rifle.position = shoulder + rifle.basis * Vector3(0, 0, -.34 + _recoil * .025)
+	if rifle.launcher:  # over the shoulder, beside the head
+		rifle.position = chest * OVER_SHOULDER + rifle.basis * Vector3(0, 0, -.27 + _recoil * .02)
 	rifle.position += chest.basis * Vector3(.03, -.13, .02) * _smooth(_toss)
 	if st.slot == 0:
 		rifle.position += LOW_READY * (1 - _aim) * ready * (1 - _smooth(_tuck))
@@ -491,10 +500,18 @@ func _hold(delta: float, left: Vector3, right: Vector3, chest: Transform3D) -> v
 	rifle.magazine.transform = Transform3D(Basis.IDENTITY, rifle.mag_rest)
 	rifle.magazine.visible = not rifle.by_shell
 	var hold := rifle.left_hold
+	if rifle.launcher:
+		rifle.magazine.visible = not _spent
 	var elbow := Vector3(-.30, -1, -.05)
 	var fetch := -1.0  # how far a reload has got, 1 when the rounds are in
 	var taken := []
-	if st.reloading():
+	if st.reloading() and rifle.launcher:  # brings a rocket up to the front of the tube and slides it in
+		var t := (st.reload_total - st.reload_left) / st.reload_total
+		_spent = t < .25
+		var out := Vector3(-.10, -.40, .20) * (1 - smoothstep(.22, .46, t)) + Vector3(0, 0, -.28) * (1 - smoothstep(.50, .68, t))
+		rifle.magazine.position += out
+		hold = HandModel.between(hold, HandModel.moved(rifle.mag_hold, out, true), smoothstep(.04, .20, t) * (1 - smoothstep(.76, .92, t)))
+	elif st.reloading():
 		var spent := absf(st.reload_total - soldier.weapon.reload_empty_time) < .02 and not rifle.by_shell
 		var loaded := soldier.weapon.loaded_at(st.reload_total, spent) / st.reload_total
 		var t := (st.reload_total - st.reload_left) / st.reload_total
@@ -532,7 +549,7 @@ func _hold(delta: float, left: Vector3, right: Vector3, chest: Transform3D) -> v
 		var reach := SoldierBody.UPPER_ARM + SoldierBody.FOREARM - .035
 		for i in 8:
 			var short := left.distance_to(hands[0].transform * HandModel.WRIST) - reach
-			if short <= 0.0 or st.slot == 1:
+			if short <= 0.0 or rifle.pistol:
 				break
 			hands[0].position += rifle.basis.z * (short + .004)
 	_grenade.visible = soldier.holds_grenade() and _toss > .3

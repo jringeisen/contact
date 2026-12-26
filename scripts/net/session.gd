@@ -188,6 +188,10 @@ func carry(m: Match) -> void:
 		_event(["assisted", helper.state.id, victim.state.id]))
 	m.grenade_thrown.connect(func(g: Grenade) -> void:
 		_event(["grenade", g.thrower.state.id, g.global_position, g.velocity, g.fuse]))
+	m.rocket_launched.connect(func(r: Rocket) -> void:  # whoever fired it already sees it
+		_event(["rocket", r.by.state.id, r.key, r.global_position, r.way], func(p: Dictionary) -> bool: return p.seat != r.by.state.id))
+	m.rocket_ended.connect(func(r: Rocket, how: Rocket.End, normal: Vector3) -> void:
+		_event(["rocket_ended", r.by.state.id, r.key, r.global_position, how, normal]))
 	m.exploded.connect(func(at: Vector3, size: float) -> void: _event(["exploded", at, size]))
 	m.reward_earned.connect(func(s: Soldier, kind: int) -> void:
 		_event(["earned", kind], func(p: Dictionary) -> bool: return p.seat == s.state.id))
@@ -510,7 +514,18 @@ func _happened(tick: int, e: Array) -> void:
 			r.at_tick(tick, r.show_grenade.bind(all[e[1]], e[2], e[3], e[4]))
 		"exploded":
 			r.last_blast = e[1]
-			r.at_tick(tick, r.show_blast.bind(e[1], e[2]))
+			if r.own_blast(e[1]):
+				r.show_blast(e[1], e[2])
+			else:
+				r.at_tick(tick, r.show_blast.bind(e[1], e[2]))
+		"rocket":
+			r.at_tick(tick, r.show_rocket.bind(all[e[1]], e[2], e[3], e[4]))
+		"rocket_ended":
+			var stop := r.stop_rocket.bind(all[e[1]], e[2], e[3], e[4], e[5])
+			if all[e[1]] == r.me:
+				stop.call()
+			else:
+				r.at_tick(tick, stop)
 		"earned":
 			r.reward_earned.emit(r.me, e[1])
 		"support":

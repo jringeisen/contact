@@ -245,6 +245,8 @@ func _begin(info: Dictionary) -> void:
 			Sfx.play_ui("throw", -8)
 		else:
 			Sfx.play_at("throw", g.global_position, -4, 18))
+	current.rocket_launched.connect(func(r: Rocket) -> void: effects.show_rocket(r, view.rifle.muzzle.global_position if r.by == player else Vector3.INF))
+	current.rocket_ended.connect(effects.end_rocket)
 	current.exploded.connect(_on_exploded)
 	current.finished.connect(_on_finished)
 	current.killed.connect(_on_killed)
@@ -368,7 +370,7 @@ func _on_fired(from: Vector3, hits: Array, s: Soldier) -> void:
 		Sfx.play_at(Sfx.shot_of(gun), from, -4, 55, Sfx.shot_pitch(gun))
 		if d > 25 and not quiet:
 			Sfx.play_at("shot_far", from, -8, 80)
-		if s.state.team != player.state.team:
+		if s.state.team != player.state.team and hits:
 			_near_miss(from, hits[0].point)
 	for other: Soldier in current.brains:
 		var brain = current.brains[other]
@@ -383,7 +385,7 @@ func _on_struck(at: Vector3, normal: Vector3, kind: String, s: Soldier) -> void:
 
 
 func _on_exploded(at: Vector3, size := 1.0) -> void:
-	effects.explode(at, size)
+	effects.explode(at, size, not current.clear(at, at + Vector3.DOWN * 3.0))  # high up there is no dirt to throw
 	var d := at.distance_to(player.eye())
 	Sfx.play_at("explosion", at, 4, 90 * size, 1.0 / size)
 	view.blast(d / size)
@@ -397,8 +399,8 @@ func _near_miss(from: Vector3, to: Vector3) -> void:
 
 func _on_killed(victim: Soldier, killer: Soldier, headshot: bool, how: String) -> void:
 	if killer == player and victim != player:
-		var what: String = {"grenade": "Blew up %s", "melee": "Struck down %s", "airstrike": "Airstrike hit %s", "helicopter": "Helicopter hit %s", "barrage": "Barrage hit %s"}.get(how, "Headshot on %s" if headshot else "Killed %s")
-		_earn(what % victim.state.name, "kill", "headshot_bonus" if headshot else "", how == "shot")
+		var what: String = {"grenade": "Blew up %s", "rocket": "Rocket hit %s", "melee": "Struck down %s", "airstrike": "Airstrike hit %s", "helicopter": "Helicopter hit %s", "barrage": "Barrage hit %s"}.get(how, "Headshot on %s" if headshot else "Killed %s")
+		_earn(what % victim.state.name, "kill", "headshot_bonus" if headshot else "", how in ["shot", "rocket"], how == "rocket")
 
 
 func _on_point_changed(p: ControlPoint, team: int, by: Array) -> void:
@@ -408,13 +410,15 @@ func _on_point_changed(p: ControlPoint, team: int, by: Array) -> void:
 
 ## Pays the player from the table and gives the same event's XP to the gun in hand,
 ## unless the gun had no part in it.
-func _earn(what: String, event: String, bonus := "", gun_did_it := true) -> void:
+func _earn(what: String, event: String, bonus := "", gun_did_it := true, by_rocket := false) -> void:
 	var pay: Dictionary = Armory.table().shop.earn
 	var learn: Dictionary = Armory.table().weapon_xp
 	var cash := int(pay.get(event, 0) + pay.get(bonus, 0))
 	_earned += cash
 	hud.award(what, cash)
 	var gun := player.weapon
+	if by_rocket and player.guns[1].rocket:  # it may have been put away while the rocket flew
+		gun = player.guns[1]
 	for level: int in Profile.earn(gun.id, cash, int(learn.get(event, 0) + learn.get(bonus, 0)) if gun_did_it else 0):
 		hud.level_up(gun.display_name, level, Armory.unlocks(gun.id, level))
 

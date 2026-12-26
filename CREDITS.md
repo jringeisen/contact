@@ -22,8 +22,9 @@ That license allows changing them and using them in a game that is shared or sol
 | M249 | [M249 Machine Gun](https://sketchfab.com/3d-models/m249-machine-gun-bf0105376a2d4c37926f3ce95316460d) | [Kendrick Russell](https://sketchfab.com/Buce) | Split into moving parts, carrying handle removed, metal made duller | github.com/dmoney25632/tgf |
 | Dragunov | [Dragunov SVD](https://sketchfab.com/3d-models/dragunov-svd-e3520e52a0d547b6b7c7ff2726161702) | [Vintar](https://sketchfab.com/vintar) | Split into moving parts | github.com/dmoney25632/tgf |
 | M24 | [M24 Bounty Hunter Sniper Rifle](https://sketchfab.com/3d-models/m24-bounty-hunter-sniper-rifle-d40e74e2259549f5b025807163f1028c) | [Naudaff3D](https://sketchfab.com/Naudaff3D) | Split into moving parts, plain colors joined into one texture | github.com/317gw/HYPERLUNATIC |
+| RPG-7 | [Low-Poly RPG-7](https://sketchfab.com/3d-models/low-poly-rpg-7-5243ac034391491f9a47f797ea212afe) | [TastyTony](https://sketchfab.com/TastyTony) | Tubes made rounder, new painted textures | github.com/VixidDev/Heatstroke |
 
-Every model was also reduced to its outside and moved to the game's scale and axes by `tools/make_guns.py`. The license was read from the license file or page data that came with each download on 2026-12-25; the model pages themselves were not opened.
+Every model was also reduced to its outside and moved to the game's scale and axes by `tools/make_guns.py`. The license was read from the license file or page data that came with each download on 2026-12-25 (the RPG-7 on 2026-12-26); the model pages themselves were not opened.
 Gun names and maker's marks on the models may be trademarks. The license above does not cover those.
 
 The hands are the [hand models for Godot XR Tools](https://github.com/GodotVR/godot-xr-tools/tree/master/addons/godot-xr-tools/hands) by DigitalN8m4r3 (Miodrag Sejic), released as CC0: no credit is required. The glove's picture has a finer weave added.

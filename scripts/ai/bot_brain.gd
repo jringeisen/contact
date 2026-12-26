@@ -169,7 +169,7 @@ func _use_rewards(c: PlayerCommand, delta: float) -> void:
 ## Draws the pistol when the rifle runs low in a close fight.
 func _choose_gun(c: PlayerCommand, delta: float, low: bool) -> void:
 	var st := me.state
-	if _slot == 0 and _visible and st.slot == 0 and low and st.stowed_ammo > 0 and me.global_position.distance_to(_target.global_position) < 18.0:
+	if _slot == 0 and _visible and st.slot == 0 and low and me.guns[1].rocket.is_empty() and st.stowed_ammo > 0 and me.global_position.distance_to(_target.global_position) < 18.0:
 		_slot = 1
 	elif _slot == 1 and ((not _visible and _lost_for > 1.5) or (st.slot == 1 and st.ammo == 0)):
 		_slot = 0

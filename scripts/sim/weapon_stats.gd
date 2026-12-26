@@ -12,6 +12,7 @@ const PING_RADIUS := 40.0  # GUESS
 const LOADED_AT := .61
 const LOADED_AT_EMPTY := .474
 const LOADED_AT_SHELL := .62
+const LOADED_AT_ROCKET := .70
 
 @export var id := ""
 @export var slot := "primary"
@@ -27,6 +28,8 @@ const LOADED_AT_SHELL := .62
 @export var pellets := 1  ## per shot, each with the damage given above
 @export var pellet_spread := 0.0  ## degrees, half angle
 @export var loads_singly := false  ## reload times are for one shell, and firing interrupts
+@export var draw_time := 0.0  ## seconds to bring it up, or 0 for the usual time
+@export var rocket := {}  ## how its rocket flies and goes off; empty for a gun
 @export var magazine := 30
 @export var reserve := 120
 @export var reload_time := 2.1
@@ -88,6 +91,8 @@ func fill(p_id: String, p_build := {}) -> void:
 	w.pellets = int(row.pellets)
 	w.pellet_spread = final.call("pellet_spread_deg")
 	w.loads_singly = row.get("reload_style", "") == "per_shell"
+	w.draw_time = row.get("draw_s", 0.0)
+	w.rocket = row.get("rocket", {})
 	w.magazine = int(floorf(final.call("mag") + .5))
 	w.reserve = int(row.reserve)
 	w.reload_time = row.reload_tactical_s * Armory.scale(sum, "reload")
@@ -125,6 +130,8 @@ func recoil_for(n: int) -> Vector2:
 
 ## Time into a reload at which the rounds count.
 func loaded_at(total: float, empty: bool) -> float:
+	if rocket:
+		return total * LOADED_AT_ROCKET
 	return total * (LOADED_AT_SHELL if loads_singly else (LOADED_AT_EMPTY if empty else LOADED_AT))
 
 

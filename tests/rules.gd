@@ -145,6 +145,8 @@ func _range(weapon: WeaponStats, distance: float) -> Array:
 func rifles() -> void:
 	# Every rifle for sale kills in the number of body hits the shop promises.
 	for id: String in Armory.for_sale():
+		if Armory.launcher(id):  # see tests/rockets
+			continue
 		var w := WeaponStats.from_table(id)
 		var r: Array = await _range(w, 10.0)
 		var a: Soldier = r[0]

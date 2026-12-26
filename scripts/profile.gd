@@ -10,7 +10,7 @@ var path := "user://profile.json"  ## tests point this somewhere else
 var money := 0
 var owned: Array = []
 var equipped := START_GUN
-var sidearm := START_SIDEARM  ## the pistol carried
+var sidearm := START_SIDEARM  ## the pistol or launcher carried
 var xp := {}  ## gun id -> total XP
 var builds := {}  ## gun id -> {"attachments": {slot: id}, "marks": {"1": id}}
 

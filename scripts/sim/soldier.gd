@@ -34,7 +34,7 @@ const LAYER_BOUNDS := 4  ## stops people, not bullets
 
 var state := PlayerState.new()
 var weapon: WeaponStats  ## the gun in hand
-var guns: Array[WeaponStats] = []  ## rifle, pistol
+var guns: Array[WeaponStats] = []  ## rifle, then pistol or rocket launcher
 var next_weapon: WeaponStats  ## rifle to swap in at the next spawn
 var next_sidearm: WeaponStats
 var game: Node  ## the Match, which owns scoring
@@ -193,7 +193,8 @@ func _step_action(cmd: PlayerCommand, delta: float) -> void:
 			state.fuse = frag.fuse_s
 			_begin(PlayerState.Act.COOK, frag.pin_s + frag.fuse_s)
 		elif cmd.slot != state.slot:
-			_begin(PlayerState.Act.SWITCH, SWITCH_TIME[cmd.slot])
+			var up := guns[cmd.slot].draw_time
+			_begin(PlayerState.Act.SWITCH, up if up > 0.0 else SWITCH_TIME[cmd.slot])
 		return
 	var before := state.action_time()
 	state.action_left = maxf(0.0, state.action_left - delta)
@@ -412,8 +413,10 @@ func _shoot() -> void:
 	var from := _shown_eye
 	var middle := view_basis() * _off_centre(current_spread())
 	var hits := []
+	if weapon.rocket:
+		game.launch_rocket(self, from, middle * Vector3.FORWARD)
 	var hurt := {}  ## victim -> [damage, headshot], so a shotgun's pellets land as one blow
-	for i in weapon.pellets:
+	for i in 0 if weapon.rocket else weapon.pellets:
 		var dir := middle * _off_centre(weapon.pellet_spread) if weapon.pellets > 1 else middle
 		hits.append(_trace(from, dir * Vector3.FORWARD, hurt))
 	for victim: Soldier in hurt:

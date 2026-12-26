@@ -6,6 +6,8 @@ const HIP := Vector3(.135, -.150, -.36)
 const LOWERED := Vector3(.10, -.20, -.20)
 const PISTOL_HIP := Vector3(.105, -.125, -.47)
 const PISTOL_LOWERED := Vector3(.10, -.17, -.36)
+const LAUNCHER_HIP := Vector3(.150, -.140, -.40)
+const LAUNCHER_LOWERED := Vector3(.16, -.24, -.30)
 const AIM_AT := -.165  ## how far ahead of the eye an aimed rifle sits
 const PISTOL_AIM_AT := -.54
 const BOLT_LIFT := 1.05  ## how far a bolt's handle turns, radians
@@ -264,7 +266,10 @@ func _show_shot() -> void:
 	_shake = minf(1.0, _shake + .05 * strength)
 	if _shown.shows_flash and not _through_scope():
 		effects.muzzle_flash(rifle.muzzle, true)
-	if rifle.pumped or rifle.bolted:
+	if rifle.launcher:
+		var way := -rifle.global_basis.z.normalized()
+		effects.launch(rifle.muzzle.global_position, rifle.to_global(Vector3(0, 0, RifleModel.PLACES[rifle.id].heel[1])), way)
+	elif rifle.pumped or rifle.bolted:
 		_work_action(_shown)
 	else:
 		effects.eject_shell(rifle.eject.global_transform)
@@ -377,7 +382,7 @@ func _pose_gun(delta: float, view: Vector2, speed: float, aim: float) -> void:
 	_pose_climb(delta)
 	var loose := 1.0 - aim * .88
 	var pistol := rifle.pistol
-	var pos := (PISTOL_HIP if pistol else HIP).lerp(Vector3(0, -rifle.sight_y, PISTOL_AIM_AT if pistol else AIM_AT - rifle.ahead), aim)
+	var pos := (PISTOL_HIP if pistol else LAUNCHER_HIP if rifle.launcher else HIP).lerp(Vector3(-rifle.sight_x, -rifle.sight_y, PISTOL_AIM_AT if pistol else AIM_AT - rifle.ahead), aim)
 	pos += Vector3(0, -.018, .015) * st.crouch_amount * (1 - aim)
 	var rot := Vector3(-rifle.sight_tilt * aim, .035 * (1 - aim), 0)
 	var t := Tuning.feedback()
@@ -385,8 +390,8 @@ func _pose_gun(delta: float, view: Vector2, speed: float, aim: float) -> void:
 	pos += Vector3(sin(_time * .9) * .0016, sin(_time * 1.7) * .0022, 0) * loose
 	pos += Vector3(_sway.x * .28, -_sway.y * .28, 0) * loose * t.sway
 	rot += Vector3(_sway.y * .9, _sway.x * .9, _sway.x * 1.2) * (1 - aim) * t.sway
-	pos = pos.lerp((PISTOL_LOWERED if pistol else LOWERED) + Vector3(sin(_bob) * .03, absf(sin(_bob)) * .018, 0), _sprint)
-	rot = rot.lerp(Vector3(-.45, .25, .10 + sin(_bob) * .05) if pistol else Vector3(-.28, .85, .12 + sin(_bob) * .05), _sprint)
+	pos = pos.lerp((PISTOL_LOWERED if pistol else LAUNCHER_LOWERED if rifle.launcher else LOWERED) + Vector3(sin(_bob) * .03, absf(sin(_bob)) * .018, 0), _sprint)
+	rot = rot.lerp(Vector3(-.45, .25, .10 + sin(_bob) * .05) if pistol else Vector3(.35, .45, .10 + sin(_bob) * .05) if rifle.launcher else Vector3(-.28, .85, .12 + sin(_bob) * .05), _sprint)
 	# In the air the gun trails behind, in a slide it is held canted, along a wall it leans out.
 	var still: float = (1 - aim) * t.poses
 	pos += Vector3(0, _lift - _rise * .026, 0) * still + Vector3(-.030, .012, .020) * _slid * still
@@ -424,7 +429,7 @@ func _pose_gun(delta: float, view: Vector2, speed: float, aim: float) -> void:
 
 	# The action: driven back by each shot, or worked by the left hand on a pump.
 	rifle.magazine.position = rifle.mag_rest
-	rifle.magazine.visible = not rifle.by_shell
+	rifle.magazine.visible = not rifle.by_shell and not (rifle.launcher and st.ammo == 0)
 	var hold := rifle.left_hold
 	var pulled_back := 0.0
 	var lifted := 0.0  # a bolt's handle, turned up to unlock it
@@ -450,7 +455,7 @@ func _pose_gun(delta: float, view: Vector2, speed: float, aim: float) -> void:
 	pos += Vector3(-.050, .050, .020) * _tipped
 	rot += Vector3(.30, .25, -1.45) * _tipped
 	if st.reloading():
-		var moved: Array = _pose_shells(st) if rifle.by_shell else _pose_reload(st, pulled_back)
+		var moved: Array = _pose_shells(st) if rifle.by_shell else _pose_rocket(st) if rifle.launcher else _pose_reload(st, pulled_back)
 		pos += moved[0]
 		rot += moved[1]
 		pulled_back = moved[2]
@@ -485,7 +490,7 @@ func _pose_gun(delta: float, view: Vector2, speed: float, aim: float) -> void:
 	# However the gun moves, its sight stays on the line the bullet takes.
 	var busy := act != PlayerState.Act.NONE or st.reloading()
 	_free = move_toward(_free, 1.0 if busy else 0.0, delta / .1)
-	var sight := pos + Basis.from_euler(rot) * Vector3(0, rifle.sight_y, 0)
+	var sight := pos + Basis.from_euler(rot) * Vector3(rifle.sight_x, rifle.sight_y, 0)
 	pos -= Vector3(sight.x, sight.y, 0) * aim * (1 - _sprint) * (1 - _free)
 	if _fade > 0.0:
 		pos += _fade_from[0] * _smooth(_fade) * (1 - aim)
@@ -553,6 +558,22 @@ func _pose_shells(st: PlayerState) -> Array:
 	rifle.magazine.visible = t > .08 and t < .68
 	rifle.magazine.position += held + Vector3(0, .012, -.025) * smoothstep(.5, .66, t)
 	return [Vector3.ZERO, Vector3.ZERO, 0.0, HandModel.moved(HandModel.on("any", "shell"), rifle.magazine.position, true)]
+
+
+## Loading a rocket: the left hand brings one up to the front of the tube and slides it in.
+func _pose_rocket(st: PlayerState) -> Array:
+	var t := minf(1.0, (st.reload_total - st.reload_left + _ahead()) / st.reload_total)
+	if _reload_at < .54 and t >= .54:
+		Sfx.play_ui("rocket_in", -5)
+	_reload_at = t
+	var tip := smoothstep(0, .14, t) * (1 - smoothstep(.80, .98, t))
+	var up := smoothstep(.22, .46, t)
+	var out := Vector3(-.10, -.45, .15) * (1 - up) + Vector3(0, 0, -.31) * (1 - smoothstep(.50, .68, t))
+	rifle.magazine.position += out
+	rifle.magazine.visible = t > .20
+	var reach := smoothstep(.04, .20, t) * (1 - smoothstep(.76, .92, t))
+	var hold := HandModel.between(rifle.left_hold, HandModel.moved(rifle.mag_hold, out, true), reach)
+	return [Vector3(-.02, -.02, .24) * tip, Vector3(.16, .42, -.10) * tip, 0.0, hold]
 
 
 ## The left arm brings up a grenade, gives the pin a tug, draws back beside the head and

@@ -44,6 +44,11 @@ static func sidearm(id: String) -> bool:
 	return weapon(id).slot == "secondary"
 
 
+## Carried in the pistol's place, but fires rockets.
+static func launcher(id: String) -> bool:
+	return weapon(id).has("rocket")
+
+
 ## Numbers for "frag" and "melee".
 static func equipment(id: String) -> Dictionary:
 	return table().equipment[id]

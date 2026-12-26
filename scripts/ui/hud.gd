@@ -56,7 +56,7 @@ func setup(p_match: Match, s: Soldier, cam: Camera3D, p_input: LocalInput) -> vo
 		_feed.push_front([killer.state.name, victim.state.name, killer.state.team, victim.state.team, how if how != "shot" else ("headshot" if head else "shot"), 0.0])
 		_feed.resize(mini(_feed.size(), 5))
 		if victim == soldier:
-			var cause: String = {"airstrike": "airstrike", "helicopter": "helicopter", "barrage": "barrage"}.get(how, "")
+			var cause: String = {"airstrike": "airstrike", "helicopter": "helicopter", "barrage": "barrage", "rocket": "rocket"}.get(how, "")
 			if killer == soldier:
 				_killer = "your own %s" % (cause if cause else "grenade")
 			else:

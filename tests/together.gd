@@ -199,6 +199,31 @@ func host() -> void:
 	await hear("threw")
 	check(thrown == [1, 1], "sees their grenade fly and go off")
 
+	# A rocket each way: theirs brings down a helicopter, and then ours is seen by them.
+	put(her, Vector3(-44, .05, -28), PI)
+	put(me, Vector3(44, .05, 25), 0)
+	me.state.rewards = [0, 0, 1, 0]
+	m.use_reward(me, 2)
+	var target := m.supports[-1]
+	var flights := []
+	m.rocket_ended.connect(func(r: Rocket, how: Rocket.End, _n: Vector3) -> void: flights.append([r.by, how]))
+	var keep := func(_a: float, _f: Vector3) -> void: her.state.health = 100.0
+	her.damaged.connect(keep)
+	say("launcher")
+	await hear("fitted")
+	put(her, Vector3(-44, .05, -28), PI)
+	await hear("launched", 45)
+	check(flights == [[her, Rocket.End.BLAST]] and target not in m.supports, "their rocket hits the helicopter (%s)" % [flights])
+	put(me, strip[0], atan2(-to_me.x, -to_me.z))
+	put(her, Vector3(44, .05, 25), 0)
+	me.next_sidearm = WeaponStats.from_table("rpg7")
+	put(me, strip[0], atan2(-to_me.x, -to_me.z))
+	say("yours")
+	await hear("watching")
+	m._add_rocket(Rocket.new(me, me.guns[1], 1, (to_me.normalized() + Vector3.DOWN * .08).normalized()), me.eye())
+	await hear("saw_rocket")
+	her.damaged.disconnect(keep)
+
 	# Rewards for kills in a row, called in from the other computer.
 	her.spawn(Vector3(-44, .05, -28), PI)
 	m.spawned.emit(her)
@@ -412,6 +437,53 @@ func join(args: PackedStringArray) -> void:
 	check(seen == [1, 1] and r.grenades.is_empty(), "own grenade flies and goes off once")
 	check(me.state.grenades == 1, "one grenade left")
 	say("threw")
+
+	await hear("launcher")
+	Profile.money = 99999
+	Profile.buy("rpg7")
+	game._on_armory_closed()
+	await wait(.5)
+	say("fitted")
+	check(await until(func() -> bool: return me.guns[1].id == "rpg7", 4), "carries a launcher from the next spawn")
+	var launches := []
+	var stops := []
+	r.rocket_launched.connect(func(k: Rocket) -> void: launches.append(k.by))
+	r.rocket_ended.connect(func(k: Rocket, how: Rocket.End, _n: Vector3) -> void: stops.append([k.by, how]))
+	var fell := []
+	r.support_ended.connect(func(_s: Support, by: Soldier) -> void: fell.append(by))
+	tap(KEY_2)
+	await wait(1.5)
+	mouse(MOUSE_BUTTON_RIGHT, true)
+	seen[1] = 0
+	await until(func() -> bool: return r.supports.size() > 0)
+	var heli := r.supports[0]
+	var tries := 0
+	while me.state.ammo == 1 and tries < 2400:
+		var at := heli.place(r.now())
+		for i in 3:
+			at = heli.place(r.now() + at.distance_to(me.eye()) / 110.0 * 60)
+		var to_it := at - me.eye()
+		game.input.yaw = atan2(-to_it.x, -to_it.z)
+		game.input.pitch = atan2(to_it.y, Vector2(to_it.x, to_it.z).length())
+		mouse(MOUSE_BUTTON_LEFT, heli.age(r.now()) > Support.ARRIVE and to_it.length() < 65 and r.clear(me.eye(), at))
+		tries += 1
+		await get_tree().physics_frame
+	mouse(MOUSE_BUTTON_LEFT, false)
+	mouse(MOUSE_BUTTON_RIGHT, false)
+	check(launches == [me], "their own rocket flies at once, and only once")
+	check(await until(func() -> bool: return fell == [me], 4), "and brings down the helicopter")
+	check(stops == [[me, Rocket.End.BLAST]] and r.rockets.is_empty() and seen[1] == 1, "with one blast (%s, %d)" % [stops, seen[1]])
+	say("launched")
+	await hear("yours")
+	await wait(.5)
+	launches.clear()
+	stops.clear()
+	seen[1] = 0
+	say("watching")
+	check(await until(func() -> bool: return stops.size() == 1 and seen[1] == 1, 5) and launches == [ann], "sees one fired by the other")
+	tap(KEY_1)
+	await wait(1.0)
+	say("saw_rocket")
 
 	await hear("earned")
 	check(await until(func() -> bool: return me.state.rewards == [1, 1, 1, 1] and me.state.streak == 9), "is told what was earned")
