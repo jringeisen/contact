@@ -1,9 +1,10 @@
 extends Node3D
 ## Reports what a frame costs at fixed viewpoints, one line per viewpoint.
-## After `--`: quality levels to try (0 1 2). GPU time is 0 on Metal, which does not report it.
+## After `--`: quality levels to try (0 1 2). BENCH_AT=corner,wall tries only those viewpoints. GPU time is 0 on Metal, which does not report it.
 
 const PLACES := {"yard": [Vector3(-24.5, .05, 14), -PI / 2 - .5], "rail": [Vector3(-22, .05, -22), -PI / 2 + .1],
-		"inside": [Vector3(-11.5, .05, 1), -PI / 2 - .1], "open": [Vector3(-34, .05, 5), -PI / 2]}
+		"inside": [Vector3(-11.5, .05, 1), -PI / 2 - .1], "open": [Vector3(-34, .05, 5), -PI / 2],
+		"corner": [Vector3(-34, .05, 13), -PI / 2 - .7], "wall": [Vector3(-36, .05, 26), -PI / 2 - .4]}
 
 var game: Game
 
@@ -30,7 +31,9 @@ func _ready() -> void:
 	for q: String in (levels if levels else ["1"]):
 		Settings.quality = int(q)
 		game.apply_quality()
-		await measure("menu q" + q)
+		var only := OS.get_environment("BENCH_AT").split(",", false)
+		if only.is_empty():
+			await measure("menu q" + q)
 		game.start_round()
 		seed(1)
 		var i := 0
@@ -40,11 +43,13 @@ func _ready() -> void:
 				s.spawn(Vector3(-16 + i * 1.5, .05, 12 + (i % 3)), 1.0)
 				i += 1
 		for place: String in PLACES:
+			if only and place not in only:
+				continue
 			game.player.spawn(PLACES[place][0], PLACES[place][1])
 			game.input.yaw = PLACES[place][1]
 			game.input.pitch = 0.0
 			await measure("%s q%s" % [place, q])
-		for k in game.level.lookouts.size():  # the long views
+		for k in game.level.lookouts.size() if only.is_empty() else 0:  # the long views
 			var yaw: float = [PI, -PI / 2 - .3, PI / 2 + .3][k % 3]
 			game.player.spawn(game.level.lookouts[k], yaw)
 			game.input.yaw = yaw

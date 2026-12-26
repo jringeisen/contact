@@ -7,8 +7,8 @@ This version has three levels (Kestrel Yard, a rail freight yard, Talon Down, a 
 
 ## Work on it
 
-Open this folder in Godot 4.7.2 and press Play (F5). Nothing is downloaded:
-`tools/make_textures.py` and `tools/make_audio.py` (Python with numpy and Pillow) generate the textures and sounds.
+Open this folder in Godot 4.7.2 and press Play (F5). Nothing is downloaded when it runs:
+`tools/make_textures.py` and `tools/make_audio.py` (Python with numpy and Pillow) generate the textures and sounds, apart from the photographed ones in `textures/scanned/`.
 `tools/make_soldiers.py` (also needs scipy) turns Jon's "82nd Airborne paratrooper" 3D model into the soldier in `models/`.
 `tools/make_baked_soldier.py` (also needs Blender's `bpy`) does it from a Blender version, as for the "Spetsnaz soldier": a lighter mesh, with the detail baked into two pictures. His `.glb` is too large to keep here. `SoldierBody` uses the pictures when `models/<name>_color.png` exists.
 The gun models are by other artists (see `CREDITS.md`, which must stay with the game). `tools/make_guns.py` turns their downloads into `models/guns/`,
@@ -56,6 +56,20 @@ Everything runs 60 times a second whatever the frame rate.
 - For small round things such as sandbags, turn `casts` off and add a `shade`, a box that only casts the shadow. They cost far less that way.
 
 Only one level exists at a time. `Game._use_level` swaps it, behind the menu when one is picked. When playing together the host picks, and everyone else's game builds the same one.
+
+## Realistic corners
+
+`KestrelYard.CORNER` is drawn with photographed surfaces and light that was worked out beforehand, as a trial for the other levels. Only the look differs: what is solid is the same.
+
+- `LevelBuilder.scanned` holds a `ScannedArea`. It swaps the material of each piece drawn inside the area, cuts long pieces at its edge, and lists the photographed set for each generated one (`LOOKS`).
+- `scripts/view/scanned.gdshader` lays wear over the photographs at a larger scale, so that they do not visibly repeat. For painted things it gives the grey paint the material's colour and leaves the rust.
+- `data/light/kestrel_corner.res` holds the bounced light, and how much sky is in sight, every half metre for six directions. It costs one or two texture reads for most pixels, and works on Intel Macs. Soldiers and guns do not use it.
+- After moving anything there, or changing the sun, the sky or a surface, work the light out again, or old shadows stay behind. It takes about ten seconds and needs a screen, `numpy` and `embreex`:
+
+      python3 tools/bake_light.py kestrel kestrel_corner
+
+- `tools/make_scanned.py` downloads the photographs from Poly Haven (CC0) and makes `textures/scanned/`. New files there need the import settings of the others: VRAM compression, mipmaps, and for normals `normal_map=1`.
+- With OpenGL a shader gets colours as sRGB and `ALBEDO` must be sRGB too, hence `to_linear` and `from_linear`.
 
 ## Ladders
 
@@ -153,6 +167,8 @@ Pictures of the menus for playing together:
 What a frame costs, for each graphics level (run it before and after any visual change):
 
     godot --path . res://tests/bench.tscn -- 0 1 2
+
+`BENCH_AT=corner,wall` before it tries only those viewpoints.
 
 Many bodies falling at once, checked for how they end up, and strips of pictures of a throw or a death (listed in `tests/motion.gd`):
 

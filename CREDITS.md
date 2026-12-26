@@ -28,4 +28,6 @@ Gun names and maker's marks on the models may be trademarks. The license above d
 
 The hands are the [hand models for Godot XR Tools](https://github.com/GodotVR/godot-xr-tools/tree/master/addons/godot-xr-tools/hands) by DigitalN8m4r3 (Miodrag Sejic), released as CC0: no credit is required. The glove's picture has a finer weave added.
 
-The soldiers, apart from their hands, are Jon's own models. The level, textures, sounds, sights and other attachments were made for this game.
+The soldiers, apart from their hands, are Jon's own models. The photographed surfaces in `textures/scanned/` are from [Poly Haven](https://polyhaven.com), released as CC0: no credit is required. Asphalt 04 is by Jenelle van Heerden and Sergej Majboroda; Concrete Layers 02, Red Brick, Old Planks 02 and Green Metal Rust by Rob Tuytel; Rusty Metal 04 by Amal Kumar. The two metals were joined into one and made grey so that they can take any paint colour.
+
+The level, other textures, sounds, sights and other attachments were made for this game.
