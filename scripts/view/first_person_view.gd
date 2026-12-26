@@ -115,7 +115,7 @@ func setup(s: Soldier, p_input: LocalInput, p_effects: Effects, side: String) ->
 		elif act == PlayerState.Act.MELEE:
 			Sfx.play_ui("swing", -6))
 	s.moved.connect(func(how: String) -> void:
-		var cue: Array = {"thrust": ["thrust", -9], "slide": ["slide", -8], "wall": ["step_metal_0", -10], "ladder": ["step_metal_1", -12]}.get(how, ["jump", -12])
+		var cue: Array = {"thrust": ["thrust", -9], "slide": ["slide", -8], "wall": ["step_metal", -10], "ladder": ["step_metal", -12]}.get(how, ["jump", -12])
 		Sfx.play_ui(cue[0], cue[1])
 		_lift_v -= {"thrust": .7, "jump": .4, "mantle": .8}.get(how, 0.0) * Tuning.feedback().poses)
 	s.struck.connect(func(_at: Vector3, _n: Vector3, kind: String) -> void:
