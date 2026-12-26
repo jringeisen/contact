@@ -281,10 +281,7 @@ func _fit(id: String, attachment: String) -> bool:
 	var a := Armory.attachment(attachment)
 	if a.is_empty() or not owns(id) or id not in a.guns or level(id) < int(a.unlock_level):
 		return false
-	var fitted: Dictionary = build(id).attachments
-	if not fitted.has(a.slot) and fitted.size() >= Armory.max_attachments(id):
-		return false
-	fitted[a.slot] = attachment
+	build(id).attachments[a.slot] = attachment
 	return true
 
 
