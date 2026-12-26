@@ -3,7 +3,7 @@
 **To play:** download the newest zip from the Releases page of this repository, open it, and move Contact to your Applications folder. It needs a Mac, Apple or Intel.
 
 A first-person shooter for the Mac, built with [Godot 4.7.2](https://godotengine.org) and GDScript.
-This version has one level (Kestrel Yard), thirteen long guns and three pistols to buy and upgrade, grenades, melee, rewards for kills in a row, bots, and play together over a network.
+This version has three levels (Kestrel Yard, Talon Down and Kingpost), thirteen long guns and three pistols to buy and upgrade, grenades, melee, rewards for kills in a row, bots, and play together over a network.
 
 ## Work on it
 
@@ -184,6 +184,6 @@ Install the 4.7.2 export templates in Godot, then:
 
 Then, on a Mac with the Developer ID certificate, sign it and have Apple scan it, so that it opens without a warning:
 
-    tools/sign-mac.sh Contact-mac.zip Contact-0.17.0.zip
+    tools/sign-mac.sh Contact-mac.zip Contact-0.19.0.zip
 
-The signed zip goes on this repository's Releases page, under a tag such as `v0.17.0`.
+The signed zip goes on this repository's Releases page, under a tag such as `v0.19.0`.

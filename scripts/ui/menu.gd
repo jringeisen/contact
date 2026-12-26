@@ -464,5 +464,5 @@ func _slider(text: String, key: String, lo: float, hi: float, step: float, show_
 
 func _controls() -> void:
 	_gap(4)
-	_box.add_child(_label("WASD move   Shift sprint   Space jump (hold to boost)   C crouch, or slide while sprinting   R reload\nLeft click fire   Right click aim (or Q to toggle)\n1 rifle   2 pistol (or mouse wheel)   V melee   Esc pause\nG grenade: tap to throw, or hold to shorten the fuse\nKills in a row earn support: 3 recon at 3 kills, 4 airstrike at 5 (hold to aim), 5 helicopter at 7, 6 artillery at 10", 16, Color(.8, .82, .8)))
+	_box.add_child(_label("WASD move   Shift sprint   Space jump (hold to boost)   C crouch, or slide while sprinting   R reload\nLeft click fire   Right click aim (or Q to toggle)   V melee\n1 rifle   2 pistol (or mouse wheel)   G grenade (hold to shorten the fuse)   Esc pause\nLadder: walk into it to climb, back away to go down   Space jump off   C let go\nKills in a row earn support: 3 recon at 3 kills, 4 airstrike at 5 (hold to aim), 5 helicopter at 7, 6 artillery at 10", 16, Color(.8, .82, .8)))
 	_gap(4)

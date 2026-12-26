@@ -13,6 +13,10 @@ class Yard extends Match:
 		for x in soldiers:
 			x.step(brains[x].command(delta), delta)
 
+class Bare extends Level:
+	func walkable() -> bool:  # no bots here, and no places for them to start
+		return false
+
 const T := 1.0 / 60
 const YARD := Vector3(-300, .05, 0)  ## a bare floor far from the level
 const HIGH := 7.0
@@ -76,7 +80,7 @@ func part_way(height := 3.0) -> void:
 
 
 func _ready() -> void:
-	var level := Level.new()
+	var level := Bare.new()
 	add_child(level)
 	game = Yard.new()
 	game.level = level
