@@ -88,11 +88,16 @@ func _ready() -> void:
 			p.state.ammo = 5
 			game.input._reload_queued = true,
 	}
+	# Any place, on any level: at=<name>:<x>,<y>,<z>,<yaw>,<pitch>
+	for a: String in only:
+		if a.begins_with("at="):
+			var v := a.get_slice(":", 1).split_floats(",")
+			todo[a] = func() -> void: place.call(Vector3(v[0], v[1], v[2]), v[3], v[4])
 	for key: String in todo:
 		if only.is_empty() or key in only:
 			todo[key].call()
 			await frames(45 if key != "reload" else 42)
-			await save(key)
+			await save(key.trim_prefix("at=").get_slice(":", 0))
 	var kit := {
 		"tags": func() -> void:
 			place.call(Vector3(-34, .05, 9.0), -PI / 2 - .1, -.02)
@@ -352,9 +357,13 @@ func _key(code: Key, down: bool) -> void:
 	Input.parse_input_event(e)
 
 
+## Only the last few are drawn, which is most of the time saved. Needs --fixed-fps 60, and
+## the effects to be CPU particles or shaders, as they are now.
 func frames(n: int) -> void:
 	for i in n:
+		RenderingServer.render_loop_enabled = i >= n - 5
 		await get_tree().physics_frame
+	RenderingServer.render_loop_enabled = true
 
 
 func save(shot: String) -> void:

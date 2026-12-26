@@ -195,8 +195,8 @@ static func body(level: Level, xf: Transform3D) -> void:
 		put.call(green, Vector3(1.42 * side, DOOR_TOP + .02, (DOOR[0] + DOOR[1]) / 2), Vector3(.10, .09, 2.3))
 		put.call(steel, Vector3(1.47 * side, 2.08, .9), Vector3(.05, .05, 4.6))
 	b.casts = true
-	b.solid("fabric", xf * Transform3D(Basis.IDENTITY, Vector3(-1.05, .25, 2.15)), Vector3(.5, .5, 4.2))
-	b.solid("fabric", xf * Transform3D(Basis.IDENTITY, Vector3(1.05, .25, 2.15)), Vector3(.5, .5, 4.2))
+	b.solid("dirt", xf * Transform3D(Basis.IDENTITY, Vector3(-1.05, .25, 2.15)), Vector3(.5, .5, 4.2))
+	b.solid("dirt", xf * Transform3D(Basis.IDENTITY, Vector3(1.05, .25, 2.15)), Vector3(.5, .5, 4.2))
 	put.call(green, Vector3(-1.50, .98, 1.15), Vector3(.06, 1.85, 2.0), false, Vector3(.05, 0, 0))
 	# Ammunition boxes, just inside and spilt out of the ramp.
 	put.call(green, Vector3(.45, .2, -3.1), Vector3(1.0, .4, .5), true)
@@ -262,7 +262,7 @@ static func boom(level: Level, from: Vector3, to: Vector3) -> void:
 	var no := func(_p: Vector3) -> bool: return false
 	_shell(level, BOOM, at_z, skin, skin, skin, .05, func(p: Vector3) -> bool: return p.z < .1 + 1.2 * soot.get_noise_2d(atan2(p.y, p.x) * 9.0, 8.0), no, coat, xf)
 	# Its back is not quite flat, so the way up is a slab along the top.
-	b.solid("metal", xf * Transform3D(Basis(Vector3.RIGHT, -.012), Vector3(0, .02, length / 2)), Vector3(1.24, 1.16, length))
+	b.solid("metal", xf * Transform3D(Basis(Vector3.RIGHT, -.012), Vector3(0, .02, length / 2)), Vector3(1.4, 1.16, length))
 	b.solid("metal", xf * Transform3D(Basis.IDENTITY, Vector3(0, .05, length + .8)), Vector3(.8, .8, 1.6))
 	# Tread plates, then the fin, tailplane and tail rotor.
 	b.casts = false

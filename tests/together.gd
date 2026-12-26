@@ -68,6 +68,29 @@ func finish() -> void:
 	get_tree().quit(1 if failures else 0)
 
 
+## Where two can face each other 20 m apart, and step 2 m aside with nothing between them.
+func clear_strip() -> Array:
+	var space := get_viewport().world_3d.direct_space_state
+	var tries := [[Vector3(-44, .05, -28), Vector3(-44, .05, -8)]]
+	for x in range(-44, 25):
+		for z in range(-28, 29):
+			tries.append([Vector3(x, .05, z), Vector3(x + 20, .05, z)])
+	for pair: Array in tries:
+		var along: Vector3 = (pair[1] - pair[0]).normalized()
+		var side := along.cross(Vector3.UP)
+		var free := true
+		for aside: float in [-2.2, -1.1, 0.0, 1.1, 2.2]:
+			for up: float in [.9, 1.6]:
+				var off := side * aside + Vector3.UP * up
+				var line := PhysicsRayQueryParameters3D.create(pair[0] + off, pair[1] + off, Soldier.LAYER_WORLD)
+				line.hit_from_inside = true
+				free = free and space.intersect_ray(line).is_empty()
+		if free:
+			return pair
+	check(false, "a clear strip to shoot along")
+	return tries[0]
+
+
 func put(s: Soldier, at: Vector3, yaw: float) -> void:
 	s.spawn(at, yaw)
 	game.current.spawned.emit(s)
@@ -81,7 +104,8 @@ func _ready() -> void:
 	Profile.path = "user://test_together.json"
 	DirAccess.remove_absolute(Profile.path)
 	Profile.load_from_disk()
-	Settings.level = Levels.known(OS.get_environment("LEVEL"))
+	# The one who joins has picked another level, which must give way to the host's.
+	Settings.level = Levels.known(OS.get_environment("LEVEL")) if role == "host" else Levels.ALL.keys()[-1]
 	game = load("res://main.tscn").instantiate()
 	add_child(game)
 	while game.level == null:
@@ -135,8 +159,10 @@ func host() -> void:
 	await hear("junk")
 
 	# A moving target, shot at from the other computer.
-	put(her, Vector3(-44, .05, -28), PI)
-	put(me, Vector3(-44, .05, -8), 0)
+	var strip := clear_strip()
+	var to_me: Vector3 = strip[1] - strip[0]
+	put(her, strip[0], atan2(-to_me.x, -to_me.z))
+	put(me, strip[1], atan2(to_me.x, to_me.z))
 	var hits := [0]
 	var heals := [true]
 	me.damaged.connect(func(_a: float, _f: Vector3) -> void:
@@ -249,6 +275,7 @@ func join(args: PackedStringArray) -> void:
 	var r: Replica = game.current
 	var me := game.player
 	var ann := r.soldiers[0]
+	check(game.level.id == Levels.known(OS.get_environment("LEVEL")), "on the level the host picked, not their own")
 	check(me.state.team == 1 and ann.state.name == "Ann" and r.sides == ["us", "russia"], "on the other side")
 	say("in_round")
 
@@ -315,7 +342,7 @@ func join(args: PackedStringArray) -> void:
 	say("junk")
 
 	await hear("shoot")
-	await until(func() -> bool: return me.global_position.z < -20 and ann.global_position.z < 0)
+	await until(func() -> bool: return absf(me.global_position.distance_to(ann.global_position) - 20) < 1.5)
 	await wait(1.0)
 	before = r.corrections
 	var marks := [0, 0]
