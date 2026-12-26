@@ -1,7 +1,7 @@
 """Turns the credited gun models (see CREDITS.md) into models/guns/*.glb and their textures.
 
     node tools/read_gltf.mjs <download>/scene.gltf <work>/<gun>     # once for each gun
-    python3 tools/make_guns.py <work> [gun ...]                     # needs numpy, scipy, Pillow; the Barrett also xatlas, trimesh, embreex
+    python3 tools/make_guns.py <work> [gun ...]                     # needs numpy, scipy, Pillow; the Barrett and the RPG-7 also xatlas, trimesh, embreex
 
 Only the outside of each gun is kept. Every gun ends up on the game's axes: bore on x = y = 0, muzzle
 towards -z, trigger in the same place, one unit a metre. Parts that move or come off are separate nodes.
@@ -67,6 +67,8 @@ GUNS = {
                  parts=dict(magazine=["0.16", "0.26", "0.27", "0.44", "0.45"], device=["0.24"], barrel=["0.25"], sight=[box(y=(.0495, 1))] + ["0.%d" % i for i in (7, 28, 30, 31, 32, 33, 34, 35, 38, 41, 42, 43)])),
     "famas": dict(turn=MUZZLE_PLUS_X, length=.757, trigger="0.12", bore="0.17", parts=dict(magazine=["0.4"], bolt=["0.15"], barrel=["0.17"]),
                   cut=[("0.17", .042, "device", "ahead")]),
+    "rpg7": dict(turn=MUZZLE_PLUS_X, length=1.318, trigger="7.0", bore="0.0", same={"Material": "steel", "Material.001": "steel", "Material.002": "steel"},
+                 parts=dict(magazine=["29.*", "30.*", "49.*"])),
     "scorpion": dict(turn=MUZZLE_PLUS_X, length=.300, trigger="1.22", bore="1.33", parts=dict(magazine=["2.*"], bolt=["0.*"], barrel=["1.33"])),
 }
 
@@ -300,9 +302,9 @@ def main():
             for tri in nodes["magazine"].values():  # up along the slope of the grip
                 tri[..., 2] -= np.clip(-.040 - tri[..., 1], 0, .060) / .060 * .009
             squeeze({"magazine": nodes["magazine"]}, 1, -.100, -.040, .030)
-        if gun == "m82":
+        if gun in ("m82", "rpg7"):
             import paint_barrett
-            nodes, names = paint_barrett.paint(nodes, lambda i, *maps: save(gun, i, *maps))
+            nodes, names = paint_barrett.paint(nodes, lambda i, *maps: save(gun, i, *maps), gun, names)
         else:
             textures(gun, os.path.join(work, gun), names, {m for mats in nodes.values() for m in mats})
         out = {}

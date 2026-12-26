@@ -197,3 +197,13 @@ for at in np.random.default_rng(12).uniform(0, 4.8, 90):
     b = t(.05); k = int(at * SR)
     x[k:k + len(b)] += rng.uniform(.15, .9) * nz(.05, 1200, 9000) * np.exp(-b * rng.uniform(90, 260))
 save("fire", x, .7, 0)
+
+# A rocket: the charge that throws it out, the motor lighting a moment later, and its roar as it goes by.
+d = 1.9; a = t(d); b = np.maximum(a - .10, 0)
+x = 1.2 * nz(d, 60, 1600) * np.exp(-a * 24) + .9 * nz(d, 1500, 11000) * np.exp(-a * 60) + np.sin(2 * np.pi * (52 * a + 4 * (1 - np.exp(-a * 24)))) * np.exp(-a * 14)
+x += .9 * nz(d, 300, 5200) * (1 - np.exp(-b * 40)) * np.exp(-b * 3.6) + .4 * nz(d, 60, 500) * (1 - np.exp(-b * 30)) * np.exp(-b * 2.4)
+save("launch", np.tanh(x * 1.6), .95, .2)
+d = 1.0; a = t(d)  # looped: the noise already meets its own start
+save("rocket", nz(d, 180, 3800) + .6 * nz(d, 50, 260), .8, 0)
+x = np.zeros(int(SR * .5)); scrape(0, .34, x, .7); click(.33, 0, x, 1., 400, 3500, 60, 820); click(.42, 0, x, .5, 900, 5000, 90, 1500)
+save("rocket_in", x, .7)

@@ -3,7 +3,7 @@
 **To play:** download the newest zip from the Releases page of this repository, open it, and move Contact to your Applications folder. It needs a Mac, Apple or Intel.
 
 A first-person shooter for the Mac, built with [Godot 4.7.2](https://godotengine.org) and GDScript.
-This version has three levels (Kestrel Yard, a rail freight yard, Talon Down, a desert town with a downed helicopter, and Kingpost, a building site with a tower crane to climb), thirteen long guns and three pistols to buy and upgrade, grenades, melee, rewards for kills in a row, bots, and play together over a network.
+This version has three levels (Kestrel Yard, a rail freight yard, Talon Down, a desert town with a downed helicopter, and Kingpost, a building site with a tower crane to climb), thirteen long guns, three pistols and a rocket launcher to buy and upgrade, grenades, melee, rewards for kills in a row, bots, and play together over a network.
 
 ## Work on it
 
@@ -83,8 +83,18 @@ Kills without dying earn support: a recon sweep at 3, an airstrike at 5, an atta
 
 - `Match._count_streak` counts, and `Match.use_reward` calls one in. `Support` is one that is under way. Its place depends only on the tick it began, so `pose()` gives the same answer on every computer and for a shot at an earlier tick.
 - Bombs and shells are `Support.Falling`: where and when they land is settled, and sent to everyone, when they are let go. They go off on whatever is on top there, so a roof protects.
-- The helicopter can be shot down; `Support.meet` is the shape that bullets hit. Bots use what they earn, but do not shoot at helicopters.
+- The helicopter can be shot down; `Support.meet` is the shape that bullets hit. One rocket is enough (below). Bots use what they earn, but do not shoot at helicopters.
 - `AirView` draws all of it from the shapes in `AirModels`. The keys are `REWARD_KEYS` in `LocalInput`.
+
+## Rocket launcher
+
+The RPG-7 is carried in the pistol's place. Its numbers are in `data/weapons.json` like any gun's, with the rocket's own under `rocket`; `damage_steps` is what its blast does close by. A row with a `rocket` is all that makes a gun a launcher.
+
+- `Rocket` flies straight from the eye along the line of the sights, gathering speed, and the Match steps it. Nearer than `arm_m` it does not go off, though it still hurts whoever it hits. The model sets out from the muzzle and closes on that line.
+- The host decides what a rocket hits. It tests soldiers and helicopters where the shooter saw them, as it does for bullets. A computer that joined shows its own rocket at once and waits for the host only for the blast.
+- How many rockets others have left is not sent; `SoldierView` works out whether the tube is empty.
+- All the smoke behind rockets is one `MultiMesh` in `Effects`.
+- Bots are never given one, and put it away when they take over from someone who left.
 
 ## Frame rate
 
@@ -134,6 +144,10 @@ One player hosts and the others join; there is no server elsewhere. `Session` is
     godot --headless --fixed-fps 60 --path . res://tests/streaks.tscn
 
 `enemies` times duels, tries every climb and vault, and checks the use of cover. `flow` plays a round of bots (seconds, seed) and reports respawns, kills and moves used. `map` measures views, cover and walls.
+
+`rockets` checks the launcher: flight, blast, what it does to a helicopter, and shots from another computer:
+
+    godot --headless --fixed-fps 60 --path . res://tests/rockets.tscn
 
 `aim` follows a click from the mouse to the screen and the bullet; run it at several rates. `feedback` checks that no pose jumps and that each kind of hit is marked; `res://tests/feedback.tscn -- ears`, without `--fixed-fps`, measures what reaches each ear. `moves` and `guns` measure every way of moving and every gun. Run them with `--fixed-fps 30` and `144` too: the fingerprint on the last line must be the same.
 

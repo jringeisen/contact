@@ -16,7 +16,7 @@ const SCOPE_Y := .0790
 ##   tip: end of the bare barrel; own: length of the gun's own muzzle device. wide: size of devices against a rifle's.
 ##   heel: top, back and bottom of the butt. tube: height of the bare tube left without a stock.
 ##   under: underside where grips clamp on. hand: middle of the left hand along the fore-end, as in tools/pose_hands.py.
-##   ahead: how much further from the eye it is aimed. travel: how far the action moves. port: where empty cases come out.
+##   aside: how far right of the bore the sights are. ahead: how much further from the eye it is aimed. travel: how far the action moves. port: where empty cases come out.
 const OWN_RAIL := ["mp5", "m249", "scar", "m1014"]  ## a sight clamps straight onto these
 
 const PLACES := {
@@ -52,6 +52,8 @@ const PLACES := {
 			"travel": .078, "heel": [-.0210, .3273, -.1395], "port": Vector3(.018, .005, -.060)},
 	"deagle": {"iron": [.0287, .080, .0287, -.140], "rail": [.0200, 0, 0, -.060], "tip": -.148, "own": .0,
 			"travel": .040, "port": Vector3(.016, .015, .010)},
+	"rpg7": {"iron": [.0888, .180, .0775, -.119], "aside": -.0175, "rail": [.0, 0, 0, 0], "ahead": .250, "tip": -.143, "own": .0, "under": -.0300, "hand": .190,
+			"travel": .0, "heel": [.0370, .8050, -.063], "port": Vector3(.020, .0, .0)},
 }
 
 static var _surfaces := {}
@@ -59,6 +61,8 @@ static var _surfaces := {}
 var id := "m4"
 var fitted := {}  ## slot -> attachment id
 var pistol := false
+var launcher := false  ## carried over the shoulder; its "magazine" is the rocket in the end of it
+var sight_x := 0.0
 var sight_y := .06  ## height of the aiming line above the bore
 var ahead := 0.0  ## how much further than others it is held from the eye when aimed
 var sight_tilt := 0.0  ## radians it climbs towards the muzzle
@@ -199,7 +203,7 @@ func _prongs(tip: float) -> void:
 
 
 ## The gun's own surface: colour, roughness and metal from its pictures.
-static func _surface(gun: String, sheet: String, close: bool) -> StandardMaterial3D:
+static func surface(gun: String, sheet: String, close: bool) -> StandardMaterial3D:
 	var key := "%s_%s_%s" % [gun, sheet, close]
 	if not _surfaces.has(key):
 		var m := StandardMaterial3D.new()
@@ -225,7 +229,8 @@ func _ready() -> void:
 	_black = _mat(Color(.018, .018, .02), 0, 1.0)
 	(_black as StandardMaterial3D).metallic_specular = .08
 	_screw = _mat(Color(.42, .42, .43), .9, .7)
-	pistol = Armory.sidearm(id)
+	launcher = Armory.launcher(id)
+	pistol = Armory.sidearm(id) and not launcher
 	pumped = Armory.weapon(id).fire_mode == "pump"
 	bolted = Armory.weapon(id).fire_mode == "bolt"
 	by_shell = Armory.weapon(id).get("reload_style", "") == "per_shell"
@@ -234,6 +239,7 @@ func _ready() -> void:
 	sight_tilt = (iron[2] - iron[0]) / (iron[1] - iron[3])
 	sight_y = iron[0] + sight_tilt * iron[1]
 	ahead = _place.get("ahead", 0.0)
+	sight_x = _place.get("aside", 0.0)
 	fore = 0.0 if pistol else float(_place.hand)
 	right_hold = HandModel.on(id, "right")
 	left_hold = HandModel.on(id, _part("grip") if _part("grip") in ["vert", "stub", "angled"] else "hold")
@@ -278,7 +284,7 @@ func _build() -> void:
 		m.position = source.position
 		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if _near else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		for i in m.mesh.get_surface_count():
-			m.set_surface_override_material(i, _surface(id, m.mesh.surface_get_material(i).resource_name, _near))
+			m.set_surface_override_material(i, surface(id, m.mesh.surface_get_material(i).resource_name, _near))
 		match part:
 			"magazine":
 				mag_rest = m.position
@@ -301,7 +307,11 @@ func _build() -> void:
 					m.position.z -= longer
 		add_child(m)
 	gun.free()
-	if id == "famas" and not optic:
+	if launcher:  # what is hidden in the tube until the rocket is taken out
+		_holder(-mag_rest + Vector3(0, 0, _place.tip + .05), 1.0, magazine)
+		RocketModel.tail(_into, _near, .28, false)
+		_done()
+	elif id == "famas" and not optic:
 		_channel_sights()
 	elif id == "m24":  # the rest of the bolt, seen when it is drawn back
 		_holder(Vector3.ZERO, 1.0, bolt)
@@ -324,7 +334,7 @@ func _borrow_magazine(from: String, shift: Vector3) -> void:
 	m.mesh = source.mesh
 	mag_rest = source.position + shift
 	for i in m.mesh.get_surface_count():
-		m.set_surface_override_material(i, _surface(from, m.mesh.surface_get_material(i).resource_name, _near))
+		m.set_surface_override_material(i, surface(from, m.mesh.surface_get_material(i).resource_name, _near))
 	gun.free()
 
 

@@ -47,6 +47,8 @@ func _ready() -> void:
 func shot_of(gun: WeaponStats) -> String:
 	if gun.heard_from < WeaponStats.HEARD_FROM:
 		return "shot_quiet"
+	if gun.rocket:
+		return "launch"
 	return {"m82": "shot_heavy", "deagle": "shot_heavy", "shotgun": "shot_shotgun", "glock": "shot_pistol", "mp5": "shot_pistol",
 			"m24": "shot_heavy", "svd": "shot_heavy", "m1014": "shot_shotgun", "scorpion": "shot_pistol", "glock18": "shot_pistol"}.get(gun.id, "shot_%d" % (randi() % 3))
 
@@ -89,6 +91,10 @@ func own_shot(gun: WeaponStats, indoors: bool) -> void:
 	var heavy := gun.recoil_up > 1.5
 	var small := gun.id in ["glock", "mp5", "scorpion", "glock18"]
 	play_ui(shot_of(gun), t.shot_db, shot_pitch(gun))
+	if gun.rocket:  # nothing in it moves
+		play_ui("thump", t.thump_db + 4, .7)
+		play_ui("echo_in" if indoors else "echo_out", t.echo_db + 4, .8)
+		return
 	play_ui("action_heavy" if heavy else "action", t.action_db + (4 if quiet else 0), 1.15 if small else 1.0)
 	if quiet:
 		return

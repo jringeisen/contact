@@ -4,6 +4,8 @@ extends Node3D
 
 const MAX_MARKS := 80
 const SHELL_LIFE := 2.5
+const TRAIL_PUFFS := 420
+const TRAIL_LIFE := 1.7
 
 var _marks: Array[Node3D] = []
 var _mark_texture: Texture2D
@@ -12,6 +14,7 @@ var _tracer_mesh := BoxMesh.new()
 var _tracer_mat := StandardMaterial3D.new()
 var _flash_mat := StandardMaterial3D.new()
 var _blast_mat: StandardMaterial3D
+var _flame_mat: StandardMaterial3D
 var _puffs := {}
 var _shells: Array = []  ## [node, velocity, spin, age, height of the ground, bounces]
 var _shell_mesh := CylinderMesh.new()
@@ -21,6 +24,9 @@ var _lever_mat: Material
 var _near_flash: StandardMaterial3D  ## for the player's own gun
 var _spark_mat := Materials.glow(Color(1, .7, .3), 6)
 var _quad := QuadMesh.new()
+var _trail: MultiMeshInstance3D  ## the smoke behind rockets, all in one
+var _trail_puffs := []  ## [where, drift, age, size], one for each instance in turn
+var _trail_next := 0
 
 
 func _ready() -> void:
@@ -40,6 +46,9 @@ func _ready() -> void:
 	_blast_mat.albedo_texture = _spot([0, .12, .3, .6, 1], [Color(1, 1, 1, 1), Color(1, .85, .6, .75), Color(1, .6, .25, .28), Color(1, .4, .1, .06), Color(1, .3, .1, 0)])
 	_blast_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	_blast_mat.billboard_keep_scale = true
+	_flame_mat = _blast_mat.duplicate()
+	_flame_mat.albedo_color = Color(2.4, 1.7, 1.0)
+	_flame_mat.albedo_texture = _spot([0, .08, .2, .4, .65, 1], [Color(1, 1, 1, 1), Color(1, .9, .7, .7), Color(1, .75, .45, .22), Color(1, .6, .3, .06), Color(1, .5, .2, .012), Color(1, .5, .2, 0)])
 	_mark_texture = _spot([0, .28, .42, 1], [Color(.02, .02, .02, 1), Color(.04, .04, .04, .95), Color(.25, .24, .22, .5), Color(.3, .3, .3, 0)])
 	_mark_flat = StandardMaterial3D.new()
 	_mark_flat.albedo_texture = _mark_texture
@@ -67,6 +76,10 @@ func rehearse(at: Vector3, right: Vector3) -> void:
 	explode(at)
 	eject_shell(Transform3D(Basis.IDENTITY, at))
 	here.add_child(GrenadeModel.new())
+	here.add_child(RocketModel.new(self))
+	for i in 3:
+		trail(at + right * i)
+	launch(at, at, right)
 
 
 ## Takes away everything there is.
@@ -75,6 +88,9 @@ func clear() -> void:
 		c.queue_free()
 	_marks.clear()
 	_shells.clear()
+	_trail = null
+	_trail_puffs.clear()
+	_trail_next = 0
 
 
 func _spot(offsets: Array, colors: Array) -> Texture2D:
@@ -165,6 +181,89 @@ func show_grenade(g: Grenade) -> void:
 	if g.velocity.length() > 1.0:
 		_spring_lever(g)
 	g.bounced.connect(func(speed: float) -> void: Sfx.play_at("grenade_bounce", g.global_position, minf(0, speed * 1.5 - 12), 22))
+
+
+## Gives a rocket a body. `muzzle` is where to show it setting out from, if not from the shooter's eye.
+func show_rocket(r: Rocket, muzzle := Vector3.INF) -> void:
+	var m := RocketModel.new(self, r)
+	if muzzle != Vector3.INF:
+		m.off = muzzle - r.global_position
+	r.add_child(m)
+
+
+## One that broke up unexploded. A blast is shown by `explode`.
+func end_rocket(r: Rocket, how: Rocket.End, normal: Vector3) -> void:
+	if how != Rocket.End.DUD:
+		return
+	_puff(r.global_position, normal, Color(.50, .48, .45, .8), 10, 1.6, 2.6, .9)
+	_sparks(r.global_position, normal, 12, 6.0)
+	Sfx.play_at("impact_metal", r.global_position, 2, 45, .7)
+
+
+## Smoke from both ends of a launcher. `back` is its open rear, and `way` is where it points.
+func launch(muzzle: Vector3, back: Vector3, way: Vector3) -> void:
+	_puff(muzzle, way, Color(.62, .60, .57, .55), 6, 1.7, 2.2, .8)
+	_puff(back, -way, Color(.58, .55, .51, .42), 34, 7.5, 13.0, 1.4)
+	var flash := flame(0)
+	add_child(flash)
+	flash.global_position = back - way * .3
+	flash.scale = Vector3.ONE * 2.0
+	get_tree().create_timer(.05).timeout.connect(flash.queue_free)
+
+
+## A round glow that always faces the viewer.
+func flame(z: float) -> MeshInstance3D:
+	var m := MeshInstance3D.new()
+	m.mesh = _quad
+	m.material_override = _flame_mat
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	m.position.z = z
+	return m
+
+
+## Leaves one puff of a rocket's smoke hanging there.
+func trail(at: Vector3) -> void:
+	if _trail == null:
+		_trail = MultiMeshInstance3D.new()
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = _quad
+		mm.instance_count = TRAIL_PUFFS
+		mm.visible_instance_count = 0
+		mm.custom_aabb = AABB(Vector3.ONE * -400, Vector3.ONE * 800)
+		_trail.multimesh = mm
+		var mat := _puff_material().duplicate() as StandardMaterial3D
+		mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		_trail.material_override = mat
+		_trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_trail.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		add_child(_trail)
+	var puff := [at, Vector3(randf_range(-.3, .3), randf_range(-.1, .4), randf_range(-.3, .3)), 0.0, randf_range(.75, 1.25)]
+	if _trail_puffs.size() < TRAIL_PUFFS:
+		_trail_puffs.append(puff)
+	else:
+		_trail_puffs[_trail_next] = puff
+		_trail_next = (_trail_next + 1) % TRAIL_PUFFS
+
+
+func _drift(delta: float) -> void:
+	if _trail_puffs.is_empty():
+		return
+	var mm := _trail.multimesh
+	var left := false
+	for i in _trail_puffs.size():
+		var p: Array = _trail_puffs[i]
+		p[2] += delta
+		var k := minf(1.0, p[2] / TRAIL_LIFE)
+		left = left or k < 1.0
+		p[0] += p[1] * delta
+		mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * lerpf(.55, 1.9, sqrt(k)) * p[3]), p[0]))
+		mm.set_instance_color(i, Materials.vertex(Color(.60, .58, .56, .42 * (1 - k) * (1 - k))))
+	mm.visible_instance_count = _trail_puffs.size() if left else 0
+	if not left:
+		_trail_puffs.clear()
+		_trail_next = 0
 
 
 ## A trail of smoke behind something burning.
@@ -361,6 +460,7 @@ func eject_shell(at: Transform3D) -> void:
 
 
 func _process(delta: float) -> void:
+	_drift(delta)
 	for s: Array in _shells:
 		s[3] += delta
 		s[1].y -= 9.8 * delta

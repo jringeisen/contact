@@ -121,6 +121,9 @@ func firsts() -> void:
 			await watch(n + "hit on " + kind, func() -> void: game.effects.impact(Vector3(-30, .8, 5), Vector3.LEFT, kind), 3)
 		await watch(n + "grenade", func() -> void: game.current.throw_grenade(foe, Vector3(-29, 1, 5), Vector3.ZERO, 2.0), 3)
 		await watch(n + "blast", func() -> void: game._on_exploded(Vector3(-28, .1, 5)), 5)
+		await watch(n + "rocket", func() -> void:
+			game.current._add_rocket(Rocket.new(foe, WeaponStats.from_table("rpg7"), i, Vector3.LEFT), Vector3(-26, 1, 5))
+			game.effects.launch(Vector3(-27, 1, 5), Vector3(-26, 1, 5), Vector3.LEFT), 5)
 		await watch(n + "hurt", func() -> void: game.player.take_damage(20, foe.eye()), 3)
 		await watch(n + "reload", func() -> void: me.cmd.reload = true, 5)
 		me.cmd.reload = false

@@ -17,6 +17,8 @@ signal support_ended(sup: Support, by: Soldier)  ## `by` shot it down, or null
 signal support_hit(shooter: Soldier, down: bool)
 signal support_fired(sup: Support, from: Vector3, to: Vector3, normal: Vector3, kind: String)
 signal incoming(f: Support.Falling)
+signal rocket_launched(rocket: Rocket)
+signal rocket_ended(rocket: Rocket, how: Rocket.End, normal: Vector3)
 signal ticked  ## after everyone has moved
 
 const REMEMBER := 24  ## ticks of past positions kept, so .4 s of delay is made up for
@@ -25,6 +27,7 @@ var level: Level
 var soldiers: Array[Soldier] = []
 var brains := {}  ## Soldier -> object with command(delta) -> PlayerCommand
 var grenades: Array[Grenade] = []  ## live ones
+var rockets: Array[Rocket] = []  ## in the air
 var supports: Array[Support] = []  ## called in and not over yet
 var falling: Array = []  ## Support.Falling
 var score := [0, 0]
@@ -112,6 +115,10 @@ func _step(delta: float) -> void:
 			var key: String = Support.KEYS[f.kind]
 			var rule := {"damage": t[key + "_damage"], "damage_at_edge": t[key + "_edge_damage"], "full_damage_m": t[key + "_full_m"], "radius_m": maxf(1.0, t[key + "_radius_m"])}
 			explode(f.at, f.by, rule, key, f.kind == Support.Kind.BARRAGE)
+	for r: Rocket in rockets.duplicate():
+		var hit := r.step(self, delta)
+		if hit or r.flown > Rocket.LEVEL_EDGE:
+			_end_rocket(r, hit)
 	for g: Grenade in grenades.duplicate():
 		if g.step(delta):
 			grenades.erase(g)
@@ -129,6 +136,40 @@ func throw_grenade(by: Soldier, from: Vector3, speed: Vector3, fuse: float) -> v
 	g.reset_physics_interpolation()
 	grenades.append(g)
 	grenade_thrown.emit(g)
+
+
+## Fires what is in the launcher in hand. It leaves from the eye, so that it goes where the sights point.
+func launch_rocket(by: Soldier, from: Vector3, way: Vector3) -> void:
+	var r := Rocket.new(by, by.weapon, by.state.shots_fired, way)
+	r.behind = clampf(tick - by.seen_at, 0, REMEMBER) if by.seen_at >= 0.0 else 0.0
+	_add_rocket(r, from)
+
+
+func _add_rocket(r: Rocket, from: Vector3) -> void:
+	add_child(r)
+	r.global_position = from
+	r.reset_physics_interpolation()
+	rockets.append(r)
+	rocket_launched.emit(r)
+
+
+func _end_rocket(r: Rocket, hit: Dictionary) -> void:
+	rockets.erase(r)
+	r.queue_free()
+	if hit.is_empty():
+		rocket_ended.emit(r, Rocket.End.GONE, Vector3.UP)
+		return
+	rocket_ended.emit(r, Rocket.End.BLAST if r.live() else Rocket.End.DUD, hit.normal)
+	var rule := r.gun.rocket
+	var foe: Soldier = hit.soldier
+	if foe and foe.state.team != r.by.state.team:  # the thing itself, live or not
+		last_blast = hit.at
+		apply_damage(foe, r.by, rule.direct_damage, false, "rocket", hit.at)
+	if not r.live():
+		return
+	if hit.support:
+		hurt_support(hit.support, rule.air_damage, r.by)
+	explode(hit.at + hit.normal * .15, r.by, {"damage": r.gun.damage_at(0), "damage_at_edge": rule.damage_at_edge, "full_damage_m": rule.full_damage_m, "radius_m": rule.radius_m}, "rocket")
 
 
 ## The tick that things in the air are seen at.

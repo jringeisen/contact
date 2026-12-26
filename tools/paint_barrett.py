@@ -1,4 +1,4 @@
-"""Paints the Barrett, whose source model has shape but no textures: unwraps it, then works out where
+"""Paints the Barrett and the RPG-7, whose source models have shape but no textures: unwraps them, then works out where
 corners collect dirt, where edges wear to bare metal, and rounds the edges off in the normal map."""
 import numpy as np
 import trimesh
@@ -15,6 +15,10 @@ FINISH = {
     "polymer": ((27, 27, 28), 0.0, .74, (52, 51, 50), .5),
     "scope": ((25, 25, 27), .45, .40, (112, 110, 108), .5),
     "glass": ((16, 18, 34), .85, .10, (16, 18, 34), 0.0),
+    "wood": ((72, 46, 28), 0.0, .56, (104, 74, 48), .7),
+    "bakelite": ((52, 27, 20), 0.0, .44, (78, 46, 34), .5),
+    "olive": ((60, 64, 42), 0.0, .62, (112, 110, 98), .6),
+    "brass": ((120, 98, 58), .85, .38, (170, 146, 96), .6),
 }
 
 
@@ -30,6 +34,13 @@ def finish(node, tri):
     if (hi[1] < -.055 and lo[2] > .015) or lo[2] > .385:
         return "polymer"
     return "receiver"
+
+
+def rocket_finish(node, source):
+    """By the source's own materials: wood, grips, warhead and fuse. The rest is blackened steel."""
+    if node == "magazine" and source != "Material.006":
+        return "brass"
+    return {"Material.003": "wood", "Material.004": "bakelite", "Material.006": "olive"}.get(source, "steel")
 
 
 def rounded(tri):
@@ -74,20 +85,21 @@ def noise(rng, points, scale, layers=3):
     return out / (2 - 2 ** (1 - layers))
 
 
-def paint(nodes, save):
+def paint(nodes, save, gun="m82", names=()):
+    """Returns the nodes with new texture places, and the names of their pictures."""
     import make_guns
     rng = np.random.default_rng(5)
     tris, owner, kind = [], [], []
     for n, mats in nodes.items():
-        for tri in mats.values():
+        for m, tri in mats.items():
             which = make_guns.pieces(tri.reshape(-1, 8)[:, :3], np.arange(len(tri) * 3).reshape(-1, 3))
             for k in range(which.max() + 1):
                 part = tri[which == k]
-                if n in ("scope", "barrel"):
+                if n in ("scope", "barrel") or gun == "rpg7":
                     part = rounded(part)
                 tris.append(part)
                 owner += [n] * len(part)
-                kind += [finish(n, part)] * len(part)
+                kind += [rocket_finish(n, names[m]) if gun == "rpg7" else finish(n, part)] * len(part)
     tris = np.concatenate(tris)
     owner, kind = np.array(owner), np.array(kind)
     size = np.linalg.norm(np.cross(tris[:, 1, :3] - tris[:, 0, :3], tris[:, 2, :3] - tris[:, 0, :3]), axis=1)
@@ -179,6 +191,7 @@ def paint(nodes, save):
     broad = noise(rng, pts, .030)
     streak = noise(rng, pts * [1, 1, .12], .0011)
     table = {k: i for i, k in enumerate(FINISH)}
+    grain = noise(rng, pts * [1, 1, .045], .0030)
     row = np.array([table[k] for k in kind])[f]
     col = np.array([v[0] for v in FINISH.values()], np.float32)[row]
     worn = np.array([v[3] for v in FINISH.values()], np.float32)[row]
@@ -192,7 +205,7 @@ def paint(nodes, save):
     dust = np.clip(1 - ao, 0, 1)[:, None] * np.clip(broad[:, None] * 1.6 - .4, 0, 1)
     col = col * (1 - wear) + worn * wear
     col = (col * (1 - dust * .25) + np.float32([74, 66, 54]) * dust * .25) * (.35 + .65 * ao[:, None])
-    glass = row == table["glass"]
+    col = np.where((row == table["wood"])[:, None], col * (.66 + .68 * grain[:, None]), col)
     rough = rough + (broad - .5) * .22 + (fine - .5) * .10 - wear[:, 0] * .16 + dust[:, 0] * .15
     metal = metal + (.95 - metal) * wear[:, 0]
 
@@ -233,7 +246,7 @@ def paint(nodes, save):
         pick = owner == name
         v = np.concatenate([P[F[pick]], corner_n[pick], corner_uv[pick]], 2)
         built[name] = {0: v}
-    return built, ["m82"]
+    return built, [gun]
 
 
 def _corner_normals(mesh, limit=32):

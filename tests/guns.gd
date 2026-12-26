@@ -116,6 +116,8 @@ func rates() -> void:
 func kills() -> void:
 	var took := {}
 	for id: String in Armory.for_sale():
+		if Armory.launcher(id):  # see tests/rockets
+			continue
 		var w := WeaponStats.from_table(id)
 		w.recoil_up = 0
 		w.recoil_side = 0
