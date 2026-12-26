@@ -24,7 +24,7 @@ const SWITCH_TIME := [.70, .48]  ## to bring up the rifle, the pistol
 const SWITCH_AT := .45  ## share of that spent putting the old gun away
 const MELEE_MEMORY := .25
 const THROW_LOFT := .14  ## radians above the line of sight
-const GUNNER_ZOOM := 1.7  ## aiming the minigun in a helicopter
+const GUNNER_ZOOM := 2.4  ## aiming the minigun in a helicopter
 const GUNNER_AIM_TIME := .18
 
 const REGEN_DELAY := 5.0
@@ -293,7 +293,7 @@ func _shoot_minigun(sup: Support, from: Vector3) -> void:
 	state.shots_fired += 1
 	_rng.seed = hash([game.salt, state.id, state.shots_fired])
 	var hurt := {}
-	var hit := _trace(from, view_basis() * _off_centre(t.gunner_spread_deg) * Vector3.FORWARD, hurt, t.gunner_damage)
+	var hit := _trace(from, view_basis() * _off_centre(t.gunner_spread_deg) * Vector3.FORWARD, hurt, t.gunner_damage, t.gunner_near_m)
 	if not is_blocking_signals():  # or it is being played again, and was seen already
 		game.support_fired.emit(sup, from, hit.point, hit.normal, hit.kind)
 	for victim: Soldier in hurt:
@@ -574,8 +574,10 @@ func _off_centre(half_angle: float) -> Basis:
 
 
 ## Distance along a ray to an upright body (a capsule), or INF if it misses.
-static func _meet_body(from: Vector3, dir: Vector3, feet: Vector3, tall: float) -> float:
+## `more` makes the body that much wider all round.
+static func _meet_body(from: Vector3, dir: Vector3, feet: Vector3, tall: float, more := 0.0) -> float:
 	var best := INF
+	var wide := RADIUS + more
 	var rel := from - feet
 	var low := RADIUS
 	var high := tall - RADIUS
@@ -583,7 +585,7 @@ static func _meet_body(from: Vector3, dir: Vector3, feet: Vector3, tall: float) 
 	var a := dir.x * dir.x + dir.z * dir.z
 	if a > 1e-9:
 		var half := rel.x * dir.x + rel.z * dir.z
-		var under := half * half - a * (rel.x * rel.x + rel.z * rel.z - RADIUS * RADIUS)
+		var under := half * half - a * (rel.x * rel.x + rel.z * rel.z - wide * wide)
 		if under >= 0.0:
 			var t := (-half - sqrt(under)) / a
 			var y := rel.y + dir.y * t
@@ -593,7 +595,7 @@ static func _meet_body(from: Vector3, dir: Vector3, feet: Vector3, tall: float) 
 	for y: float in [low, high]:
 		var to := rel - Vector3(0, y, 0)
 		var half := to.dot(dir)
-		var under := half * half - to.length_squared() + RADIUS * RADIUS
+		var under := half * half - to.length_squared() + wide * wide
 		if under >= 0.0:
 			var t := -half - sqrt(under)
 			if t >= 0.0:
@@ -602,8 +604,9 @@ static func _meet_body(from: Vector3, dir: Vector3, feet: Vector3, tall: float) 
 
 
 ## Follows one bullet or pellet; adds what it does to `hurt`. With `flat` it does that much
-## damage wherever it hits, instead of what the gun in hand does.
-func _trace(from: Vector3, dir: Vector3, hurt: Dictionary, flat := 0.0) -> Dictionary:
+## damage wherever it hits, instead of what the gun in hand does. A miss by less than `near`
+## metres still counts, unless a wall is between.
+func _trace(from: Vector3, dir: Vector3, hurt: Dictionary, flat := 0.0, near := 0.0) -> Dictionary:
 	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, from + dir * 200.0, LAYER_WORLD))
 	var reach := from.distance_to(hit.position) if hit else 200.0
 	# Bodies are worked out here rather than by the physics engine, because a player
@@ -611,14 +614,21 @@ func _trace(from: Vector3, dir: Vector3, hurt: Dictionary, flat := 0.0) -> Dicti
 	var victim: Soldier = null
 	var feet := Vector3.ZERO
 	var tall := 0.0
+	var missed := false
 	for s: Soldier in game.soldiers:
 		if s == self or not s.state.on_foot():
 			continue
 		var was: Array = game.where(s, seen_at)
 		var d := _meet_body(from, dir, was[0], was[1])
+		var beside := d == INF
+		if beside and near > 0.0 and s.state.team != state.team:
+			d = _meet_body(from, dir, was[0], was[1], near)
+			if d < reach and not game.clear(from, was[0] + Vector3.UP * was[1] * .7):
+				d = INF
 		if d < reach:
 			reach = d
 			victim = s
+			missed = beside
 			feet = was[0]
 			tall = was[1]
 	for sup: Support in game.supports:
@@ -638,7 +648,8 @@ func _trace(from: Vector3, dir: Vector3, hurt: Dictionary, flat := 0.0) -> Dicti
 			var sum: Array = hurt.get(victim, [0.0, false])
 			hurt[victim] = [sum[0] + amount, sum[1] or (head and weapon.pellets == 1)]
 		var core := Vector3(feet.x, clampf(at.y, feet.y + RADIUS, feet.y + tall - RADIUS), feet.z)
-		return {"point": at, "normal": (at - core).normalized(), "kind": "body"}
+		var normal := (at - core).normalized()
+		return {"point": core + normal * RADIUS if missed else at, "normal": normal, "kind": "body"}
 	if hit.is_empty():
 		return {"point": from + dir * 200.0, "normal": -dir, "kind": "none"}
 	return {"point": hit.position, "normal": hit.normal, "kind": hit.collider.get_meta("surface", "hard")}

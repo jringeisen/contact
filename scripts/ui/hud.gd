@@ -318,7 +318,7 @@ func _draw_gunner(c: Vector2, st: PlayerState) -> void:
 		var r := maxf(13.0, low.distance_to(high) * .62)
 		var at := (low + high) / 2
 		for d: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
-			draw_polyline(PackedVector2Array([at + d * r - Vector2(d.x * r * .5, 0), at + d * r, at + d * r - Vector2(0, d.y * r * .5)]), Color(ENEMY, .95), 2.0, true)
+			draw_polyline(PackedVector2Array([at + d * r - Vector2(d.x * r * .5, 0), at + d * r, at + d * r - Vector2(0, d.y * r * .5)]), Color(ENEMY, .95), 3.5 if s == input.followed else 2.0, true)
 	var sup := soldier.ride()
 	if sup == null:
 		return

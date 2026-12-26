@@ -249,6 +249,8 @@ func gunner() -> void:
 	hand.cmd.pitch = 1.0
 	await ticks(1)
 	check(absf(angle_difference(a.state.yaw, sup.door_yaw(game.tick))) < Support.SWING + .02 and a.state.pitch < Support.HIGHEST + .01, "the gun cannot turn back through the door")
+	hand.cmd.pitch = -.5
+	await _steady(a, e, sup)
 	# Over a second at someone in the open.
 	var kills := a.state.kills
 	var took := 0
@@ -407,36 +409,89 @@ func worth(rounds: int) -> void:
 		print("%s: %.1f kills each  %s" % [Support.NAMES[kind], float(sum) / rounds, got])
 
 
+## The sight stays on a place as the helicopter flies, and goes along with an enemy near it.
+func _steady(a: Soldier, e: Soldier, sup: Support) -> void:
+	var hands := LocalInput.new()
+	add_child(hands)
+	hands.attach(a)
+	await ticks(2)
+	hands.yaw = sup.door_yaw(game.tick) + .3
+	hands.pitch = -.6
+	await ticks(2)
+	var spot := hands._sight
+	var turned := hands.yaw
+	await ticks(90)
+	var to := spot - sup.gunner_eye(hands._on_screen(), hands.yaw, hands.pitch)
+	var line := Basis.from_euler(Vector3(hands.pitch, hands.yaw, 0)) * Vector3.FORWARD
+	check(hands.followed == null and to.cross(line).length() < .05 and absf(angle_difference(turned, hands.yaw)) > .02, "the sight stays on one place while the helicopter flies on (%.3f m off)" % to.cross(line).length())
+	var home := e.global_position
+	e.global_position = hands._sight + Vector3(.8, .1, 0)
+	e.reset_physics_interpolation()
+	await ticks(3)
+	check(hands.followed == e, "and takes up an enemy next to it")
+	var before := hands._sight
+	for i in 30:
+		e.global_position += Vector3(.05, 0, 0)
+		await ticks(1)
+	var went := hands._sight.x - before.x
+	check(went > .5 and went < 1.0, "going part of the way with them (%.2f of 1.5 m)" % went)
+	e.global_position = home
+	e.reset_physics_interpolation()
+	hands.queue_free()
+
+
 ## Aims the minigun with a person's delay and unsteadiness.
 class Gunner:
+	const NOTICES := .7  ## seconds to notice someone new
+	const DELAY := 12  ## ticks from seeing to moving the hand
+	const JUDGES := .022  ## radians they misjudge the aim by, less when zoomed in
 	var me: Soldier
 	var game: Match
-	var cmd := PlayerCommand.new()
+	var hands: LocalInput
 	var target: Soldier
 	var seen := 0.0
 	var off := Vector2.ZERO
+	var saw := []  ## how far off the aim looked, one for each tick
+	var moved := []  ## and what the hand did in each
 	func command(delta: float) -> PlayerCommand:
+		var cmd := hands.command(delta)
 		var sup := me.ride()
 		if sup == null:
-			return PlayerCommand.new()
-		if target == null or not target.state.on_foot() or not game.clear(me.eye(), target.global_position + Vector3.UP * 1.2):
+			return cmd
+		var eye := sup.gunner_eye(game.tick, hands.yaw, hands.pitch)
+		if target == null or not target.state.on_foot() or not game.clear(eye, target.global_position + Vector3.UP * 1.2):
 			target = null
 			seen = 0.0
+			saw.clear()
+			moved.clear()
+			var nearest := INF
 			for s in game.soldiers:
-				if s.state.team != me.state.team and s.state.on_foot() and game.clear(me.eye(), s.global_position + Vector3.UP * 1.2):
-					if target == null or me.eye().distance_to(s.global_position) < me.eye().distance_to(target.global_position):
+				if s.state.team != me.state.team and s.state.on_foot() and game.clear(eye, s.global_position + Vector3.UP * 1.2):
+					var d := _error(eye, s).length()
+					if d < nearest:
 						target = s
-		cmd.fire = false
-		if target:
-			seen += delta
-			off = off * .97 + Vector2(randfn(0, .0025), randfn(0, .0025))
-			var to := target.global_position + Vector3.UP - me.eye()
-			if seen > .45:
-				var k := 1 - exp(-delta * 7)
-				cmd.yaw = lerp_angle(cmd.yaw, atan2(-to.x, -to.z), k) + off.x * .1
-				cmd.pitch = lerpf(cmd.pitch, atan2(to.y, Vector2(to.x, to.z).length()), k) + off.y * .1
-			cmd.fire = seen > .8
+						nearest = d
+		if target == null:
+			return cmd
+		seen += delta
+		var zoom := lerpf(1.0, me.aim_zoom(), me.state.aim_amount)
+		off = off * .97 + Vector2(randfn(0, JUDGES), randfn(0, JUDGES)) * .243  # wanders over half a second
+		saw.append(_error(eye, target) + off / zoom)
+		var hand := Vector2.ZERO
+		if seen > NOTICES:
+			var left: Vector2 = saw[-DELAY]
+			for m: Vector2 in moved.slice(-DELAY + 1):  # they know what they have done since
+				left -= m
+			hand = (left * .12).limit_length(.07) * randf_range(.8, 1.2)
+			hands.yaw += hand.x
+			hands.pitch += hand.y
+			cmd.aim = left.length() < .14
+			cmd.fire = left.length() < .045 / zoom
+		moved.append(hand)
 		return cmd
+	func _error(eye: Vector3, s: Soldier) -> Vector2:
+		var to := s.global_position + Vector3.UP - eye
+		return Vector2(angle_difference(hands.yaw, atan2(-to.x, -to.z)), atan2(to.y, Vector2(to.x, to.z).length()) - hands.pitch)
 	func reset() -> void:
 		pass
 
@@ -452,6 +507,9 @@ func ride(rounds: int) -> void:
 	var g := Gunner.new()
 	g.me = game.soldiers[0]
 	g.game = game
+	g.hands = LocalInput.new()
+	game.add_child(g.hands)
+	g.hands.attach(g.me)
 	game.brains[g.me] = g
 	var mine := [0]
 	game.killed.connect(func(_v: Soldier, k: Soldier, _h: bool, how: String) -> void: mine[0] += int(how == "minigun" and k == g.me))
