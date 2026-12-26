@@ -199,6 +199,21 @@ func host() -> void:
 	await hear("threw")
 	check(thrown == [1, 1], "sees their grenade fly and go off")
 
+	# Smoke and flash. They choose smoke, pay for it as they throw it, and both have the same cloud.
+	await hear("chose_smoke")
+	put(her, Vector3(-44, .05, -28), PI)
+	say("smoke")
+	await hear("smoked")
+	check(m.smokes.size() == 1 and her.state.specials == 0 and her.state.grenades == 1, "they throw smoke")
+	say("cloud", [m.smokes[0].at, m.smokes[0].began, m.smokes[0].low, m.smokes[0].high] if m.smokes else [])
+	await hear("saw_cloud")
+	check(her.next_kit.get("throw", her.kit.get("throw")) == "frag" and her.next_kit.gear == {"face": "mask_skull"}, "and tell us what they wear")
+	m.smokes.clear()
+	m._flash(her.eye() + her.view_basis() * Vector3(0, 0, -3), me)
+	check(her.state.blind > 3, "a flash blinds them (%.1f s)" % her.state.blind)
+	say("flash")
+	await hear("saw_flash")
+
 	# A rocket each way: theirs brings down a helicopter, and then ours is seen by them.
 	put(her, Vector3(-44, .05, -28), PI)
 	put(me, Vector3(44, .05, 25), 0)
@@ -233,12 +248,9 @@ func host() -> void:
 	her.state.rewards = [1, 1, 1, 1]
 	say("earned")
 	await hear("called")
-	check(calls.size() == 3 and her.state.rewards == [0, 0, 0, 1], "they call in three rewards: %s" % [calls.map(func(c: Array) -> int: return c[0])])
+	check(calls.size() == 2 and her.state.rewards == [0, 0, 1, 1], "they call in two rewards: %s" % [calls.map(func(c: Array) -> int: return c[0])])
 	say("calls", calls)
 	await hear("saw_calls")
-	for sup: Support in m.supports.duplicate():
-		if sup.kind == Support.Kind.HELICOPTER:
-			m.hurt_support(sup, 5000, me)
 	if not me.state.alive:
 		put(me, Vector3(44, .05, 25), 0)
 	heals[0] = false
@@ -246,7 +258,37 @@ func host() -> void:
 	m.apply_damage(me, her, 500, false)
 	check(her.state.streak == 10 and her.state.rewards[3] == 2, "the tenth kill in a row earns the last reward (%s, %s, %s)" % [her.state.streak, her.state.rewards, her.state.alive])
 	await hear("saw_fall", 40)
-	check(her.state.rewards == [0, 0, 0, 0], "and the last one after the tenth kill")
+	check(her.state.rewards == [0, 0, 1, 0], "and the last one after the tenth kill")
+
+	# They ride in the helicopter and fire at us; then we shoot it down.
+	put(me, Vector3(44, .05, 25), 0)
+	put(her, Vector3(-44, .05, -28), PI)
+	var home := her.global_position
+	var struck := [0]
+	var rounds := [0]
+	var heal := func(_a: float, _f: Vector3) -> void:
+		struck[0] += 1
+		me.state.health = 100.0
+	me.damaged.connect(heal)
+	m.support_fired.connect(func(sup: Support, _f: Vector3, _t: Vector3, _n: Vector3, _k: String) -> void: rounds[0] += int(sup.owner == her))
+	say("ride")
+	var theirs: Array = await hear("rode", 40)
+	check(rounds[0] > 60 and absi(rounds[0] - theirs[0]) <= 2, "agrees on the rounds fired from the helicopter (%d and %d)" % [rounds[0], theirs[0]])
+	check(struck[0] > 5, "and is hit by %d of them" % struck[0])
+	me.damaged.disconnect(heal)
+	m.put_down(her)
+	say("put_down", home)
+	await hear("on_ground")
+	her.state.rewards = [0, 0, 1, 0]
+	say("again")
+	check(await until(func() -> bool: return her.ride() != null, 5), "they get into another one")
+	await wait(2.5)
+	m.hurt_support(her.ride(), 300, me)
+	await wait(.5)
+	m.hurt_support(her.ride(), 5000, me)
+	check(not her.state.alive, "which goes down with them")
+	await hear("fell")
+	check(await until(func() -> bool: return her.state.on_foot(), 6), "and they come back")
 
 	# Being shot, dying, coming back with a different gun.
 	say("die")
@@ -285,6 +327,7 @@ func host() -> void:
 	her = m.soldiers[1]
 	var b := m.points[1]
 	check(m.points.size() == 3 and m.score_limit == Modes.limit("points"), "a round for three points")
+	check(her.state.health == 125 and her.state.rewards == [0, 1, 0, 0] and me.state.health == 100, "they paid for armor and an airstrike")
 	put(me, level_end(0), 0)
 	put(her, foothold(b), 0)
 	say("points")
@@ -438,6 +481,37 @@ func join(args: PackedStringArray) -> void:
 	check(me.state.grenades == 1, "one grenade left")
 	say("threw")
 
+	Profile.money = 12_200
+	Profile.buy_gear("mask_skull")
+	Profile.choose_throw("smoke")
+	game._on_armory_closed()
+	await wait(.5)
+	Profile.money = 200
+	say("chose_smoke")
+	await hear("smoke")
+	check(await until(func() -> bool: return me.state.specials == 1 and me.state.grenades == 1, 4), "carries smoke from the next spawn")
+	check(me.kit.gear == {"face": "mask_skull"}, "and wears a mask")
+	seen[0] = 0
+	seen[1] = 0
+	await wait(.5)
+	before = r.corrections
+	key(KEY_F, true)
+	await wait(.6)
+	key(KEY_F, false)
+	check(await until(func() -> bool: return r.smokes.size() == 1, 6), "own smoke goes off")
+	await wait(.5)
+	check(seen == [1, 0] and r.grenades.is_empty() and Profile.money == 50, "once, and paid for once ($%d left)" % Profile.money)
+	check(r.corrections == before, "with nothing to correct")
+	say("smoked")
+	var cloud: Array = await hear("cloud")
+	check(cloud == [r.smokes[0].at, r.smokes[0].began, r.smokes[0].low, r.smokes[0].high], "and it is the same cloud")
+	say("saw_cloud")
+	await hear("flash")
+	check(await until(func() -> bool: return me.state.blind > 2.0, 3), "is blinded by a flash")
+	check(await until(func() -> bool: return me.state.blind == 0.0, 5), "and sees again")
+	Profile.choose_throw("frag")
+	say("saw_flash")
+
 	await hear("launcher")
 	Profile.money = 99999
 	Profile.buy("rpg7")
@@ -498,14 +572,13 @@ func join(args: PackedStringArray) -> void:
 	game.input.yaw = PI
 	game.input.pitch = -.08
 	tap(KEY_3)
-	tap(KEY_5)
 	await wait(.3)
 	key(KEY_4, true)
 	await wait(.4)
 	check(game.input.choosing_strike and game.input.strike_ok, "sees where the airstrike would land")
 	key(KEY_4, false)
 	await wait(1.0)
-	check(me.state.rewards == [0, 0, 0, 1], "they are used up")
+	check(me.state.rewards == [0, 0, 1, 1], "they are used up")
 	say("called")
 	var theirs: Array = await hear("calls")
 	check(calls == theirs, "both have them at the same time and place")
@@ -513,7 +586,6 @@ func join(args: PackedStringArray) -> void:
 	check(seen[1] == 6 and r.falling.is_empty(), "sees all six bombs go off (%d)" % seen[1])
 	check(game.hud.get_children().any(func(n: Node) -> bool: return n is Minimap and n.pings.size() == 1), "has the enemy on the map")
 	say("saw_calls")
-	check(await until(func() -> bool: return [Support.Kind.HELICOPTER, ann] in ended, 4), "sees the helicopter shot down, and by whom")
 	check(await until(func() -> bool: return got == [3] and me.state.rewards[3] == 2, 4), "hears of the reward for the tenth kill")
 	seen[1] = 0
 	tap(KEY_6)
@@ -521,6 +593,43 @@ func join(args: PackedStringArray) -> void:
 	tap(KEY_6)
 	check(await until(func() -> bool: return seen[1] == 2 * int(Tuning.streaks().barrage_shells), 20), "sees every shell of two barrages (%d)" % seen[1])
 	say("saw_fall")
+
+	await hear("ride")
+	await until(func() -> bool: return me.global_position.distance_to(Vector3(-44, .05, -28)) < 1.0)
+	await wait(.5)
+	var rounds := [0, 0]
+	marks[0] = 0
+	r.support_fired.connect(func(sup: Support, _f: Vector3, _t: Vector3, _n: Vector3, _k: String) -> void: rounds[0] += int(sup.owner == me))
+	me.damaged.connect(func(_a: float, _f: Vector3) -> void: rounds[1] += 1)
+	tap(KEY_5)
+	check(await until(func() -> bool: return me.ride() != null, 3), "gets into the helicopter")
+	await wait(.5)
+	before = r.corrections
+	aim_at = ann
+	mouse(MOUSE_BUTTON_LEFT, true)
+	await wait(14.0)
+	mouse(MOUSE_BUTTON_LEFT, false)
+	aim_at = null
+	await wait(1.0)
+	check(me.ride() != null and me.eye().distance_to(me.ride().place(r.now())) < 4.0, "is carried round with it")
+	check(r.corrections - before <= 3, "%d corrections while riding and firing" % (r.corrections - before))
+	say("rode", [rounds[0]])
+	var home: Vector3 = await hear("put_down")
+	check(await until(func() -> bool: return me.state.on_foot() and me.global_position.distance_to(home) < 1.0, 3), "is put down where they got in")
+	await wait(.3)
+	check(absf(angle_difference(game.input.yaw, me.state.faced)) < .1 and absf(game.input.pitch) < .1 and me.weapon == me.guns[0], "looking the way they did, gun in hand")
+	say("on_ground")
+	await hear("again")
+	await until(func() -> bool: return me.state.rewards[2] == 1)
+	tap(KEY_5)
+	check(await until(func() -> bool: return me.ride() != null, 3), "gets into another")
+	var hurt := []
+	r.support_hurt.connect(func(sup: Support) -> void: hurt.append(sup.health))
+	check(await until(func() -> bool: return not me.state.alive, 6), "goes down with it")
+	check(hurt.size() == 2 and hurt[0] == 700.0, "after seeing how badly it was hit: %s" % [hurt])
+	check(await until(func() -> bool: return [Support.Kind.HELICOPTER, ann] in ended, 4), "sees by whom it was shot down")
+	say("fell")
+	check(await until(func() -> bool: return me.state.on_foot(), 6), "and comes back on the ground")
 
 	await hear("die")
 	Profile.money = 99999
@@ -550,12 +659,19 @@ func join(args: PackedStringArray) -> void:
 	check(await until(func() -> bool: return r.over, 10), "sees the round end")
 	check(Profile.money == purse + 250, "is paid for finishing")
 	check(await until(func() -> bool: return game.current == null, 10) and game.menu._screen == game.menu.show_lobby, "goes back to the lobby")
+	Profile.money = 5000
+	Profile.buy_boost("armor")
+	Profile.buy_boost("airstrike")
+	game._on_armory_closed()
+	await wait(.4)
 	say("in_lobby")
 
 	await hear("points")
 	check(await until(func() -> bool: return game.current != null and game.current.points.size() == 3, 10), "is in a round for three points")
 	r = game.current
 	me = game.player
+	check(await until(func() -> bool: return me.state.health == 125 and me.state.rewards == [0, 1, 0, 0], 4), "with the armor and the airstrike they paid for")
+	check(Profile.boosts.is_empty(), "which are used up")
 	check(s.lobby.mode == "points" and r.score_limit == Modes.limit("points"), "as the host chose")
 	var turns := []
 	r.point_changed.connect(func(p: ControlPoint, team: int, by: Array) -> void:

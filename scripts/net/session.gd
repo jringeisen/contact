@@ -187,7 +187,11 @@ func carry(m: Match) -> void:
 	m.assisted.connect(func(helper: Soldier, victim: Soldier) -> void:
 		_event(["assisted", helper.state.id, victim.state.id]))
 	m.grenade_thrown.connect(func(g: Grenade) -> void:
-		_event(["grenade", g.thrower.state.id, g.global_position, g.velocity, g.fuse]))
+		_event(["grenade", g.thrower.state.id, g.global_position, g.velocity, g.fuse, g.kind]))
+	m.smoke_began.connect(func(s: Smoke) -> void: _event(["smoke", s.at, s.began]))
+	m.flash_burst.connect(func(at: Vector3) -> void: _event(["flash", at]))
+	m.blinded.connect(func(s: Soldier, seconds: float) -> void:
+		_event(["blinded", seconds], func(p: Dictionary) -> bool: return p.seat == s.state.id))
 	m.rocket_launched.connect(func(r: Rocket) -> void:  # whoever fired it already sees it
 		_event(["rocket", r.by.state.id, r.key, r.global_position, r.way], func(p: Dictionary) -> bool: return p.seat != r.by.state.id))
 	m.rocket_ended.connect(func(r: Rocket, how: Rocket.End, normal: Vector3) -> void:
@@ -200,8 +204,11 @@ func carry(m: Match) -> void:
 		_event(["support_ended", sup.id, by.state.id if by else -1]))
 	m.support_hit.connect(func(by: Soldier, down: bool) -> void:
 		_event(["support_hit", down], func(p: Dictionary) -> bool: return p.seat == by.state.id))
+	m.support_hurt.connect(func(sup: Support) -> void:
+		_event(["support_hurt", sup.id, sup.health], func(p: Dictionary) -> bool: return p.seat == sup.owner.state.id))
 	m.support_fired.connect(func(sup: Support, from: Vector3, to: Vector3, normal: Vector3, kind: String) -> void:
-		_event(["support_fired", sup.id, from, to, normal, kind], Callable(), SHOTS))
+		# A gunner's own computer shows their shots at once.
+		_event(["support_fired", sup.id, from, to, normal, kind], func(p: Dictionary) -> bool: return not sup.crewed or p.seat != sup.owner.state.id, SHOTS))
 	m.incoming.connect(func(f: Support.Falling) -> void:
 		_event(["incoming", f.at, f.lands, f.by.state.id, f.kind]))
 	m.point_changed.connect(func(p: ControlPoint, team: int, by: Array) -> void:
@@ -213,7 +220,7 @@ func carry(m: Match) -> void:
 
 
 func _support(sup: Support) -> Array:
-	return ["support", sup.id, sup.kind, sup.owner.state.id, sup.began, sup.at, sup.along]
+	return ["support", sup.id, sup.kind, sup.owner.state.id, sup.began, sup.at, sup.along, sup.crewed]
 
 
 func _send_state() -> void:
@@ -415,7 +422,7 @@ func _from_player(peer: ENetPacketPeer, channel: int, data: PackedByteArray) -> 
 		if not what[2] is int or what[2] != _key:
 			why = "That code is from an earlier game. Ask the host for the new one."
 		elif not what[1] is String or what[1] != version():
-			why = "The host has version %s and you have another. You both need the same one." % version()
+			why = _versions_differ(what[1])
 		if why:
 			_tell(peer, ["no", why])
 			_people.erase(peer)
@@ -436,6 +443,15 @@ func _from_player(peer: ENetPacketPeer, channel: int, data: PackedByteArray) -> 
 			_match.soldiers[p.seat].carry_next(p.loadout)
 
 
+## What to tell someone whose game is not the host's version.
+static func _versions_differ(theirs: Variant) -> String:
+	if not Updates.is_version(theirs):
+		return "The host has version %s and you have another. You both need the same one." % version()
+	if Updates.newer(version(), theirs):
+		return "The host has version %s and you have %s. Update your game, then join again." % [version(), theirs]
+	return "The host has version %s and you have %s. Ask them to update their game." % [version(), theirs]
+
+
 ## Puts someone who comes during a round, or comes back, in a bot's place.
 func _seat_late(peer: ENetPacketPeer) -> void:
 	var p: Dictionary = _people[peer]
@@ -453,13 +469,15 @@ func _seat_late(peer: ENetPacketPeer) -> void:
 		return  # they wait in the lobby for the next round
 	_rename(best, p.name, false)
 	for i in _info.roster.size():
-		_info.roster[i].guns = _match.soldiers[i].loadout()
+		_info.roster[i].guns = p.loadout if i == best else _match.soldiers[i].loadout()
 	p.seat = best
 	p.brain = RemoteBrain.new()
 	_send_round(peer)
 	seat_taken.emit(best, p)
 	for sup in _match.supports:  # already in the air
 		_tell(peer, ["event", _round, _match.tick, _support(sup)])
+	for s in _match.smokes:
+		_tell(peer, ["event", _round, _match.tick, ["smoke", s.at, s.began]])
 
 
 ## Someone who joined: something from the host.
@@ -511,7 +529,15 @@ func _happened(tick: int, e: Array) -> void:
 		"assisted":
 			r.assisted.emit(all[e[1]], all[e[2]])
 		"grenade":
-			r.at_tick(tick, r.show_grenade.bind(all[e[1]], e[2], e[3], e[4]))
+			r.at_tick(tick, r.show_grenade.bind(all[e[1]], e[2], e[3], e[4], e[5]))
+		"smoke":
+			r.at_tick(tick, r.show_smoke.bind(e[1], e[2]))
+		"flash":
+			r.at_tick(tick, r.show_flash.bind(e[1]))
+		"blinded":
+			r.at_tick(tick, func() -> void:
+				r.me.state.blind = e[1]
+				r.blinded.emit(r.me, e[1]))
 		"exploded":
 			r.last_blast = e[1]
 			if r.own_blast(e[1]):
@@ -529,11 +555,16 @@ func _happened(tick: int, e: Array) -> void:
 		"earned":
 			r.reward_earned.emit(r.me, e[1])
 		"support":
-			r.show_support(e[1], e[2], all[e[3]], e[4], e[5], e[6])
+			r.show_support(e[1], e[2], all[e[3]], e[4], e[5], e[6], e[7])
 		"support_ended":
 			r.at_tick(tick, r.end_support.bind(e[1], all[e[2]] if e[2] >= 0 else null))
 		"support_hit":
 			r.support_hit.emit(r.me, e[1])
+		"support_hurt":
+			for sup in r.supports:
+				if sup.id == e[1]:
+					sup.health = e[2]
+					r.support_hurt.emit(sup)
 		"support_fired":
 			r.at_tick(tick, func() -> void:
 				for sup in r.supports:

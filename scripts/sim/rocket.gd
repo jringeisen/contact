@@ -43,7 +43,7 @@ func step(m: Match, delta: float) -> Dictionary:
 		go = from.distance_to(hit.position)
 		out = {"normal": hit.normal, "soldier": null, "support": null}
 	for s: Soldier in m.soldiers:
-		if s == by or not s.state.alive:
+		if s == by or not s.state.on_foot():
 			continue
 		var was: Array = m.where(s, tick if behind > 0.0 else -1.0)
 		var d := Soldier._meet_body(from, way, was[0], was[1])

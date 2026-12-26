@@ -18,6 +18,7 @@ var _models := {}  ## one of each, built when the round starts and copied in it
 var _craft := {}  ## Support -> node
 var _bombs := {}  ## Support.Falling -> node
 var _wrecks := []  ## [node, speed, age, until the next puff]
+var _guns := {}  ## crewed Support -> [seconds since its last shot, shots shown, barrel speed, sound of firing, of turning]
 var _marker := Node3D.new()
 var _paint := StandardMaterial3D.new()
 
@@ -34,7 +35,7 @@ func setup(p_match: Match, p_player: Soldier, p_input: LocalInput, p_effects: Ef
 
 
 func _init() -> void:
-	_models = {"helicopter": AirModels.helicopter(), "jet": AirModels.jet(), "bomb": AirModels.bomb(), "shell": AirModels.bomb(true)}
+	_models = {"helicopter": AirModels.helicopter(), "gunship": AirModels.helicopter(true), "jet": AirModels.jet(), "bomb": AirModels.bomb(), "shell": AirModels.bomb(true)}
 
 
 func _exit_tree() -> void:
@@ -101,8 +102,12 @@ func _on_called(sup: Support) -> void:
 	var n: Node3D
 	match sup.kind:
 		Support.Kind.HELICOPTER:
-			n = _models.helicopter.duplicate()
-			_add_sound(n, "rotor", 2.0, 45.0, true)
+			n = _models["gunship" if sup.crewed else "helicopter"].duplicate()
+			var own := sup.crewed and sup.owner == player
+			_add_sound(n, "rotor", -9.0 if own else 2.0, 45.0, true)
+			if sup.crewed:
+				var gun: Node3D = n.get_node("minigun")
+				_guns[sup] = [9.0, 0, 0.0, _add_sound(gun, "minigun", 0.0 if own else 5.0, 80.0, true, false), _add_sound(gun, "minigun_spin", -11.0 if own else -6.0, 25.0, true, false)]
 		Support.Kind.AIRSTRIKE:
 			n = _models.jet.duplicate()
 			_add_sound(n, "jet", 6.0, 70.0, false)
@@ -113,7 +118,7 @@ func _on_called(sup: Support) -> void:
 	_place(sup, n)
 
 
-func _add_sound(to: Node3D, sound: String, db: float, reach: float, loop: bool) -> void:
+func _add_sound(to: Node3D, sound: String, db: float, reach: float, loop: bool, now := true) -> AudioStreamPlayer3D:
 	var p := AudioStreamPlayer3D.new()
 	var s: AudioStreamWAV = load("res://audio/%s.wav" % sound)
 	if loop:
@@ -124,13 +129,18 @@ func _add_sound(to: Node3D, sound: String, db: float, reach: float, loop: bool) 
 	p.volume_db = db
 	p.unit_size = reach / 5
 	p.max_distance = reach * 5
-	p.autoplay = true
+	p.autoplay = now
 	to.add_child(p)
+	return p
 
 
 func _on_ended(sup: Support, by: Soldier) -> void:
 	var n: Node3D = _craft.get(sup)
 	_craft.erase(sup)
+	if _guns.has(sup):
+		_guns[sup][3].stop()
+		_guns[sup][4].stop()
+		_guns.erase(sup)
 	if n == null:
 		return
 	if by == null:
@@ -143,10 +153,50 @@ func _on_ended(sup: Support, by: Soldier) -> void:
 	_wrecks[-1][1] *= 60.0
 
 
-func _on_fired(_sup: Support, from: Vector3, to: Vector3, normal: Vector3, kind: String) -> void:
+func _on_fired(sup: Support, from: Vector3, to: Vector3, normal: Vector3, kind: String) -> void:
+	if _guns.has(sup):
+		_show_minigun(sup, to, normal, kind)
+		return
 	effects.tracer(from, to)
 	effects.impact(to, normal, kind, true, randf() < .4)
 	Sfx.play_at("shot_50", from, -3, 70, 1.35)
+
+
+## At this rate not every round needs a streak, a flash and a sound of its own.
+func _show_minigun(sup: Support, to: Vector3, normal: Vector3, kind: String) -> void:
+	var g: Array = _guns[sup]
+	var muzzle: Node3D = _craft[sup].get_node("minigun/muzzle")
+	g[0] = 0.0
+	g[1] += 1
+	if g[1] % 2 == 0:
+		effects.muzzle_flash(muzzle, false, .55 if sup.owner == player else 1.0, .35)
+	if g[1] % 3 == 0:
+		effects.tracer(muzzle.global_position, to)
+	if g[1] % 2 == 0 or kind in ["body", "air"]:
+		effects.impact(to, normal, kind, true, g[1] % 4 == 0)
+
+
+## Points the minigun where its gunner aims, and turns its barrels.
+func _work_minigun(sup: Support, n: Node3D, now: float, delta: float) -> void:
+	var g: Array = _guns[sup]
+	g[0] += delta
+	var firing: bool = g[0] < .09
+	var aboard := sup.owner.ride() == sup
+	var turning := firing or (aboard and sup.owner == player and player.state.spin > 0.0)
+	g[2] = move_toward(g[2], 1.0 if turning else 0.0, delta / (.3 if turning else .9))
+	var gun: Node3D = n.get_node("minigun")
+	if aboard:
+		var own := sup.owner == player
+		var aim := Vector2(input.yaw, input.pitch) if own else sup.hold_aim(sup.owner.state.yaw, sup.owner.state.pitch, now)
+		gun.global_transform = sup.gun_pose(now, aim.x, aim.y)
+	gun.get_node("barrels").rotation.z += delta * 47.0 * g[2]
+	if g[3].playing and not firing:
+		Sfx.play_at("echo_out", gun.global_position, -4, 70)
+	if g[3].playing != firing:
+		g[3].playing = firing
+	if g[4].playing != (g[2] > .02):
+		g[4].playing = g[2] > .02
+	g[4].pitch_scale = lerpf(.45, 1.0, g[2])
 
 
 func _on_incoming(f: Support.Falling) -> void:
@@ -184,6 +234,8 @@ func _process(delta: float) -> void:
 		if sup.kind == Support.Kind.HELICOPTER:
 			n.get_node("rotor").rotation.y += delta * 31.0
 			n.get_node("tail_rotor").rotation.x += delta * 60.0
+			if _guns.has(sup):
+				_work_minigun(sup, n, now, delta)
 	for f: Support.Falling in _bombs.keys():
 		var n: Node3D = _bombs[f]
 		var left := (f.lands - now) / 60.0

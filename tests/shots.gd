@@ -53,6 +53,25 @@ func _ready() -> void:
 			await frames(10)
 			await save(shot[0])
 			game.armory.hide()
+	var pages := {"shop_finish": ["guns", "finish", "tiger"], "shop_prestige": ["guns", "prestige", ""], "shop_helmet": ["soldier", "helmet", "cover_woodland"], "shop_face": ["soldier", "face", "mask_skull"],
+			"shop_gloves": ["soldier", "gloves", "gloves_red"], "shop_patch": ["soldier", "patch", "patch_star"], "shop_throw": ["supplies", "throw", ""], "shop_boosts": ["supplies", "boosts", ""]}
+	for page: String in pages:
+		if page in only:
+			Profile.money = 60000
+			Profile.xp.m4 = 30000
+			Profile.throws = "smoke"
+			game.menu.hide()
+			game.armory.open()
+			game.armory._section = pages[page][0]
+			if pages[page][0] == "guns":
+				game.armory._slot = pages[page][1]
+			else:
+				game.armory._shop._kind[pages[page][0]] = pages[page][1]
+			game.armory._shop._pick = pages[page][2]
+			game.armory._refresh()
+			await frames(10)
+			await save(page)
+			game.armory.hide()
 	if "sides" in only:
 		game.menu.show_sides()
 		await frames(6)
@@ -120,6 +139,33 @@ func _ready() -> void:
 		"butt": func() -> void: _act(PlayerState.Act.MELEE, .75, .2),
 		"warn": func() -> void: game.current.throw_grenade(game.current.soldiers[-1], p.global_position + Vector3(4, .3, -2), Vector3.ZERO, 1.4),
 	}
+	# Smoke in the open between the player and an enemy, from inside it, and indoors; and a flash wearing off.
+	for shot: Array in [["smoke", Vector3(-26, .05, -22), -PI / 2 + .1, Vector3(-15, .1, -22.5)], ["smoke_in", Vector3(-17.5, .05, -22), -PI / 2 + .1, Vector3(-15, .1, -22.5)], ["smoke_room", Vector3(-11.5, .05, 1), -PI / 2 - .1, Vector3(-4, .1, 1.5)]]:
+		if shot[0] in only:
+			game.current.smokes.clear()
+			_pose_enemy(Vector3(-20, .05, 11.3), PI / 2)
+			place.call(shot[1], shot[2], 0.0)
+			game.current.go_off("smoke", shot[3], p)
+			await frames(200)
+			await save(shot[0])
+	if "dressed" in only:  # everything bought, on the player on someone else, and as the one who shot the player
+		var gun := func(id: String, finish: String, stars: int) -> Array: return [id, {"attachments": {}, "marks": {}, "finish": finish, "stars": stars}]
+		p.carry_next([gun.call("m4", "tiger", 3), p.loadout()[1], Shop.allowed_kit({"throw": "flash", "gear": {"g": "gloves_red"}})])
+		place.call(Vector3(-34, .05, 9.0), -PI / 2 - .1, -.02)
+		game.current.spawned.emit(p)
+		var o: Soldier = game.current.soldiers[-1]
+		o.carry_next([gun.call("ak47", "gold", 2), o.loadout()[1], Shop.allowed_kit({"gear": {"a": "cover_digital", "b": "mask_skull", "c": "gloves_red", "d": "patch_star"}})])
+		o.spawn(Vector3(-31.2, .05, 8.7), PI / 2)
+		game.current.spawned.emit(o)
+		await frames(60)
+		await save("dressed")
+		game.current.apply_damage(p, o, 500, false)
+		await frames(20)
+		await save("dressed_killer")
+	if "blinded" in only:
+		game.current.go_off("flash", p.eye() - p.view_basis().z * 4.0, p)
+		await frames(150)
+		await save("blinded")
 	for key: String in kit:
 		if key in only:
 			kit["tags"].call()
@@ -184,6 +230,58 @@ func _ready() -> void:
 		for i in 3:
 			await frames([124, 24, 45][i])
 			await save("streaks_shells%d" % i)
+	if "gunner" in only:  # riding in the helicopter, firing, being shot down
+		p.state.rewards = [0, 0, 1, 0]
+		place.call(Vector3(-40, .05, -29), -PI / 2, 0.0)
+		await frames(5)
+		game.current.use_reward(p, 2)
+		var sup: Support = game.current.supports[-1]
+		await frames(70)
+		await save("gunner_in")
+		await frames(200)
+		await save("gunner_ready")
+		for i in 3:  # some way ahead of where the door points now
+			var ahead := Basis(Vector3.UP, sup.door_yaw(game.current.now()) + .35) * Vector3(-3 + i * 3, 0, -26 - i * 3) + p.global_position
+			game.current.soldiers[-1 - i].spawn(NavigationServer3D.map_get_closest_point(get_world_3d().navigation_map, Vector3(ahead.x, 0, ahead.z)) + Vector3.UP * .05, 0)
+		var press := InputEventMouseButton.new()
+		press.button_index = MOUSE_BUTTON_LEFT
+		press.pressed = true
+		Input.parse_input_event(press)
+		await _follow(game.current.soldiers[-2], 40)
+		await save("gunner_fire")
+		game.input._aim_toggle = true
+		await _follow(game.current.soldiers[-3], 30)
+		await save("gunner_zoom")
+		game.input._aim_toggle = false
+		for look: Array in [["fore", 1.3, -.15], ["aft", -1.3, -.15], ["down", 0.0, -1.2]]:
+			game.input.yaw = sup.door_yaw(game.current.now()) + look[1]
+			game.input.pitch = look[2]
+			await frames(30)
+			await save("gunner_" + look[0])
+		game.hud.hide()
+		cam.make_current()
+		cam.fov = 40
+		for i in 2:
+			game.input.yaw = sup.door_yaw(game.current.now()) + .3
+			game.input.pitch = -.4
+			await frames(2)
+			var at := sup.pose(game.current.tick)
+			cam.look_at_from_position(at * [Vector3(9, -.5, -6), Vector3(3.4, .6, -3.2)][i], at * [Vector3(0, .2, .5), Vector3(1.1, -.1, -.9)][i])
+			await save("gunner_outside%d" % i)
+		game.hud.show()
+		game.view.camera.make_current()
+		press = press.duplicate()
+		press.pressed = false
+		Input.parse_input_event(press)
+		game.current.hurt_support(sup, 400, game.current.soldiers[-1])
+		await frames(3)
+		await save("gunner_hit")
+		game.current.hurt_support(sup, 5000, game.current.soldiers[-1])
+		for i in 4:
+			await frames([8, 30, 45, 60][i])
+			await save("gunner_down%d" % i)
+		await frames(120)
+		await save("gunner_back")
 	if "deaths" in only:  # one shot, one blown up, one hit while running
 		place.call(Vector3(-34, .05, 9.0), -PI / 2 - .1, -.02)
 		var foes := game.current.soldiers.filter(func(s: Soldier) -> bool: return s.state.team == 1)
@@ -429,6 +527,16 @@ class Turned:
 		return c
 	func reset() -> void:
 		pass
+
+
+## Keeps the sights on someone for some ticks.
+func _follow(s: Soldier, n: int) -> void:
+	for i in n:
+		var to := s.global_position + Vector3.UP - game.player.eye()
+		game.input.yaw = atan2(-to.x, -to.z)
+		game.input.pitch = atan2(to.y, Vector2(to.x, to.z).length())
+		RenderingServer.render_loop_enabled = i >= n - 4
+		await get_tree().physics_frame
 
 
 func _click() -> void:

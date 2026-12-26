@@ -113,6 +113,11 @@
   "helicopter_pause": 1.6,
   "helicopter_damage": 21.0,
   "helicopter_spread_deg": 1.2,
+  "gunner_time": 30.0,
+  "gunner_spin_up": 0.35,
+  "gunner_rounds_s": 30.0,
+  "gunner_damage": 25.0,
+  "gunner_spread_deg": 0.5,
 
   "barrage_delay": 2.4,
   "barrage_shells": 11,

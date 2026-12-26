@@ -1,14 +1,14 @@
 # Contact
 
-**To play:** download the newest zip from the Releases page of this repository, open it, and move Contact to your Applications folder. It needs a Mac, Apple or Intel.
+**To play:** download the newest zip from the Releases page of this repository, open it, and open Contact. It offers to move itself to your Applications folder, and from there it updates itself. It needs a Mac, Apple or Intel.
 
 A first-person shooter for the Mac, built with [Godot 4.7.2](https://godotengine.org) and GDScript.
-This version has three levels (Kestrel Yard, a rail freight yard, Talon Down, a desert town with a downed helicopter, and Kingpost, a building site with a tower crane to climb), thirteen long guns, three pistols and a rocket launcher to buy and upgrade, grenades, melee, rewards for kills in a row, bots, two kinds of round (team deathmatch, and capturing three points), and play together over a network.
+This version has three levels (Kestrel Yard, a rail freight yard, Talon Down, a desert town with a downed helicopter, and Kingpost, a building site with a tower crane to climb), thirteen long guns, three pistols and a rocket launcher to buy and upgrade, grenades, smoke, melee, rewards for kills in a row, bots, things to spend money on after that (gun finishes, starting a gun over for a star, soldier gear and boosts), two kinds of round (team deathmatch, and capturing three points), and play together over a network.
 
 ## Work on it
 
 Open this folder in Godot 4.7.2 and press Play (F5). Nothing is downloaded when it runs:
-`tools/make_textures.py` and `tools/make_audio.py` (Python with numpy and Pillow) generate the textures, apart from the photographed ones in `textures/scanned/`, and a few of the sounds; the other sounds are recordings (see Sound).
+`tools/make_textures.py` and `tools/make_audio.py` (Python with numpy and Pillow) generate the textures, apart from the photographed ones in `textures/scanned/` and the paint patterns and patches, which are from `tools/make_finishes.py`, and a few of the sounds; the other sounds are recordings (see Sound).
 `tools/make_soldiers.py` (also needs scipy) turns Jon's "82nd Airborne paratrooper" 3D model into the soldier in `models/`.
 `tools/make_baked_soldier.py` (also needs Blender's `bpy`) does it from a Blender version, as for the "Spetsnaz soldier": a lighter mesh, with the detail baked into two pictures. His `.glb` is too large to keep here. `SoldierBody` uses the pictures when `models/<name>_color.png` exists.
 The gun models are by other artists (see `CREDITS.md`, which must stay with the game). `tools/make_guns.py` turns their downloads into `models/guns/`,
@@ -23,10 +23,11 @@ and `PLACES` in `scripts/view/rifle_model.gd` says where hands, sights and attac
 | `scripts/level` | The levels, built from code. |
 | `scripts/view`, `scripts/ui` | Cameras, models, effects, sound, HUD and menus. These read the rules' state and never change it. |
 | `data/weapons.json` | Copy of the project's weapon table: stats, attachments, levels, prices and pay, plus the grenade and melee numbers under `equipment`. |
+| `data/supplies.json` | What else money buys, with every price: smoke and flash grenades, finishes, stars, soldier gear and boosts. |
 | `data/tuning.json` | Every movement number, how aiming, spread and recoil behave for all guns, how loud and strong the feedback is, and how respawns and bots behave (`match`), and the rewards for kills in a row (`streaks`). |
 | `data/moves.json` | How recorded people moved. Made by `tools/make_moves.py`; do not edit it. |
 | `data/credits.json` | The artists shown on the Credits screen. |
-| `scripts/profile.gd` | The player's money, rifles, levels and fittings, saved to `user://profile.json`. |
+| `scripts/profile.gd` | The player's money, rifles, levels, fittings and whatever else they bought, saved to `user://profile.json`. |
 
 ## Movement, gunplay and tuning
 
@@ -130,6 +131,9 @@ Kills without dying earn support: a recon sweep at 3, an airstrike at 5, an atta
 - `Match._count_streak` counts, and `Match.use_reward` calls one in. `Support` is one that is under way. Its place depends only on the tick it began, so `pose()` gives the same answer on every computer and for a shot at an earlier tick.
 - Bombs and shells are `Support.Falling`: where and when they land is settled, and sent to everyone, when they are let go. They go off on whatever is on top there, so a roof protects.
 - The helicopter can be shot down; `Support.meet` is the shape that bullets hit. One rocket is enough (below). Bots use what they earn, but do not shoot at helicopters.
+- When a person calls the helicopter they ride in it (`Support.crewed`), at a minigun in the right-hand door. `Soldier.board`, `_step_aboard` and `alight` are the way in, the ride and the way out; meanwhile `state.move` is `ABOARD`. Use `state.on_foot()` instead of `alive` for anything that needs them on the ground. The numbers are `gunner_*`.
+- Where the gunner is and what they hit follow from the tick they saw (`PlayerCommand.seen`), so their own computer shows every shot at once and the host agrees. `LocalInput` turns the view with the helicopter.
+- Nothing hurts the gunner but losing the helicopter. If it lasts, `Match.put_down` puts them back where they were, or at a safe place if an enemy can see that one. A bot's helicopter, and that of someone who left, fires by itself.
 - `AirView` draws all of it from the shapes in `AirModels`. The keys are `REWARD_KEYS` in `LocalInput`.
 
 ## Rocket launcher
@@ -141,6 +145,19 @@ The RPG-7 is carried in the pistol's place. Its numbers are in `data/weapons.jso
 - How many rockets others have left is not sent; `SoldierView` works out whether the tube is empty.
 - All the smoke behind rockets is one `MultiMesh` in `Effects`.
 - Bots are never given one, and put it away when they take over from someone who left.
+
+## Things to buy
+
+`Shop` reads `data/supplies.json`. What someone carries besides guns is a kit: `{"throw", "gear", "boosts"}`. It goes with the two guns wherever they go, and `Shop.allowed_kit` drops whatever does not exist, as it may come from another computer.
+
+- **Finishes and stars** are part of a gun's build (`finish`, `stars`) and change nothing about how it shoots. `Materials.finished` paints a gun, and leaves sights and attachments as they are. A star costs more each time (`prestige`), and takes the gun back to level 1 without its fittings.
+- **Soldier gear** has no models of its own. `GearView` cuts the helmet and the lower face out of the soldier's own mesh, moves the pieces out a little and colours them. A new soldier model needs its heights there. Look at both sides with `lineup`.
+- **Boosts** last one round and are used up when it starts. They are the one thing for sale that makes someone stronger; Jon chose that knowingly.
+- **Smoke and flash** (F) take the place of one frag, and are paid for as they are thrown. Bots do not throw them.
+- `Smoke` is a ball cut off by the walls round it. It depends only on where and when it began, so only that is sent. `Smoke.hides` decides for bots and the helicopter, and `SmokeView` draws the same shape. Bots fire into it for a moment, then look elsewhere.
+- `PlayerState.blind` is the time left of a flash. The host decides who is blinded. A blinded bot backs off without firing.
+
+`tests/shop.tscn` checks all of it.
 
 ## Frame rate
 
@@ -179,6 +196,20 @@ One player hosts and the others join; there is no server elsewhere. `Session` is
 - For friends on other networks, `Router` asks the home router by UPnP to forward the port, only after the host presses the button. It fails if UPnP is off or the provider shares one address between homes; that would need a relay server.
 - Everyone needs the same version, because the rules run on both sides. A person who leaves is replaced by a bot and can come back.
 
+## Updating itself
+
+`Updates` (`scripts/updates.gd`) does this, only in the exported Mac app. The screens are in `Menu`.
+
+- The first screen and "Play together" show the version. `look` asks GitHub for the latest release, and if that is newer, **Update Now** appears.
+- `update` downloads the zip with `curl` into `.contact-update` beside the app, checks with `codesign` that it is this game signed by Jon's team, and that its version is the release's. Then it swaps the two apps by renaming them, and restarts. The old app is removed at the next start. If anything goes wrong before that, the app is as it was.
+- A Mac app opened from where it was downloaded runs from a hidden read-only place and cannot replace itself. So `misplaced` makes the game offer to copy itself to Applications first (`~/Applications` if the account may not change the shared one).
+- Progress and settings are in `user://`, outside the app, so they stay. Never change `config/name` or the bundle identifier without moving them over and changing `SIGNED`.
+- A release must be a normal one (not a draft or pre-release), tagged `v<version>`, with the signed zip named `Contact-<version>.zip` and the same version in `project.godot` and `export_presets.cfg`. Otherwise nobody is offered it.
+- `updates` checks all of it with stand-ins for Apple's tools; with a folder it takes pictures of the screens:
+
+      godot --headless --path . res://tests/updates.tscn
+      godot --path . --resolution 1600x900 res://tests/updates.tscn -- <folder>
+
 ## Check it
 
     godot --headless --import
@@ -192,6 +223,7 @@ One player hosts and the others join; there is no server elsewhere. `Session` is
     godot --headless --fixed-fps 60 --path . res://tests/enemies.tscn
     godot --headless --fixed-fps 60 --path . res://tests/flow.tscn -- 200 1
     godot --headless --path . res://tests/map.tscn
+    godot --headless --fixed-fps 60 --path . res://tests/shop.tscn
 
 `streaks` checks the rewards for kills in a row. With `-- worth 14` it measures how many kills each one gets among ten bots, to run after changing their numbers:
 
@@ -231,11 +263,11 @@ Many bodies falling at once, checked for how they end up, and strips of pictures
 
 Close-ups of a soldier in each pose. With `card` in place of a pose, it draws the picture for the side screen (`models/*_card.png`):
 
-    godot --path . --resolution 1280x720 res://tests/lineup.tscn -- <folder> [us|russia] [stand sprint ...]
+    godot --path . --resolution 1280x720 res://tests/lineup.tscn -- <folder> [us|russia] [stand sprint ...] [mask_skull cover_tiger ...]
 
 Close-ups of guns, with any attachments fitted. `GALLERY_VIEWS=side,sights` picks the views:
 
-    godot --path . --resolution 960x540 res://tests/gallery.tscn -- <folder> [m4:dot,vert ak47 ...]
+    godot --path . --resolution 960x540 res://tests/gallery.tscn -- <folder> [m4:dot,vert ak47:gold ...]
 
 With `GALLERY_HANDS=right,hold` the hands are on the gun. How they hold each one is worked out by `tools/pose_hands.py` into `data/grips.json`; run it again after changing a gun's shape or place.
 
@@ -245,7 +277,7 @@ The player's own view on a plain background, any gun in any pose (listed in `tes
 
 Stills of the running game, named after the shots in `tests/shots.gd`. `SHOT_QUALITY=0` draws them faster:
 
-    SHOT_QUALITY=0 godot --path . --resolution 960x540 res://tests/shots.tscn -- <folder> [tags cook throw butt warn blast glock_hip ...]
+    SHOT_QUALITY=0 godot --path . --resolution 960x540 res://tests/shots.tscn -- <folder> [tags cook throw butt warn blast glock_hip smoke blinded shop_boosts ...]
 
 
 ## Build the Mac app
@@ -256,6 +288,6 @@ Install the 4.7.2 export templates in Godot, then:
 
 Then, on a Mac with the Developer ID certificate, sign it and have Apple scan it, so that it opens without a warning:
 
-    tools/sign-mac.sh Contact-mac.zip Contact-0.21.0.zip
+    tools/sign-mac.sh Contact-mac.zip Contact-0.22.0.zip
 
-The signed zip goes on this repository's Releases page, under a tag such as `v0.21.0`.
+The signed zip goes on this repository's Releases page, under a tag such as `v0.22.0`. Everyone's game then offers it, so the names matter (see Updating itself).

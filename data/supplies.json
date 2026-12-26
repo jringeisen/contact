@@ -1,0 +1,37 @@
+{
+ "note": "What money buys once the guns are owned. All prices are first guesses. Only boosts make anyone stronger.",
+ "grenades": {
+  "smoke": {"name": "Smoke grenade", "price": 150, "fuse_s": 2.2, "radius_m": 4.6, "grow_s": 1.3, "lasts_s": 14.0, "fade_s": 3.0, "hides_m": 1.7,
+   "blurb": "Hides you from players and bots for 14 seconds"},
+  "flash": {"name": "Flash grenade", "price": 150, "fuse_s": 1.7, "radius_m": 17.0, "full_m": 5.0, "blind_s": 3.6, "from_behind": 0.25,
+   "blurb": "Blinds enemies in sight of it, and you too"}
+ },
+ "finishes": [
+  {"id": "tan", "name": "Desert tan", "price": 1000, "blurb": "One plain coat of paint"},
+  {"id": "woodland", "name": "Woodland", "price": 2500, "blurb": "Green, brown and black patches"},
+  {"id": "digital", "name": "Digital grey", "price": 5000, "blurb": "Small square patches in greys"},
+  {"id": "tiger", "name": "Tiger stripe", "price": 10000, "blurb": "Black stripes over olive"},
+  {"id": "gold", "name": "Gold", "price": 25000, "blurb": "Polished gold plating"}
+ ],
+ "prestige": {"price": 10000, "more_each_time": 5000},
+ "gear_kinds": {"helmet": "Helmet cover", "face": "Face covering", "gloves": "Gloves", "patch": "Shoulder patch"},
+ "gear": [
+  {"id": "cover_woodland", "kind": "helmet", "name": "Woodland cover", "price": 3000, "pattern": "woodland"},
+  {"id": "cover_digital", "kind": "helmet", "name": "Digital grey cover", "price": 5000, "pattern": "digital"},
+  {"id": "cover_tiger", "kind": "helmet", "name": "Tiger stripe cover", "price": 8000, "pattern": "tiger"},
+  {"id": "mask_black", "kind": "face", "name": "Black half mask", "price": 2500, "color": "17181a"},
+  {"id": "mask_tan", "kind": "face", "name": "Tan half mask", "price": 2500, "color": "776649"},
+  {"id": "mask_skull", "kind": "face", "name": "Skull half mask", "price": 12000, "color": "17181a", "print": "teeth"},
+  {"id": "gloves_black", "kind": "gloves", "name": "Black gloves", "price": 1500, "color": "1c1d1f"},
+  {"id": "gloves_tan", "kind": "gloves", "name": "Tan gloves", "price": 1500, "color": "6f5d3f"},
+  {"id": "gloves_red", "kind": "gloves", "name": "Red gloves", "price": 4000, "color": "5e1512"},
+  {"id": "patch_star", "kind": "patch", "name": "Star patch", "price": 1500, "print": "star"},
+  {"id": "patch_bolt", "kind": "patch", "name": "Lightning patch", "price": 1500, "print": "bolt"},
+  {"id": "patch_skull", "kind": "patch", "name": "Skull patch", "price": 6000, "print": "skull"}
+ ],
+ "boosts": [
+  {"id": "armor", "name": "Body armor", "price": 1500, "health": 25, "blurb": "125 health instead of 100, for the whole round"},
+  {"id": "grenades", "name": "Extra grenades", "price": 750, "frags": 2, "blurb": "2 more frag grenades every time you come back"},
+  {"id": "airstrike", "name": "Airstrike", "price": 1000, "rewards": {"1": 1}, "blurb": "Start with one airstrike ready to call in"}
+ ]
+}
