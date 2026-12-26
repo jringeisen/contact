@@ -7,7 +7,7 @@ This version has three levels (Kestrel Yard, a rail freight yard, Talon Down, a 
 
 ## Work on it
 
-Open this folder in Godot 4.7.2 and press Play (F5). Nothing is downloaded when it runs from there:
+Open this folder in Godot 4.7.2 and press Play (F5). Nothing is downloaded when it runs:
 `tools/make_textures.py` and `tools/make_audio.py` (Python with numpy and Pillow) generate the textures, apart from the photographed ones in `textures/scanned/`, and a few of the sounds; the other sounds are recordings (see Sound).
 `tools/make_soldiers.py` (also needs scipy) turns Jon's "82nd Airborne paratrooper" 3D model into the soldier in `models/`.
 `tools/make_baked_soldier.py` (also needs Blender's `bpy`) does it from a Blender version, as for the "Spetsnaz soldier": a lighter mesh, with the detail baked into two pictures. His `.glb` is too large to keep here. `SoldierBody` uses the pictures when `models/<name>_color.png` exists.
