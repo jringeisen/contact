@@ -37,6 +37,10 @@ func _ready() -> void:
 		game.menu.show_credits()
 		await frames(4)
 		await save("credits")
+		var list: ScrollContainer = game.menu.find_children("*", "ScrollContainer", true, false)[0]
+		list.scroll_vertical = 99999
+		await frames(4)
+		await save("credits_end")
 	for shot: Array in [["armory", "m4", "optic"], ["armory_ak47", "ak47", "muzzle"], ["armory_glock", "glock", "optic"], ["armory_buy", "m82", "upgrades"], ["armory_famas", "famas", "optic"], ["armory_m24", "m24", "optic"], ["armory_glock18", "glock18", "muzzle"], ["armory_rpg7", "rpg7", "upgrades"]]:
 		if shot[0] in only:
 			game.menu.hide()
