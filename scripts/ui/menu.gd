@@ -11,6 +11,9 @@ signal level_picked
 var session: Session
 var _box: VBoxContainer
 var _found: VBoxContainer  ## games on this network, while looking for one
+var _version: HBoxContainer  ## the version, and the button to update
+var _progress: ProgressBar  ## while updating or moving
+var _progress_text: Label
 var _screen := Callable()  ## rebuilds what is showing
 
 
@@ -30,6 +33,8 @@ func _ready() -> void:
 	_box.custom_minimum_size.x = 460
 	_box.add_theme_constant_override("separation", 12)
 	margin.add_child(_box)
+	Updates.found.connect(_fill_version)
+	Updates.progressed.connect(_show_progress)
 
 
 func _clear() -> void:
@@ -48,6 +53,7 @@ func show_start() -> void:
 	_screen = show_start
 	_clear()
 	_title("Contact", "%s. %s" % [Levels.ALL[Settings.level].name, Modes.goal(Settings.mode)])
+	_version_line()
 	_button("Play", show_sides.bind(show_start), true)
 	var what := _row()
 	_level_button(show_start, what)
@@ -65,6 +71,109 @@ func show_start() -> void:
 	_button("Credits", show_credits, false, row)
 	_button("Quit", get_tree().quit, false, row)
 	show()
+
+
+## This version and, when a newer one is out, the button to get it.
+func _version_line() -> void:
+	_version = _row()
+	_fill_version()
+	Updates.look()
+
+
+func _fill_version() -> void:
+	if not is_instance_valid(_version):
+		return
+	for c in _version.get_children():
+		_version.remove_child(c)
+		c.queue_free()
+	var out: String = Updates.newest.get("version", "")
+	var text := Updates.news if Updates.news else "Version %s" % Session.version()
+	Updates.news = ""
+	var l := _label("%s.  Version %s is out." % [text, out] if out else text, 18, Color(.8, .82, .8))
+	l.size_flags_vertical = SIZE_SHRINK_CENTER
+	_version.add_child(l)
+	if out:
+		var b := _button("Update Now", show_move if Updates.misplaced() else show_update, true, _version, false)
+		b.size_flags_horizontal = SIZE_SHRINK_BEGIN
+		b.custom_minimum_size = Vector2(170, 44)
+		b.add_theme_font_size_override("font_size", 19)
+
+
+## Gets the newest version. The game restarts at the end.
+func show_update() -> void:
+	_show_work("Updating", "To version %s. The game restarts by itself when it is done." % Updates.newest.version)
+	_button("Cancel", func() -> void:
+		Updates.cancel()
+		show_start())
+	_try(Updates.update, "Not updated", show_update)
+
+
+## Offers to put the game in the Applications folder, where it can update itself.
+func show_move() -> void:
+	_screen = show_move
+	_clear()
+	var there := await Updates.installed()
+	if _screen != show_move:
+		return
+	_clear()
+	if there and not Updates.newer(Session.version(), there.version):
+		_title("Already in Applications", "Version %s is in your Applications folder. This is the copy you downloaded, version %s." % [there.version, Session.version()])
+		_button("Open the one in Applications", func() -> void:
+			_show_work("Opening", "This copy closes and the other one opens.")
+			_try(Updates.open_installed, "Not opened", show_move), true)
+	else:
+		_title("Move to Applications?", "Contact can only update itself from your Applications folder." +
+				(" The older version %s there is replaced." % there.version if there else ""))
+		_button("Move to Applications", func() -> void:
+			_show_work("Moving to Applications", "The game opens again by itself when it is done.")
+			_try(Updates.move, "Not moved", show_move), true)
+	_note("Your money, guns and settings stay as they are.")
+	_button("Not now", show_start)
+	show()
+
+
+## A screen with a bar, for something that ends with a restart.
+func _show_work(title: String, under: String) -> void:
+	_screen = Callable()
+	_clear()
+	_title(title, under)
+	_progress_text = _label("", 18, Color(.8, .82, .8))
+	_box.add_child(_progress_text)
+	_progress = ProgressBar.new()
+	_progress.max_value = 1
+	_progress.step = .001
+	_progress.show_percentage = false
+	_progress.custom_minimum_size = Vector2(700, 14)
+	for part: Array in [["background", Color(.20, .22, .23, .9)], ["fill", Color(.86, .56, .17)]]:
+		var s := StyleBoxFlat.new()
+		s.bg_color = part[1]
+		s.set_corner_radius_all(3)
+		_progress.add_theme_stylebox_override(part[0], s)
+	_box.add_child(_progress)
+	_gap(8)
+	show()
+
+
+func _show_progress(what: String, share: float) -> void:
+	if is_instance_valid(_progress):
+		_progress_text.text = what
+		_progress.indeterminate = share < 0
+		_progress.value = share
+
+
+## Starts it, and says so if it fails.
+func _try(work: Callable, title: String, again: Callable) -> void:
+	for c in Updates.failed.get_connections():
+		Updates.failed.disconnect(c.callable)
+	Updates.failed.connect(func(why: String) -> void:
+		_screen = Callable()
+		_clear()
+		_title(title, why)
+		_note("The game you have is unchanged and still works.")
+		_button("Try again", again, true)
+		_button("Open the download page", OS.shell_open.bind(Updates.PAGE))
+		_button("Back", show_start), CONNECT_ONE_SHOT)
+	work.call()
 
 
 ## The artists whose models are in the game, which their license requires, and who made the recordings.
@@ -238,6 +347,8 @@ func show_together(problem := "") -> void:
 	_title("Play together", "One of you hosts and the others join. Everyone needs version %s." % Session.version())
 	if problem:
 		_note(problem, Color(.95, .55, .40))
+		Updates.look(true)  # it may be that a new version is out
+	_version_line()
 	var name_box := _field("Your name", Settings.player_name, 16)
 	name_box.text_changed.connect(func(t: String) -> void: Settings.player_name = t)
 	_button("Host a game", func() -> void:
@@ -424,7 +535,7 @@ func _gap(px: int) -> void:
 	_box.add_child(c)
 
 
-func _button(text: String, action: Callable, primary := false, into: Container = _box) -> void:
+func _button(text: String, action: Callable, primary := false, into: Container = _box, take_focus := primary) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.custom_minimum_size = Vector2(0, 54 if primary else 44)
@@ -445,10 +556,11 @@ func _button(text: String, action: Callable, primary := false, into: Container =
 	b.pressed.connect(action)
 	b.size_flags_horizontal = SIZE_EXPAND_FILL
 	into.add_child(b)
-	if primary:
+	if take_focus:
 		(func() -> void:
 			if is_instance_valid(b) and b.is_inside_tree():
 				b.grab_focus()).call_deferred()
+	return b
 
 
 func _settings() -> void:

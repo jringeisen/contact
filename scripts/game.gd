@@ -63,6 +63,8 @@ func _ready() -> void:
 	menu.resume_pressed.connect(func() -> void: set_paused(false))
 	menu.quit_round_pressed.connect(leave_round)
 	leave_round()
+	if Updates.misplaced():
+		menu.show_move()
 
 
 ## Puts up a level in place of the one there is. Takes a moment.
