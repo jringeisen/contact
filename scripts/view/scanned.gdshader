@@ -2,9 +2,10 @@ shader_type spatial;
 // Photographed surfaces lit by a baked volume of bounced light (see README, "Realistic surfaces").
 // UV is in metres, laid by LevelBuilder.
 
+// Only the colour is kept sharp at a slant (anisotropic); doing so for all three costs about a tenth of a frame.
 uniform sampler2D colour_map : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D normal_map : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D arm_map : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;  // shade, roughness, metal
+uniform sampler2D normal_map : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform sampler2D arm_map : hint_default_white, filter_linear_mipmap, repeat_enable;  // shade, roughness, metal
 uniform sampler2D wear_map : filter_linear_mipmap, repeat_enable;  // large blotches, streaks that run down, damp
 uniform vec3 tint : source_color = vec3(1.0);
 uniform float coated = 0.0;  // 1 gives grey parts of the photograph the tint, and leaves the rust or brick under it
