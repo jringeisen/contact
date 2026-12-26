@@ -20,7 +20,7 @@ const PATIENCE := 8.0  ## seconds to wait for an answer when joining
 const BIGGEST := 8192  ## bytes taken from someone who joins
 
 var hosting := false
-var lobby := {}  ## {people: [{name, team}], together, side, playing}: what every player sees
+var lobby := {}  ## {people: [{name, team}], together, side, level, mode, playing}: what every player sees
 var code := ""  ## invites from the same network
 var far_code := ""  ## invites from anywhere, once the router agrees
 var far_state := ""  ## what to tell the host about that
@@ -104,7 +104,7 @@ func share_lobby() -> void:
 	var people := [{"name": clean_name(Settings.player_name), "team": _team(_my_team)}]
 	for p: Dictionary in _known():
 		people.append({"name": p.name, "team": _team(p.team)})
-	lobby = {"people": people, "together": Settings.together, "side": Settings.side, "playing": _match != null and not _match.over}
+	lobby = {"people": people, "together": Settings.together, "side": Settings.side, "level": Settings.level, "mode": Settings.mode, "playing": _match != null and not _match.over}
 	_tell_all(["lobby", lobby])
 	lobby_changed.emit()
 
@@ -127,7 +127,7 @@ func _known() -> Array:
 
 
 ## Works out who plays in the next round, and sends it to everyone.
-## {round, salt, sides, limit, roster: [{name, team, bot, guns}], you, tuning}
+## {round, salt, level, mode, sides, limit, roster: [{name, team, bot, guns}], you, tuning}
 func start_round() -> void:
 	_round = (_round + 1) & 255
 	var sides := [Settings.side, Sides.other(Settings.side)]
@@ -145,7 +145,7 @@ func start_round() -> void:
 		for i in mini(bots, TEAM_SIZE - here):
 			var side: Dictionary = Sides.ALL[sides[team]]
 			roster.append({"name": side.names[i], "team": team, "bot": true, "guns": [[side.rifle, {}], ["glock", {}]]})
-	_info = {"round": _round, "salt": randi(), "sides": sides, "limit": 30, "roster": roster, "you": 0, "tuning": Tuning.shared()}
+	_info = {"round": _round, "salt": randi(), "level": Settings.level, "mode": Settings.mode, "sides": sides, "limit": Modes.limit(Settings.mode), "roster": roster, "you": 0, "tuning": Tuning.shared()}
 	for peer: ENetPacketPeer in _people:
 		if _people[peer].known:
 			_send_round(peer)
@@ -188,6 +188,10 @@ func carry(m: Match) -> void:
 		_event(["assisted", helper.state.id, victim.state.id]))
 	m.grenade_thrown.connect(func(g: Grenade) -> void:
 		_event(["grenade", g.thrower.state.id, g.global_position, g.velocity, g.fuse]))
+	m.rocket_launched.connect(func(r: Rocket) -> void:  # whoever fired it already sees it
+		_event(["rocket", r.by.state.id, r.key, r.global_position, r.way], func(p: Dictionary) -> bool: return p.seat != r.by.state.id))
+	m.rocket_ended.connect(func(r: Rocket, how: Rocket.End, normal: Vector3) -> void:
+		_event(["rocket_ended", r.by.state.id, r.key, r.global_position, how, normal]))
 	m.exploded.connect(func(at: Vector3, size: float) -> void: _event(["exploded", at, size]))
 	m.reward_earned.connect(func(s: Soldier, kind: int) -> void:
 		_event(["earned", kind], func(p: Dictionary) -> bool: return p.seat == s.state.id))
@@ -200,6 +204,8 @@ func carry(m: Match) -> void:
 		_event(["support_fired", sup.id, from, to, normal, kind], Callable(), SHOTS))
 	m.incoming.connect(func(f: Support.Falling) -> void:
 		_event(["incoming", f.at, f.lands, f.by.state.id, f.kind]))
+	m.point_changed.connect(func(p: ControlPoint, team: int, by: Array) -> void:
+		_event(["point", p.id, team, by.map(func(s: Soldier) -> int: return s.state.id)]))
 	m.finished.connect(func(winner: int) -> void:
 		_event(["finished", winner, m.score])
 		share_lobby.call_deferred())
@@ -508,7 +514,18 @@ func _happened(tick: int, e: Array) -> void:
 			r.at_tick(tick, r.show_grenade.bind(all[e[1]], e[2], e[3], e[4]))
 		"exploded":
 			r.last_blast = e[1]
-			r.at_tick(tick, r.show_blast.bind(e[1], e[2]))
+			if r.own_blast(e[1]):
+				r.show_blast(e[1], e[2])
+			else:
+				r.at_tick(tick, r.show_blast.bind(e[1], e[2]))
+		"rocket":
+			r.at_tick(tick, r.show_rocket.bind(all[e[1]], e[2], e[3], e[4]))
+		"rocket_ended":
+			var stop := r.stop_rocket.bind(all[e[1]], e[2], e[3], e[4], e[5])
+			if all[e[1]] == r.me:
+				stop.call()
+			else:
+				r.at_tick(tick, stop)
 		"earned":
 			r.reward_earned.emit(r.me, e[1])
 		"support":
@@ -524,6 +541,8 @@ func _happened(tick: int, e: Array) -> void:
 						r.support_fired.emit(sup, e[2], e[3], e[4], e[5]))
 		"incoming":
 			r.show_falling(e[1], e[2], all[e[3]], e[4])
+		"point":
+			r.point_changed.emit(r.points[e[1]], e[2], e[3].map(func(id: int) -> Soldier: return all[id]))
 		"finished":
 			r.score = e[2]
 			r.over = true

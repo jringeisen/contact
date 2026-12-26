@@ -9,6 +9,7 @@ signal assisted(helper: Soldier, victim: Soldier)
 signal hit_landed(shooter: Soldier, victim: Soldier, headshot: bool, lethal: bool, amount: float)
 signal spawned(soldier: Soldier)
 signal finished(winner: int)
+signal point_changed(point: ControlPoint, team: int, by: Array)  ## team is -1 when it was only lost; `by` stood on it
 signal grenade_thrown(grenade: Grenade)
 signal exploded(at: Vector3, size: float)  ## size 1 is a frag grenade
 signal reward_earned(soldier: Soldier, kind: int)
@@ -17,6 +18,8 @@ signal support_ended(sup: Support, by: Soldier)  ## `by` shot it down, or null
 signal support_hit(shooter: Soldier, down: bool)
 signal support_fired(sup: Support, from: Vector3, to: Vector3, normal: Vector3, kind: String)
 signal incoming(f: Support.Falling)
+signal rocket_launched(rocket: Rocket)
+signal rocket_ended(rocket: Rocket, how: Rocket.End, normal: Vector3)
 signal ticked  ## after everyone has moved
 
 const REMEMBER := 24  ## ticks of past positions kept, so .4 s of delay is made up for
@@ -25,9 +28,11 @@ var level: Level
 var soldiers: Array[Soldier] = []
 var brains := {}  ## Soldier -> object with command(delta) -> PlayerCommand
 var grenades: Array[Grenade] = []  ## live ones
+var rockets: Array[Rocket] = []  ## in the air
 var supports: Array[Support] = []  ## called in and not over yet
 var falling: Array = []  ## Support.Falling
 var score := [0, 0]
+var points: Array[ControlPoint] = []  ## to capture; none when kills score
 var sides := ["us", "russia"]  ## which side each team is; keys of Sides.ALL
 var score_limit := 30
 var over := false
@@ -35,6 +40,7 @@ var last_blast := Vector3.INF  ## where the newest explosion was
 var tick := 0
 var salt := randi()  ## makes the scatter of shots differ between rounds
 var _support_count := 0
+var _until_score := 0.0
 var past := {}  ## Soldier -> their last [feet, height], newest last
 var rescues := 0  ## times the out-of-bounds safety net was needed (should stay 0)
 
@@ -48,6 +54,15 @@ func add_soldier(p_name: String, team: int, bot: bool, weapon: WeaponStats = nul
 	past[s] = []
 	add_child(s)
 	return s
+
+
+## One of Modes.ALL. Set before anyone spawns, once there is a level.
+func set_mode(mode: String) -> void:
+	points.clear()
+	if mode == "points":
+		for p: Array in level.points:
+			points.append(ControlPoint.new(points.size(), p[0], p[1]))
+	_until_score = Tuning.points().score_every
 
 
 func respawn(s: Soldier) -> void:
@@ -91,7 +106,7 @@ func _step(delta: float) -> void:
 					s.step(cmd, delta)
 			elif brain:
 				s.step(brain.command(delta), delta)
-			if not Level.PLAY_AREA.grow(0.5).has_point(s.global_position):
+			if not level.has_room(s.global_position):
 				rescues += 1
 				respawn(s)
 		else:
@@ -101,6 +116,10 @@ func _step(delta: float) -> void:
 			if s.state.respawn_in <= 0.0:
 				respawn(s)
 
+	if points:
+		_step_points(delta)
+		if over:
+			return
 	for sup: Support in supports.duplicate():
 		if sup.step(self, delta):
 			supports.erase(sup)
@@ -112,11 +131,37 @@ func _step(delta: float) -> void:
 			var key: String = Support.KEYS[f.kind]
 			var rule := {"damage": t[key + "_damage"], "damage_at_edge": t[key + "_edge_damage"], "full_damage_m": t[key + "_full_m"], "radius_m": maxf(1.0, t[key + "_radius_m"])}
 			explode(f.at, f.by, rule, key, f.kind == Support.Kind.BARRAGE)
+	for r: Rocket in rockets.duplicate():
+		var hit := r.step(self, delta)
+		if hit or r.flown > Rocket.LEVEL_EDGE:
+			_end_rocket(r, hit)
 	for g: Grenade in grenades.duplicate():
 		if g.step(delta):
 			grenades.erase(g)
 			explode(g.global_position, g.thrower)
 			g.queue_free()
+
+
+func _step_points(delta: float) -> void:
+	for p in points:
+		p.here = [0, 0]
+		var on := []
+		for s in soldiers:
+			if s.state.alive and p.inside(s.global_position):
+				p.here[s.state.team] += 1
+				on.append(s)
+		if p.step(delta) != ControlPoint.Change.NONE:
+			point_changed.emit(p, p.team, on)
+	_until_score -= delta
+	if _until_score > 0.0:
+		return
+	_until_score += maxf(.1, Tuning.points().score_every)
+	for p in points:
+		if p.team >= 0:
+			score[p.team] += 1
+	if maxi(score[0], score[1]) >= score_limit and score[0] != score[1]:  # level, they play on
+		over = true
+		finished.emit(0 if score[0] > score[1] else 1)
 
 
 func throw_grenade(by: Soldier, from: Vector3, speed: Vector3, fuse: float) -> void:
@@ -129,6 +174,40 @@ func throw_grenade(by: Soldier, from: Vector3, speed: Vector3, fuse: float) -> v
 	g.reset_physics_interpolation()
 	grenades.append(g)
 	grenade_thrown.emit(g)
+
+
+## Fires what is in the launcher in hand. It leaves from the eye, so that it goes where the sights point.
+func launch_rocket(by: Soldier, from: Vector3, way: Vector3) -> void:
+	var r := Rocket.new(by, by.weapon, by.state.shots_fired, way)
+	r.behind = clampf(tick - by.seen_at, 0, REMEMBER) if by.seen_at >= 0.0 else 0.0
+	_add_rocket(r, from)
+
+
+func _add_rocket(r: Rocket, from: Vector3) -> void:
+	add_child(r)
+	r.global_position = from
+	r.reset_physics_interpolation()
+	rockets.append(r)
+	rocket_launched.emit(r)
+
+
+func _end_rocket(r: Rocket, hit: Dictionary) -> void:
+	rockets.erase(r)
+	r.queue_free()
+	if hit.is_empty():
+		rocket_ended.emit(r, Rocket.End.GONE, Vector3.UP)
+		return
+	rocket_ended.emit(r, Rocket.End.BLAST if r.live() else Rocket.End.DUD, hit.normal)
+	var rule := r.gun.rocket
+	var foe: Soldier = hit.soldier
+	if foe and foe.state.team != r.by.state.team:  # the thing itself, live or not
+		last_blast = hit.at
+		apply_damage(foe, r.by, rule.direct_damage, false, "rocket", hit.at)
+	if not r.live():
+		return
+	if hit.support:
+		hurt_support(hit.support, rule.air_damage, r.by)
+	explode(hit.at + hit.normal * .15, r.by, {"damage": r.gun.damage_at(0), "damage_at_edge": rule.damage_at_edge, "full_damage_m": rule.full_damage_m, "radius_m": rule.radius_m}, "rocket")
 
 
 ## The tick that things in the air are seen at.
@@ -166,8 +245,7 @@ func strike_spot(eye: Vector3, look: Vector3) -> Vector3:
 	if hit.is_empty():
 		return Vector3.INF
 	var at: Vector3 = hit.position + hit.normal * .4
-	at.x = clampf(at.x, -Level.HALF_X, Level.HALF_X)
-	at.z = clampf(at.z, -Level.HALF_Z, Level.HALF_Z)
+	at = level.inside(at)
 	var down := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(at, at + Vector3.DOWN * 60.0, Soldier.LAYER_WORLD))
 	return down.position if down else Vector3.INF
 
@@ -181,8 +259,8 @@ func strike_line(look: Vector3) -> Vector3:
 ## Sends something down on a place. It goes off on whatever is on top there.
 func drop(sup: Support, spot: Vector3, seconds: float) -> void:
 	var f := Support.Falling.new()
-	var top := Vector3(clampf(spot.x, -Level.HALF_X, Level.HALF_X), Support.SKY, clampf(spot.z, -Level.HALF_Z, Level.HALF_Z))
-	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(top, top + Vector3.DOWN * 60.0, Soldier.LAYER_WORLD))
+	var top := level.inside(Vector3(spot.x, level.sky, spot.z))
+	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(top, top + Vector3.DOWN * (level.sky + 15.0), Soldier.LAYER_WORLD))
 	f.at = hit.position + Vector3.UP * .1 if hit else Vector3(top.x, .1, top.z)
 	f.lands = tick + roundi(seconds * Support.TICKS)
 	f.by = sup.owner
@@ -206,7 +284,7 @@ func clear(from: Vector3, to: Vector3) -> bool:
 
 
 func open_sky(from: Vector3) -> bool:
-	return clear(from, Vector3(from.x, Support.SKY, from.z))
+	return clear(from, Vector3(from.x, level.sky, from.z))
 
 
 ## Hurts enemies and whoever caused it, unless spared; less with distance, and not through walls.
@@ -244,7 +322,8 @@ func apply_damage(victim: Soldier, attacker: Soldier, amount: float, headshot: b
 		victim.state.respawn_in = Tuning.rounds().respawn_time
 		if not own:  # your own grenade costs you a life but gives nobody a point
 			attacker.state.kills += 1
-			score[attacker.state.team] += 1
+			if points.is_empty():
+				score[attacker.state.team] += 1
 		victim.state.streak = 0
 		killed.emit(victim, attacker, headshot, how)
 		if not own:
@@ -252,7 +331,7 @@ func apply_damage(victim: Soldier, attacker: Soldier, amount: float, headshot: b
 		for id: int in hurt_by:
 			if id != attacker.state.id:
 				assisted.emit(soldiers[id], victim)
-		if score[attacker.state.team] >= score_limit:
+		if points.is_empty() and score[attacker.state.team] >= score_limit:
 			over = true
 			finished.emit(attacker.state.team)
 
@@ -306,14 +385,30 @@ func _spawn_value(at: Vector3, s: Soldier) -> float:
 		value -= 200.0 + (t.spawn_far_from_enemy - nearest) * 10.0
 	value -= absf(nearest - t.spawn_best_from_enemy) * .5
 	value += 5.0 if friend < 20.0 else 0.0
-	value += at.x * (-.35 if s.state.team == 0 else .35)  # rather towards their own end
-	value -= 7.0 if absf(at.z) < 12.0 else 0.0  # and in an outer lane; the middle fills by itself
+	# Rather towards their own end, but less so when the points they hold say where they are.
+	value += at.x * (-1 if s.state.team == 0 else 1) * (.35 if points.is_empty() else Tuning.points().spawn_own_end)
+	value -= 7.0 if absf(at.z) < level.lane else 0.0  # and in an outer lane; the middle fills by itself
+	value += _point_value(at, s.state.team)
 	for g in grenades:
 		if g.global_position.distance_to(at) < 9.0:
 			value -= 300.0
 	for f: Support.Falling in falling:
 		if f.at.distance_to(at) < 12.0:
 			value -= 300.0
+	return value
+
+
+## Rather near a point of their own, never on one, and away from the enemy's.
+func _point_value(at: Vector3, team: int) -> float:
+	var value := 0.0
+	for p in points:
+		var d := p.at.distance_to(at)
+		if d < p.reach + 3.0:
+			value -= 40.0
+		elif p.team == team and d < 30.0:
+			value = maxf(value, Tuning.points().spawn_near_own)
+		elif p.team == 1 - team and d < 18.0:
+			value -= 10.0
 	return value
 
 

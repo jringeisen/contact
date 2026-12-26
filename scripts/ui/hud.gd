@@ -36,6 +36,7 @@ var _look := 0.0
 var _time := 0.0
 var _font: Font
 var _bold: FontVariation = FontVariation.new()
+var _down := 0.0  ## how much lower the messages start, to clear the points
 
 
 func setup(p_match: Match, s: Soldier, cam: Camera3D, p_input: LocalInput) -> void:
@@ -55,7 +56,7 @@ func setup(p_match: Match, s: Soldier, cam: Camera3D, p_input: LocalInput) -> vo
 		_feed.push_front([killer.state.name, victim.state.name, killer.state.team, victim.state.team, how if how != "shot" else ("headshot" if head else "shot"), 0.0])
 		_feed.resize(mini(_feed.size(), 5))
 		if victim == soldier:
-			var cause: String = {"airstrike": "airstrike", "helicopter": "helicopter", "barrage": "barrage"}.get(how, "")
+			var cause: String = {"airstrike": "airstrike", "helicopter": "helicopter", "barrage": "barrage", "rocket": "rocket"}.get(how, "")
 			if killer == soldier:
 				_killer = "your own %s" % (cause if cause else "grenade")
 			else:
@@ -81,6 +82,11 @@ func setup(p_match: Match, s: Soldier, cam: Camera3D, p_input: LocalInput) -> vo
 	map.setup(p_match, s, p_input)
 	map.position = Vector2(48, 44)
 	add_child(map)
+	if game.points:
+		_down = 44.0
+		var points := PointsHud.new()
+		points.setup(self)
+		add_child(points)
 	soldier.damaged.connect(func(amount: float, from: Vector3) -> void:
 		_flash = 1.0
 		for h: Array in _hurts:
@@ -96,9 +102,14 @@ func _on_support(sup: Support) -> void:
 	var ours := sup.owner.state.team == soldier.state.team
 	var what: String = Support.NAMES[sup.kind]
 	var who := "Your" if sup.owner == soldier else sup.owner.state.name + "'s"
-	_alerts.push_front(["%s %s" % [who, what.to_lower()] if ours else "Enemy %s" % what.to_lower(), ours, 0.0])
-	_alerts.resize(mini(_alerts.size(), 3))
+	alert("%s %s" % [who, what.to_lower()] if ours else "Enemy %s" % what.to_lower(), ours)
 	Sfx.play_ui("radio" if ours else "alarm", -8 if ours else -5)
+
+
+## News about the round, in the colour of whoever it is good for.
+func alert(what: String, good: bool) -> void:
+	_alerts.push_front([what, good, 0.0])
+	_alerts.resize(mini(_alerts.size(), 3))
 
 
 ## A line about the game itself, near the top.
@@ -189,6 +200,14 @@ func _allies() -> Array:
 	return game.soldiers.filter(func(s: Soldier) -> bool: return s != soldier and s.state.alive and s.state.team == soldier.state.team)
 
 
+## Centred words on another layer of the overlay.
+func write(on: CanvasItem, at: Vector2, s: String, px: int, color := INK, shadow := true) -> void:
+	at.x -= _bold.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x / 2
+	if shadow:
+		on.draw_string(_bold, at + Vector2(1, 2), s, HORIZONTAL_ALIGNMENT_LEFT, -1, px, Color(0, 0, 0, .6 * color.a))
+	on.draw_string(_bold, at, s, HORIZONTAL_ALIGNMENT_LEFT, -1, px, color)
+
+
 func _text(at: Vector2, s: String, px: int, color := INK, align := HORIZONTAL_ALIGNMENT_LEFT, bold := false) -> void:
 	var f: Font = _bold if bold else _font
 	var w := f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
@@ -210,7 +229,8 @@ func _draw() -> void:
 	if st.alive:
 		if soldier.looks_through_scope():
 			_draw_scope(c)
-		_draw_crosshair(c, st)
+		if st.move != PlayerState.Move.LADDER:
+			_draw_crosshair(c, st)
 		_draw_pointed(c)
 		_draw_fuse(c, st)
 		_draw_grenades(c)
@@ -237,12 +257,12 @@ func _draw() -> void:
 	_draw_rewards(st)
 	_draw_score()
 	_draw_feed()
-	var line := 262.0
+	var line := 262.0 + _down
 	for a: Array in _alerts:
 		_text(Vector2(c.x, line), a[0], 24, Color(ALLY if a[1] else ENEMY, clampf((3.5 - a[2]) * 2, 0, 1)), HORIZONTAL_ALIGNMENT_CENTER, true)
 		line += 32
 	if _notice_age < 2.5:
-		_text(Vector2(c.x, 230), _notice, 20, Color(INK, clampf((2.5 - _notice_age) * 2, 0, 1)), HORIZONTAL_ALIGNMENT_CENTER)
+		_text(Vector2(c.x, 230 + _down), _notice, 20, Color(INK, clampf((2.5 - _notice_age) * 2, 0, 1)), HORIZONTAL_ALIGNMENT_CENTER)
 
 
 ## White for a hit, gold for one to the head, red for a kill, and red with a gold ring for both.
@@ -423,8 +443,8 @@ func _draw_awards(c: Vector2) -> void:
 	if _levels:
 		var l: Array = _levels[0]
 		var fade := clampf(minf(l[2] * 5, (4.5 - l[2]) * 2), 0, 1)
-		_text(Vector2(c.x, 150), l[0], 28, Color(GOLD, fade), HORIZONTAL_ALIGNMENT_CENTER, true)
-		_text(Vector2(c.x, 182), l[1], 20, Color(INK, fade), HORIZONTAL_ALIGNMENT_CENTER)
+		_text(Vector2(c.x, 150 + _down), l[0], 28, Color(GOLD, fade), HORIZONTAL_ALIGNMENT_CENTER, true)
+		_text(Vector2(c.x, 182 + _down), l[1], 20, Color(INK, fade), HORIZONTAL_ALIGNMENT_CENTER)
 
 
 func _draw_ammo(st: PlayerState) -> void:

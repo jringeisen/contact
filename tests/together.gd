@@ -68,6 +68,38 @@ func finish() -> void:
 	get_tree().quit(1 if failures else 0)
 
 
+## Where two can face each other 20 m apart, and step 2 m aside with nothing between them.
+func clear_strip() -> Array:
+	var space := get_viewport().world_3d.direct_space_state
+	var tries := [[Vector3(-44, .05, -28), Vector3(-44, .05, -8)]]
+	for x in range(-44, 25):
+		for z in range(-28, 29):
+			tries.append([Vector3(x, .05, z), Vector3(x + 20, .05, z)])
+	for pair: Array in tries:
+		var along: Vector3 = (pair[1] - pair[0]).normalized()
+		var side := along.cross(Vector3.UP)
+		var free := true
+		for i in range(-12, 13):  # from the eye of the first, wherever the other steps to
+			for up: float in [.9, 1.6]:
+				var line := PhysicsRayQueryParameters3D.create(pair[0] + Vector3.UP * 1.6, pair[1] + side * i * .2 + Vector3.UP * up, Soldier.LAYER_WORLD)
+				line.hit_from_inside = true
+				free = free and space.intersect_ray(line).is_empty()
+		if free:
+			return pair
+	check(false, "a clear strip to shoot along")
+	return tries[0]
+
+
+func level_end(team: int) -> Vector3:
+	return game.level.spawns[team][0].origin
+
+
+## Somewhere to stand on a point.
+func foothold(p: ControlPoint, turn := 0.0) -> Vector3:
+	var map := game.get_world_3d().navigation_map
+	return NavigationServer3D.map_get_closest_point(map, p.at + Vector3(3.0, .1, 0).rotated(Vector3.UP, turn)) + Vector3.UP * .05
+
+
 func put(s: Soldier, at: Vector3, yaw: float) -> void:
 	s.spawn(at, yaw)
 	game.current.spawned.emit(s)
@@ -81,6 +113,8 @@ func _ready() -> void:
 	Profile.path = "user://test_together.json"
 	DirAccess.remove_absolute(Profile.path)
 	Profile.load_from_disk()
+	# The one who joins has picked another level, which must give way to the host's.
+	Settings.level = Levels.known(OS.get_environment("LEVEL")) if role == "host" else Levels.ALL.keys()[-1]
 	game = load("res://main.tscn").instantiate()
 	add_child(game)
 	while game.level == null:
@@ -104,6 +138,7 @@ func host() -> void:
 	Settings.player_name = "Ann"
 	Settings.together = false
 	Settings.bots_each = 0
+	Settings.mode = "kills"
 	Settings.side = "us"
 	game.menu.show_together()  # looks for games first, as a person would
 	await wait(.2)
@@ -134,8 +169,10 @@ func host() -> void:
 	await hear("junk")
 
 	# A moving target, shot at from the other computer.
-	put(her, Vector3(-44, .05, -28), PI)
-	put(me, Vector3(-44, .05, -8), 0)
+	var strip := clear_strip()
+	var to_me: Vector3 = strip[1] - strip[0]
+	put(her, strip[0], atan2(-to_me.x, -to_me.z))
+	put(me, strip[1], atan2(to_me.x, to_me.z))
 	var hits := [0]
 	var heals := [true]
 	me.damaged.connect(func(_a: float, _f: Vector3) -> void:
@@ -161,6 +198,31 @@ func host() -> void:
 	say("throw")
 	await hear("threw")
 	check(thrown == [1, 1], "sees their grenade fly and go off")
+
+	# A rocket each way: theirs brings down a helicopter, and then ours is seen by them.
+	put(her, Vector3(-44, .05, -28), PI)
+	put(me, Vector3(44, .05, 25), 0)
+	me.state.rewards = [0, 0, 1, 0]
+	m.use_reward(me, 2)
+	var target := m.supports[-1]
+	var flights := []
+	m.rocket_ended.connect(func(r: Rocket, how: Rocket.End, _n: Vector3) -> void: flights.append([r.by, how]))
+	var keep := func(_a: float, _f: Vector3) -> void: her.state.health = 100.0
+	her.damaged.connect(keep)
+	say("launcher")
+	await hear("fitted")
+	put(her, Vector3(-44, .05, -28), PI)
+	await hear("launched", 45)
+	check(flights == [[her, Rocket.End.BLAST]] and target not in m.supports, "their rocket hits the helicopter (%s)" % [flights])
+	put(me, strip[0], atan2(-to_me.x, -to_me.z))
+	put(her, Vector3(44, .05, 25), 0)
+	me.next_sidearm = WeaponStats.from_table("rpg7")
+	put(me, strip[0], atan2(-to_me.x, -to_me.z))
+	say("yours")
+	await hear("watching")
+	m._add_rocket(Rocket.new(me, me.guns[1], 1, (to_me.normalized() + Vector3.DOWN * .08).normalized()), me.eye())
+	await hear("saw_rocket")
+	her.damaged.disconnect(keep)
 
 	# Rewards for kills in a row, called in from the other computer.
 	her.spawn(Vector3(-44, .05, -28), PI)
@@ -215,6 +277,33 @@ func host() -> void:
 	check(game.menu.visible and s.in_lobby() and s.lobby.people.size() == 2, "back to the lobby together")
 	await hear("in_lobby")
 
+	# Capturing points against each other.
+	Settings.mode = "points"
+	game.menu.play_pressed.emit()
+	m = game.current
+	me = game.player
+	her = m.soldiers[1]
+	var b := m.points[1]
+	check(m.points.size() == 3 and m.score_limit == Modes.limit("points"), "a round for three points")
+	put(me, level_end(0), 0)
+	put(her, foothold(b), 0)
+	say("points")
+	check(await until(func() -> bool: return b.team == 1, 12), "they take one")
+	put(me, foothold(b, PI), 0)
+	await wait(1.0)
+	check(b.contested() and b.team == 1, "both on it, and nothing moves")
+	say("both")
+	await hear("saw_both")
+	put(her, level_end(1), 0)
+	check(await until(func() -> bool: return b.team == 0, 20), "the host takes it back")
+	await hear("saw_taken")
+	m.points[1].hold = 1.0
+	m.score = [Modes.limit("points") - 1, 3]
+	await wait(5.0)
+	check(m.over and m.score[1] == 3, "holding it wins the round")
+	await hear("saw_points_end")
+	game.leave_round()
+
 	# On one team, against bots.
 	Settings.together = true
 	Settings.enemies = 6
@@ -248,6 +337,7 @@ func join(args: PackedStringArray) -> void:
 	var r: Replica = game.current
 	var me := game.player
 	var ann := r.soldiers[0]
+	check(game.level.id == Levels.known(OS.get_environment("LEVEL")), "on the level the host picked, not their own")
 	check(me.state.team == 1 and ann.state.name == "Ann" and r.sides == ["us", "russia"], "on the other side")
 	say("in_round")
 
@@ -314,7 +404,7 @@ func join(args: PackedStringArray) -> void:
 	say("junk")
 
 	await hear("shoot")
-	await until(func() -> bool: return me.global_position.z < -20 and ann.global_position.z < 0)
+	await until(func() -> bool: return absf(me.global_position.distance_to(ann.global_position) - 20) < 1.5)
 	await wait(1.0)
 	before = r.corrections
 	var marks := [0, 0]
@@ -347,6 +437,53 @@ func join(args: PackedStringArray) -> void:
 	check(seen == [1, 1] and r.grenades.is_empty(), "own grenade flies and goes off once")
 	check(me.state.grenades == 1, "one grenade left")
 	say("threw")
+
+	await hear("launcher")
+	Profile.money = 99999
+	Profile.buy("rpg7")
+	game._on_armory_closed()
+	await wait(.5)
+	say("fitted")
+	check(await until(func() -> bool: return me.guns[1].id == "rpg7", 4), "carries a launcher from the next spawn")
+	var launches := []
+	var stops := []
+	r.rocket_launched.connect(func(k: Rocket) -> void: launches.append(k.by))
+	r.rocket_ended.connect(func(k: Rocket, how: Rocket.End, _n: Vector3) -> void: stops.append([k.by, how]))
+	var fell := []
+	r.support_ended.connect(func(_s: Support, by: Soldier) -> void: fell.append(by))
+	tap(KEY_2)
+	await wait(1.5)
+	mouse(MOUSE_BUTTON_RIGHT, true)
+	seen[1] = 0
+	await until(func() -> bool: return r.supports.size() > 0)
+	var heli := r.supports[0]
+	var tries := 0
+	while me.state.ammo == 1 and tries < 2400:
+		var at := heli.place(r.now())
+		for i in 3:
+			at = heli.place(r.now() + at.distance_to(me.eye()) / 110.0 * 60)
+		var to_it := at - me.eye()
+		game.input.yaw = atan2(-to_it.x, -to_it.z)
+		game.input.pitch = atan2(to_it.y, Vector2(to_it.x, to_it.z).length())
+		mouse(MOUSE_BUTTON_LEFT, heli.age(r.now()) > Support.ARRIVE and to_it.length() < 65 and r.clear(me.eye(), at))
+		tries += 1
+		await get_tree().physics_frame
+	mouse(MOUSE_BUTTON_LEFT, false)
+	mouse(MOUSE_BUTTON_RIGHT, false)
+	check(launches == [me], "their own rocket flies at once, and only once")
+	check(await until(func() -> bool: return fell == [me], 4), "and brings down the helicopter")
+	check(stops == [[me, Rocket.End.BLAST]] and r.rockets.is_empty() and seen[1] == 1, "with one blast (%s, %d)" % [stops, seen[1]])
+	say("launched")
+	await hear("yours")
+	await wait(.5)
+	launches.clear()
+	stops.clear()
+	seen[1] = 0
+	say("watching")
+	check(await until(func() -> bool: return stops.size() == 1 and seen[1] == 1, 5) and launches == [ann], "sees one fired by the other")
+	tap(KEY_1)
+	await wait(1.0)
+	say("saw_rocket")
 
 	await hear("earned")
 	check(await until(func() -> bool: return me.state.rewards == [1, 1, 1, 1] and me.state.streak == 9), "is told what was earned")
@@ -414,6 +551,28 @@ func join(args: PackedStringArray) -> void:
 	check(Profile.money == purse + 250, "is paid for finishing")
 	check(await until(func() -> bool: return game.current == null, 10) and game.menu._screen == game.menu.show_lobby, "goes back to the lobby")
 	say("in_lobby")
+
+	await hear("points")
+	check(await until(func() -> bool: return game.current != null and game.current.points.size() == 3, 10), "is in a round for three points")
+	r = game.current
+	me = game.player
+	check(s.lobby.mode == "points" and r.score_limit == Modes.limit("points"), "as the host chose")
+	var turns := []
+	r.point_changed.connect(func(p: ControlPoint, team: int, by: Array) -> void:
+		turns.append([p.letter(), team, by.map(func(o: Soldier) -> int: return o.state.id)]))
+	purse = Profile.money
+	check(await until(func() -> bool: return r.points[1].share(1) > .4 and r.points[1].here == [0, 1], 12), "sees it being taken")
+	check(await until(func() -> bool: return turns == [["B", 1, [1]]], 12), "hears that it is theirs: %s" % [turns])
+	check(Profile.money == purse + int(Armory.table().shop.earn.objective), "is paid for it")
+	await hear("both")
+	check(await until(func() -> bool: return r.points[1].contested(), 3), "sees that both are on it")
+	say("saw_both")
+	check(await until(func() -> bool: return turns.size() == 3, 20) and turns[1].slice(0, 2) == ["B", -1] and turns[2] == ["B", 0, [0]], "sees it lost and taken: %s" % [turns])
+	check(await until(func() -> bool: return r.points[1].team == 0, 2), "and the map agrees")
+	say("saw_taken")
+	check(await until(func() -> bool: return r.over, 12) and r.score[0] >= r.score_limit, "sees the round won on points: %s" % [r.score])
+	say("saw_points_end")
+	await until(func() -> bool: return game.current == null, 10)
 
 	await hear("coop")
 	check(await until(func() -> bool: return game.current != null and game.player.life > 0, 10), "plays on the same team")

@@ -31,6 +31,7 @@ static func step(s: Soldier, cmd: PlayerCommand, delta: float) -> void:
 	st.slide_wait = down(st.slide_wait, delta)
 	st.energy_wait = down(st.energy_wait, delta)
 	st.low_left = down(st.low_left, delta)
+	st.ladder_wait = down(st.ladder_wait, delta)
 	st.air_time = 0.0 if st.on_floor else st.air_time + delta
 	if st.on_floor:
 		st.coyote = t.coyote_time
@@ -47,7 +48,9 @@ static func step(s: Soldier, cmd: PlayerCommand, delta: float) -> void:
 
 	# What to be doing this tick.
 	if st.move == PlayerState.Move.NORMAL:
-		if st.on_floor and st.slide_ask > 0.0 and st.slide_wait == 0.0 and flat.length() > t.run_speed * pace * 1.05:
+		if _try_ladder(s, wish):
+			pass
+		elif st.on_floor and st.slide_ask > 0.0 and st.slide_wait == 0.0 and flat.length() > t.run_speed * pace * 1.05:
 			_start_slide(s, flat, sprint * t.slide_start_scale)
 		elif not st.on_floor and move.y > .3:
 			if not _try_mantle(s, wish.normalized(), flat, delta) and t.advanced_movement:
@@ -55,7 +58,7 @@ static func step(s: Soldier, cmd: PlayerCommand, delta: float) -> void:
 	elif st.move == PlayerState.Move.SLIDE and not st.on_floor:
 		_end_slide(st)
 
-	var want_low := cmd.crouch or st.move == PlayerState.Move.SLIDE or st.low_left > 0.0
+	var want_low := cmd.crouch and st.move != PlayerState.Move.LADDER or st.move == PlayerState.Move.SLIDE or st.low_left > 0.0
 	if not want_low and st.crouch_amount > 0.0 and not s.can_stand():
 		want_low = true
 	var hurry := 2.0 if st.move != PlayerState.Move.NORMAL else 1.0
@@ -73,6 +76,8 @@ static func step(s: Soldier, cmd: PlayerCommand, delta: float) -> void:
 			_wall(s, cmd, move, delta)
 		PlayerState.Move.MANTLE:
 			_mantle(s, delta)
+		PlayerState.Move.LADDER:
+			_ladder(s, cmd, wish, delta)
 		_:
 			_run(s, cmd, move, wish, sprint, delta)
 
@@ -368,3 +373,81 @@ static func _mantle(s: Soldier, delta: float) -> void:
 		return
 	# Up first, touching the ledge, then on over it at the old speed.
 	s.velocity = st.mantle_go * .3 + Vector3.UP * minf(t.mantle_up_speed, maxf(0.0, left) / delta)
+
+
+# --- Ladders ---------------------------------------------------------------------
+
+## Takes hold of a ladder when walking into it, or out over the edge at its top.
+static func _try_ladder(s: Soldier, wish: Vector3) -> bool:
+	var st := s.state
+	if st.ladder_wait > 0.0 or st.busy() or wish.length() < .3:
+		return false
+	var ladders: Array[Ladder] = s.game.level.ladders
+	for i in ladders.size():
+		var l := ladders[i]
+		var here := l.local(s.global_position)
+		if absf(here.x) > .45:
+			continue
+		var into := -wish.normalized().dot(l.out)
+		var below := here.y > -.3 and s.global_position.y < l.top - .5 and absf(here.z) < .45 and into > .5
+		var above := st.on_floor and absf(s.global_position.y - l.top) < .3 and here.z > -.75 and here.z < .2 and into < -.6
+		if below or above:
+			st.move = PlayerState.Move.LADDER
+			st.move_time = 0.0
+			st.ladder = i
+			st.reload_left = 0.0
+			st.thrusting = false
+			s.moved.emit("ladder")
+			return true
+	return false
+
+
+## Towards the ladder is up and away from it is down, whichever way one faces. Looking
+## steeply down at it turns that round.
+static func _ladder(s: Soldier, cmd: PlayerCommand, wish: Vector3, delta: float) -> void:
+	var t := Tuning.movement()
+	var st := s.state
+	var l: Ladder = s.game.level.ladders[st.ladder]
+	var here := l.local(s.global_position)
+	var left := l.top - s.global_position.y  # to climb
+	st.move_time += delta
+	if st.jump_ask > 0.0:
+		_leave_ladder(s)
+		st.jump_ask = 0.0
+		s.velocity = l.out * t.ladder_jump_out + Vector3.UP * launch(.4, t.gravity, delta)
+		s.moved.emit("jump")
+		return
+	if cmd.slide:  # lets go
+		_leave_ladder(s)
+		s.velocity = Vector3.ZERO
+		return
+	var up := clampf(-wish.dot(l.out) * 1.4, -1, 1)
+	var look := Basis(Vector3.UP, st.yaw) * Vector3.FORWARD
+	if st.pitch < -.7 and look.dot(l.out) < -.3:
+		up = -up
+	if st.on_floor and up < 0.0 and here.y < .5:
+		_leave_ladder(s)
+		return
+	var aside := l.out.cross(Vector3.UP)
+	if left < .02 and up >= 0.0:  # at the top: step off on to the floor
+		if here.z < -.75:
+			_leave_ladder(s)
+			s.velocity = -l.out * 2.0
+			return
+		s.velocity = -l.out * 3.5 + Vector3.UP * minf(1.0, maxf(0.0, left + .04) / delta) - aside * here.x * 6
+		return
+	# Back to the middle of the ladder, and not down through the edge of the floor.
+	var pull := (-l.out * here.z - aside * here.x).limit_length(3.5 * delta) / delta
+	var rate: float = t.ladder_up * up if up > 0.0 else (t.ladder_slide if cmd.sprint else t.ladder_down) * up
+	if here.z < -.1 and left < .3:
+		rate = maxf(0.0, rate)
+	s.velocity = pull + Vector3.UP * minf(rate, maxf(0.0, left + .03) / delta)
+
+
+static func _leave_ladder(s: Soldier) -> void:
+	var st := s.state
+	st.move = PlayerState.Move.NORMAL
+	st.ladder_wait = .35
+	st.wall_normal = Vector3.ZERO
+	st.origin_y = s.global_position.y
+	st.coyote = 0.0

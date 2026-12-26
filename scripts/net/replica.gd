@@ -19,6 +19,8 @@ var _view := -1.0  ## the host's tick everyone else is shown at
 var _number := 0  ## of the last command made
 var _recent: Array = []  ## [number, command], to send again
 var _guesses: Array = []  ## [number, command, what it led to], not yet confirmed
+var _launched := {}  ## numbers of the player's own rockets already in the air, as shots are played again after a correction
+var _blast_due := Vector3.INF  ## where the host has just said one of them went off
 var _later: Array = []  ## [tick, Callable], events waiting until they are seen to happen
 
 
@@ -39,6 +41,9 @@ func hear_state(data: PackedByteArray) -> void:
 	if _news.size() > 60:
 		_news.pop_front()
 	score = news.score
+	for i in mini(points.size(), news.points.size()):
+		for key: String in ["team", "hold", "here"]:
+			points[i].set(key, news.points[i][key])
 	for i in soldiers.size():
 		soldiers[i].state.kills = news.soldiers[i].kills
 		soldiers[i].state.deaths = news.soldiers[i].deaths
@@ -112,6 +117,41 @@ func show_grenade(by: Soldier, from: Vector3, speed: Vector3, fuse: float) -> vo
 	super.throw_grenade(by, from, speed, fuse)
 
 
+## The player's own flies at once, ahead of the host's word, like the shot itself.
+func launch_rocket(by: Soldier, from: Vector3, way: Vector3) -> void:
+	if by == me and not _launched.has(by.state.shots_fired):
+		_launched[by.state.shots_fired] = true
+		_add_rocket(Rocket.new(by, by.weapon, by.state.shots_fired, way), from)
+
+
+## Someone else's.
+func show_rocket(by: Soldier, key: int, from: Vector3, way: Vector3) -> void:
+	for g in by.guns:
+		if g.rocket:
+			_add_rocket(Rocket.new(by, g, key, way), from)
+			return
+
+
+func stop_rocket(by: Soldier, key: int, at: Vector3, how: Rocket.End, normal: Vector3) -> void:
+	if by == me and how == Rocket.End.BLAST:
+		_blast_due = at
+	for r in rockets:
+		if r.by == by and r.key == key:
+			rockets.erase(r)
+			r.global_position = at
+			rocket_ended.emit(r, how, normal)
+			r.queue_free()
+			return
+
+
+## Whether a blast is that of the player's own rocket, which they need not wait to see.
+func own_blast(at: Vector3) -> bool:
+	if _blast_due.distance_to(at) > 1.0:
+		return false
+	_blast_due = Vector3.INF
+	return true
+
+
 ## What everyone else is shown at, and so whatever is in the air too.
 func now() -> float:
 	return _view
@@ -172,6 +212,15 @@ func _physics_process(delta: float) -> void:
 			g.fuse -= delta
 			if g.fuse < -1.0:
 				_remove(g)
+	for r: Rocket in rockets.duplicate():
+		if r.met:  # the host says when it goes off
+			r.behind += 1
+			if r.behind > 90:
+				rockets.erase(r)
+				r.queue_free()
+		elif r.step(self, delta) or r.flown > Rocket.LEVEL_EDGE:
+			r.met = true
+			r.behind = 0.0
 	falling = falling.filter(func(f: Support.Falling) -> bool: return f.lands > _view)
 	if over:
 		return

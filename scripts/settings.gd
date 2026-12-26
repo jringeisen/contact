@@ -14,6 +14,8 @@ var quality := 1
 var max_fps := 60  ## frames a second while playing; higher runs hotter
 var steady := true  ## draw less sharp when needed to keep 60 frames a second
 var side := "us"  ## the player's side; the enemy is the other one
+var level := ""  ## the level to play, a key in Levels.ALL
+var mode := ""  ## the kind of round, a key in Modes.ALL
 var enemies := 5
 var teammates := 2
 var bot_skill := 0.4
@@ -29,6 +31,8 @@ func _ready() -> void:
 			set(key, f.get_value("settings", key, get(key)))
 	if not Sides.ALL.has(side):
 		side = "us"
+	level = Levels.known(level)
+	mode = Modes.known(mode)
 	apply()
 
 
@@ -46,5 +50,5 @@ func apply() -> void:
 
 
 func _keys() -> Array:
-	return ["sensitivity", "fov", "volume", "quality", "max_fps", "steady", "side", "enemies", "teammates", "bot_skill",
+	return ["sensitivity", "fov", "volume", "quality", "max_fps", "steady", "side", "level", "mode", "enemies", "teammates", "bot_skill",
 		"player_name", "together", "bots_each"]

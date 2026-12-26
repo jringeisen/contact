@@ -85,14 +85,18 @@ static func pack_match(round_id: int, m: Match, me: Soldier, done: int) -> Packe
 		b.put_u8(mini(st.kills, 255))
 		b.put_u8(mini(st.deaths, 255))
 		b.put_u8(st.move)
+	b.put_u8(m.points.size())
+	for p in m.points:
+		b.put_u8((p.team + 1) | int(p.here[0] > 0) << 2 | int(p.here[1] > 0) << 3)
+		b.put_half(p.hold)
 	b.put_u32(done)
 	b.put_var([me.life, me.state.health, me.state.since_damage, me.state.respawn_in, me.save(), me.state.streak, me.state.rewards])
 	return b.data_array
 
 
-## {tick, score, soldiers: [{...}], done, me}, or empty if it is from another round.
+## {tick, score, soldiers: [{...}], points: [{...}], done, me}, or empty if it is from another round.
 static func unpack_match(data: PackedByteArray, round_id: int, count: int) -> Dictionary:
-	if data.size() < 8 + count * 36 + 8 or data[0] != round_id or data[7] != count:
+	if data.size() < 8 + count * 36 + 9 or data[0] != round_id or data[7] != count:
 		return {}
 	var b := StreamPeerBuffer.new()
 	b.data_array = data
@@ -110,8 +114,15 @@ static func unpack_match(data: PackedByteArray, round_id: int, count: int) -> Di
 		row.aim_amount = b.get_u8() / 255.0
 		row.kills = b.get_u8()
 		row.deaths = b.get_u8()
-		row.move = mini(b.get_u8(), PlayerState.Move.MANTLE)
+		row.move = mini(b.get_u8(), PlayerState.Move.LADDER)
 		out.soldiers.append(row)
+	var points := b.get_u8()
+	if b.get_available_bytes() < points * 3 + 8:
+		return {}
+	out.points = []
+	for i in points:
+		var bits := b.get_u8()
+		out.points.append({"team": mini((bits & 3) - 1, 1), "here": [bits >> 2 & 1, bits >> 3 & 1], "hold": clampf(b.get_half(), -1, 1)})
 	out.done = b.get_u32()
 	out.me = b.get_var()
 	return out

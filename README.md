@@ -3,12 +3,12 @@
 **To play:** download the newest zip from the Releases page of this repository, open it, and move Contact to your Applications folder. It needs a Mac, Apple or Intel.
 
 A first-person shooter for the Mac, built with [Godot 4.7.2](https://godotengine.org) and GDScript.
-This version has one level (Kestrel Yard), thirteen long guns and three pistols to buy and upgrade, grenades, melee, rewards for kills in a row, bots, and play together over a network.
+This version has three levels (Kestrel Yard, a rail freight yard, Talon Down, a desert town with a downed helicopter, and Kingpost, a building site with a tower crane to climb), thirteen long guns, three pistols and a rocket launcher to buy and upgrade, grenades, melee, rewards for kills in a row, bots, two kinds of round (team deathmatch, and capturing three points), and play together over a network.
 
 ## Work on it
 
-Open this folder in Godot 4.7.2 and press Play (F5). Nothing is downloaded:
-`tools/make_textures.py` and `tools/make_audio.py` (Python with numpy and Pillow) generate the textures and sounds.
+Open this folder in Godot 4.7.2 and press Play (F5). Nothing is downloaded when it runs:
+`tools/make_textures.py` and `tools/make_audio.py` (Python with numpy and Pillow) generate the textures, apart from the photographed ones in `textures/scanned/`, and a few of the sounds; the other sounds are recordings (see Sound).
 `tools/make_soldiers.py` (also needs scipy) turns Jon's "82nd Airborne paratrooper" 3D model into the soldier in `models/`.
 `tools/make_baked_soldier.py` (also needs Blender's `bpy`) does it from a Blender version, as for the "Spetsnaz soldier": a lighter mesh, with the detail baked into two pictures. His `.glb` is too large to keep here. `SoldierBody` uses the pictures when `models/<name>_color.png` exists.
 The gun models are by other artists (see `CREDITS.md`, which must stay with the game). `tools/make_guns.py` turns their downloads into `models/guns/`,
@@ -20,10 +20,11 @@ and `PLACES` in `scripts/view/rifle_model.gd` says where hands, sights and attac
 | `scripts/sim` | The rules: movement, health, gun, scoring. No input, cameras or sound. |
 | `scripts/input`, `scripts/ai` | A person or a bot. Both only produce a `PlayerCommand` each tick. |
 | `scripts/net` | Playing together: finding games, the lobby, and carrying a round between computers. |
-| `scripts/level` | The level, built from code. |
+| `scripts/level` | The levels, built from code. |
 | `scripts/view`, `scripts/ui` | Cameras, models, effects, sound, HUD and menus. These read the rules' state and never change it. |
 | `data/weapons.json` | Copy of the project's weapon table: stats, attachments, levels, prices and pay, plus the grenade and melee numbers under `equipment`. |
 | `data/tuning.json` | Every movement number, how aiming, spread and recoil behave for all guns, how loud and strong the feedback is, and how respawns and bots behave (`match`), and the rewards for kills in a row (`streaks`). |
+| `data/moves.json` | How recorded people moved. Made by `tools/make_moves.py`; do not edit it. |
 | `data/credits.json` | The artists shown on the Credits screen. |
 | `scripts/profile.gd` | The player's money, rifles, levels and fittings, saved to `user://profile.json`. |
 
@@ -39,10 +40,78 @@ Everything runs 60 times a second whatever the frame rate.
 - **F6** pauses, writes a copy of the numbers, each gun's included, to `user://tuning.json` and shows it in Finder. Saving that file changes a game you play alone at once. Delete it to go back; a copy from another version is ignored.
 - When playing together, everyone uses the host's numbers, fixed when the round starts. The `feedback` numbers stay each player's own.
 
+## How soldiers move
+
+`Moves` (`scripts/view/moves.gd`) mixes recordings of real people: walks, runs and sidesteps, someone standing, someone with a long gun at the shoulder, and a hand going to the belt and back. They are in `data/moves.json`, made by `tools/make_moves.py` from a few files of the free Carnegie Mellon motion capture database; the tool says which and where from. It is all for show: the rules never read it.
+
+- `SoldierView` takes hips, chest and feet from there and reaches with legs and arms. The gun still points exactly where the rules say, so how far the chest turns and swings is a share of what was recorded (`_stand_body`).
+- A stride goes as fast as the ground passes, so a boot on the ground stays put. Nobody was recorded as fast as the game's sprint; beyond the fastest recording, strides get longer and quicker. Running backwards is the recorded jog played backwards, and running sideways turns the hips towards the way.
+- Standing feet stay where they are, and step when the body has turned or gone too far from them.
+- No free recording of a rifle reload was found. The way of the left hand to the belt and back is recorded; when it does what follows `RELOAD` and `WeaponStats.LOADED_AT`.
+- `strides` measures how much boots slip, whether anything goes into the ground, and whether anything jumps:
+
+      godot --headless --fixed-fps 60 --path . res://tests/strides.tscn
+
 ## Throws and deaths
 
 - A throw is a few poses in time (`DRAW` and `SWING` in `FirstPersonView`, and in `SoldierView` for everyone else), joined by `KeyPoses`. The rules let the grenade go `release_s` into the swing, so if that number changes, the pose at that time must change too.
 - `Ragdoll` takes over a body at death. The muscles hold for a moment, then the knees give and the body falls the way it was moving and was pushed; `Ragdoll.blow` says how hard each kind of kill pushes. It is only for show: nothing in the rules reads it, and every computer works out its own. After dying, the player's view rides in the head of one that is not drawn.
+
+## Levels
+
+`Levels.ALL` lists them, in the order of the menu. Each extends `Level`, which holds the materials, props, daylight, bounds and ways for bots. To add one:
+
+- Set its numbers in `_init`: `half`, `lid`, `walk_top`, `sky`, `circle`, `haze`, `lane`, and the three `points` to capture. They are explained at the top of `level.gd`. The minimap, respawns, bots and rewards read them.
+- Fill in `_build` (which also fills `spawns`), `_backdrop`, `_light` and `_patrol`.
+- Take its picture for the level screen, 840 x 480, as `pictures/<id>.jpg`: `LEVEL=<id> godot --path . res://tests/look.tscn -- <folder> "card=<eye x,y,z>><target x,y,z>"`, or the menu's view with `res://tests/shots.tscn -- <folder> card`.
+- `LEVEL=<id>` before a test runs it there. `flow`, `map`, `bench`, `perf`, `enemies.tscn -- ways high`, `streaks.tscn -- worth 14` and `together.py` suit any level; the others stand soldiers at places in Kestrel Yard. `levels` goes back and forth between all of them.
+- To see a place as a player does: `res://tests/shots.tscn -- <folder> at=<name>:<x>,<y>,<z>,<yaw>,<pitch>`, with `--fixed-fps 60`.
+- For small round things such as sandbags, turn `casts` off and add a `shade`, a box that only casts the shadow. They cost far less that way.
+
+Only one level exists at a time. `Game._use_level` swaps it, behind the menu when one is picked. When playing together the host picks, and everyone else's game builds the same one.
+
+## Realistic corners
+
+`KestrelYard.CORNER` is drawn with photographed surfaces and light that was worked out beforehand, as a trial for the other levels. Only the look differs: what is solid is the same.
+
+- `LevelBuilder.scanned` holds a `ScannedArea`. It swaps the material of each piece drawn inside the area, cuts long pieces at its edge, and lists the photographed set for each generated one (`LOOKS`).
+- `scripts/view/scanned.gdshader` lays wear over the photographs at a larger scale, so that they do not visibly repeat. For painted things it gives the grey paint the material's colour and leaves the rust.
+- `data/light/kestrel_corner.res` holds the bounced light, and how much sky is in sight, every half metre for six directions. It costs one or two texture reads for most pixels, and works on Intel Macs. Soldiers and guns do not use it.
+- After moving anything there, or changing the sun, the sky or a surface, work the light out again, or old shadows stay behind. It takes about ten seconds and needs a screen, `numpy` and `embreex`:
+
+      python3 tools/bake_light.py kestrel kestrel_corner
+
+- `tools/make_scanned.py` downloads the photographs from Poly Haven (CC0) and makes `textures/scanned/`. New files there need the import settings of the others: VRAM compression, mipmaps, and for normals `normal_map=1`.
+- With OpenGL a shader gets colours as sRGB and `ALBEDO` must be sRGB too, hence `to_linear` and `from_linear`.
+
+## Ladders
+
+A level adds a `Ladder` (foot, height of the floor above, the way out from the rungs) to `ladders` and draws it itself; Kingpost's `_ladder` does both. The floor needs a gap in its rail there.
+
+- `Mover._ladder` climbs. Moving towards the ladder is up and away from it is down, or the other way round when looking steeply down at it. Jump pushes off, C lets go, and holding sprint slides down. The numbers are `ladder_*` in the tuning file.
+- Both hands are busy, so no shooting, reloading or throwing. The gun comes up again as after a sprint.
+- `LevelSurvey` turns each ladder into ways for bots. `lookouts` are high places that a bot now and then goes up to and watches from (`bot_lookout_chance`, `bot_lookout_time`).
+- When an enemy is high up, one bot at a time may go up after them (`bot_storm_chance`); the others look for a place further off from which to shoot back.
+- `climb` checks the climbing, and `perch` how much the high places see, whether bots get up and down, and how long someone lasts there against five bots:
+
+      godot --headless --fixed-fps 60 --path . res://tests/climb.tscn
+      LEVEL=crane godot --headless --fixed-fps 60 --path . res://tests/perch.tscn
+
+## Capturing points
+
+`Modes.ALL` lists the kinds of round, and `Match.set_mode` sets one up. In "Capture the points", each point held scores one every `score_every` seconds, and kills score nothing. The numbers are in the `points` section of the tuning file.
+
+- `ControlPoint` holds the rules of one point. Only people within its radius and less than 3 m up count, so the crane's ring and deck do not.
+- Each level's `points` are `[middle, radius]` for A, B and C, with A near team 0 and C as near to team 1. They stand on the level as it is.
+- `BotBrain._pick_post` shares the points out among a team. On the way, bots only chase enemies who are close, and mostly shoot without stopping (`bot_press_chance`).
+- `Match._point_value` moves respawns towards points the team holds, never on to one.
+- `PointsHud` draws the badges, markers and progress, and `PointsView` the band of light on the ground.
+- `points` checks the rules, and that both teams have the same way to go. With `round <seed> <each side>` bots play a round to its end and it reports how the points changed hands:
+
+      LEVEL=crash godot --headless --fixed-fps 60 --path . res://tests/points.tscn
+      LEVEL=crash godot --headless --fixed-fps 60 --path . res://tests/points.tscn -- round 1 5
+
+- `MODE=points` before `shots`, `menus` or `perf` runs those in this mode. `shots` with `points` gives one point to each side.
 
 ## Respawns and bots
 
@@ -57,8 +126,18 @@ Kills without dying earn support: a recon sweep at 3, an airstrike at 5, an atta
 
 - `Match._count_streak` counts, and `Match.use_reward` calls one in. `Support` is one that is under way. Its place depends only on the tick it began, so `pose()` gives the same answer on every computer and for a shot at an earlier tick.
 - Bombs and shells are `Support.Falling`: where and when they land is settled, and sent to everyone, when they are let go. They go off on whatever is on top there, so a roof protects.
-- The helicopter can be shot down; `Support.meet` is the shape that bullets hit. Bots use what they earn, but do not shoot at helicopters.
+- The helicopter can be shot down; `Support.meet` is the shape that bullets hit. One rocket is enough (below). Bots use what they earn, but do not shoot at helicopters.
 - `AirView` draws all of it from the shapes in `AirModels`. The keys are `REWARD_KEYS` in `LocalInput`.
+
+## Rocket launcher
+
+The RPG-7 is carried in the pistol's place. Its numbers are in `data/weapons.json` like any gun's, with the rocket's own under `rocket`; `damage_steps` is what its blast does close by. A row with a `rocket` is all that makes a gun a launcher.
+
+- `Rocket` flies straight from the eye along the line of the sights, gathering speed, and the Match steps it. Nearer than `arm_m` it does not go off, though it still hurts whoever it hits. The model sets out from the muzzle and closes on that line.
+- The host decides what a rocket hits. It tests soldiers and helicopters where the shooter saw them, as it does for bullets. A computer that joined shows its own rocket at once and waits for the host only for the blast.
+- How many rockets others have left is not sent; `SoldierView` works out whether the tube is empty.
+- All the smoke behind rockets is one `MultiMesh` in `Effects`.
+- Bots are never given one, and put it away when they take over from someone who left.
 
 ## Frame rate
 
@@ -77,7 +156,14 @@ So `rendering_method.x86_64` in `project.godot` makes them use OpenGL instead. A
 
 ## Sound
 
-`tools/make_audio.py` makes every sound. `Sfx.own_shot` layers the player's own shots: the shot, the action, a thump, and an echo that depends on a roof overhead. Everything else goes through `Sfx.play_at`, which dulls sounds from behind a wall. What a surface is made of comes from the `surface` mark on the level's bodies.
+Most sounds are cut out of two CC0 libraries by `tools/make_recordings.py`, which says where to download them and which moment of which recording is behind each sound. `tools/make_audio.py` makes the signals, and the few sounds with no free recording.
+
+- A file with a number at the end is a take: `step_0`, `step_1` and so on. Code asks for `step`, and `Sfx.take` picks one, never the same twice running. More takes only need more files, imported with Compress off: packing dulls and clips the start of a shot.
+- `Sfx.VOICES` gives each gun its shot, pitch, and the magazine and bolt it is heard with. A new gun needs a line there.
+- Each sound is saved at a set loudness, in the script. Keep steps as loud as each other: hearing an enemy is part of the game.
+- `tests/sounds.tscn` checks that every gun and surface has its sounds, and how loud they are.
+
+`Sfx.own_shot` layers the player's own shots: the shot, the action, a thump, and an echo that depends on a roof overhead. Everything else goes through `Sfx.play_at`, which dulls sounds from behind a wall. What a surface is made of comes from the `surface` mark on the level's bodies.
 
 ## Playing together
 
@@ -99,6 +185,7 @@ One player hosts and the others join; there is no server elsewhere. `Session` is
     godot --headless --fixed-fps 60 --path . res://tests/guns.tscn
     godot --headless --fixed-fps 60 --path . res://tests/aim.tscn
     godot --headless --fixed-fps 60 --path . res://tests/feedback.tscn
+    godot --headless --path . res://tests/sounds.tscn
     godot --headless --fixed-fps 60 --path . res://tests/enemies.tscn
     godot --headless --fixed-fps 60 --path . res://tests/flow.tscn -- 200 1
     godot --headless --path . res://tests/map.tscn
@@ -108,6 +195,10 @@ One player hosts and the others join; there is no server elsewhere. `Session` is
     godot --headless --fixed-fps 60 --path . res://tests/streaks.tscn
 
 `enemies` times duels, tries every climb and vault, and checks the use of cover. `flow` plays a round of bots (seconds, seed) and reports respawns, kills and moves used. `map` measures views, cover and walls.
+
+`rockets` checks the launcher: flight, blast, what it does to a helicopter, and shots from another computer:
+
+    godot --headless --fixed-fps 60 --path . res://tests/rockets.tscn
 
 `aim` follows a click from the mouse to the screen and the bullet; run it at several rates. `feedback` checks that no pose jumps and that each kind of hit is marked; `res://tests/feedback.tscn -- ears`, without `--fixed-fps`, measures what reaches each ear. `moves` and `guns` measure every way of moving and every gun. Run them with `--fixed-fps 30` and `144` too: the fingerprint on the last line must be the same.
 
@@ -128,7 +219,9 @@ What a frame costs, for each graphics level (run it before and after any visual 
 
     godot --path . res://tests/bench.tscn -- 0 1 2
 
-Many bodies falling at once, checked for how they end up, and strips of pictures of a throw or a death (listed in `tests/motion.gd`):
+`BENCH_AT=corner,wall` before it tries only those viewpoints.
+
+Many bodies falling at once, checked for how they end up, and strips of pictures of a throw, a death or a way of moving (`go_run`, `go_left`, `reload` and so on, listed in `tests/motion.gd`):
 
     godot --headless --fixed-fps 60 --path . res://tests/falls.tscn
     godot --path . --fixed-fps 60 --resolution 480x270 res://tests/motion.tscn -- <folder> [russia] [throw eyes_throw shot blast ...]
@@ -160,6 +253,6 @@ Install the 4.7.2 export templates in Godot, then:
 
 Then, on a Mac with the Developer ID certificate, sign it and have Apple scan it, so that it opens without a warning:
 
-    tools/sign-mac.sh Contact-mac.zip Contact-0.17.0.zip
+    tools/sign-mac.sh Contact-mac.zip Contact-0.20.0.zip
 
-The signed zip goes on this repository's Releases page, under a tag such as `v0.17.0`.
+The signed zip goes on this repository's Releases page, under a tag such as `v0.20.0`.

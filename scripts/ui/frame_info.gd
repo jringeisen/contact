@@ -2,7 +2,7 @@ class_name FrameInfo
 extends Label
 ## Figures for tuning, on the left. F3 shows or hides it.
 
-const MOVES := ["", "slide", "wall run", "mantle"]
+const MOVES := ["", "slide", "wall run", "mantle", "ladder"]
 
 var _game: Match
 var _player: Soldier

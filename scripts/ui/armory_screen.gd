@@ -309,7 +309,7 @@ func _show_picked() -> void:
 
 
 func _kind() -> String:
-	return "pistol" if Armory.sidearm(_gun) else "gun"
+	return "launcher" if Armory.launcher(_gun) else ("pistol" if Armory.sidearm(_gun) else "gun")
 
 
 ## The places something can be fitted on this gun.
@@ -365,7 +365,10 @@ func _show_model(build: Dictionary) -> void:
 	var fit := minf(1.0, 1.05 / (.40 - _model.muzzle_z))  # the longest are shown a little smaller
 	_model.scale = Vector3.ONE * fit
 	_model.position = Vector3(0, .02, -(_model.muzzle_z + .36) / 2 * fit)
-	if Armory.sidearm(_gun):  # small, so show it closer
+	if Armory.launcher(_gun):  # long at both ends
+		_model.scale = Vector3.ONE * .85
+		_model.position = Vector3(0, .02, -(_model.muzzle_z + .44) / 2 * .85)
+	elif Armory.sidearm(_gun):  # small, so show it closer
 		_model.scale = Vector3.ONE * 2.7
 		_model.position = Vector3(0, .13, -(_model.muzzle_z + .11) / 2 * 2.7)
 
@@ -385,7 +388,7 @@ func _measure(w: WeaponStats) -> Array:
 		["Fire rate", "%d / min" % w.rounds_per_minute, w.rounds_per_minute / 1100.0],
 		["Damage at 50 m", "%d (%s)" % [far, _hits(far)], far / 145.0],
 		["Recoil control", "%d" % roundi(100 / (1 + kick)), 1 / (1 + kick)],
-		["Full damage to", "%d m" % roundi(w.damage_steps[0].to_m), w.damage_steps[0].to_m / 100.0],
+		["Blast reaches", "%.0f m" % w.rocket.radius_m, w.rocket.radius_m / 10.0] if w.rocket else ["Full damage to", "%d m" % roundi(w.damage_steps[0].to_m), w.damage_steps[0].to_m / 100.0],
 		["Aim time", "%.2f s" % w.aim_time, 1 - w.aim_time / .6],
 		["Sprint to fire", "%.2f s" % w.sprint_to_fire, 1 - w.sprint_to_fire / .5],
 		["Movement", "%.1f m/s" % w.walk_speed, (w.walk_speed - 3.5) / 2.0],
@@ -403,7 +406,7 @@ func _show_stats() -> void:
 	for i in now.size():
 		var change: float = next[i][2] - now[i][2]
 		var color := INK if absf(change) < .0005 else (GOOD if change > 0 else BAD)
-		var l := _label(now[i][0], 16, DIM)
+		var l := _label(next[i][0], 16, DIM)
 		l.custom_minimum_size.x = 112
 		_stats.add_child(l)
 		var bar := StatBar.new()

@@ -113,6 +113,29 @@
    "author": "Naudaff3D",
    "url": "https://sketchfab.com/3d-models/m24-bounty-hunter-sniper-rifle-d40e74e2259549f5b025807163f1028c",
    "changes": "Split into moving parts, plain colors joined into one texture"
+  },
+  {
+   "gun": "RPG-7",
+   "title": "Low-Poly RPG-7",
+   "author": "TastyTony",
+   "url": "https://sketchfab.com/3d-models/low-poly-rpg-7-5243ac034391491f9a47f797ea212afe",
+   "changes": "Tubes made rounder, new painted textures"
   }
- ]
+ ],
+ "sounds": [
+  {
+   "title": "The Free Firearm Sound Effects Library",
+   "author": "Ben Jaszczak, Brian Nelson, Kevin Heras and Matthew Nanney, Still North Media",
+   "url": "https://archive.org/details/the-free-firearm-sound-effects-library-by-still-north-media",
+   "use": "Shots, magazines, bolts, slides and pumps"
+  },
+  {
+   "title": "The Red Library",
+   "author": "USC Cinema and Sunset Editorial collections",
+   "url": "https://archive.org/details/Red_Library_Explosions",
+   "use": "Explosions, rockets, footsteps, impacts, aircraft, fire and wind"
+  }
+ ],
+ "surfaces": "One corner of Kestrel Yard uses photographed surfaces from Poly Haven (public domain, CC0), by Jenelle van Heerden, Sergej Majboroda, Rob Tuytel and Amal Kumar.  polyhaven.com",
+ "motion": "The soldiers' movement was made with data obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217."
 }

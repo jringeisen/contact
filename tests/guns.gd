@@ -62,7 +62,7 @@ func shoot(shots: int, most := 900) -> Array:
 
 
 func _ready() -> void:
-	var level := Level.new()
+	var level := Levels.make(OS.get_environment("LEVEL"))
 	add_child(level)
 	game = Yard.new()
 	game.level = level
@@ -116,6 +116,8 @@ func rates() -> void:
 func kills() -> void:
 	var took := {}
 	for id: String in Armory.for_sale():
+		if Armory.launcher(id):  # see tests/rockets
+			continue
 		var w := WeaponStats.from_table(id)
 		w.recoil_up = 0
 		w.recoil_side = 0

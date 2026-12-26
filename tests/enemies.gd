@@ -1,6 +1,6 @@
 extends Node3D
 ## How well enemies fight, and whether they can use every way over and up.
-## Run: godot --headless --fixed-fps 60 --path . res://tests/enemies.tscn [-- duels ways cover]
+## Run: godot --headless --fixed-fps 60 --path . res://tests/enemies.tscn [-- duels ways cover high]
 
 class Dummy:
 	var cmd := PlayerCommand.new()
@@ -30,9 +30,9 @@ func ticks(n: int) -> void:
 
 func _ready() -> void:
 	seed(3)
-	level = Level.new()
+	level = Levels.make(OS.get_environment("LEVEL"))
 	add_child(level)
-	while NavigationServer3D.map_get_path(get_world_3d().navigation_map, Vector3(-44, 0, 5), Vector3(44, 0, 5), true).is_empty():
+	while not level.walkable():
 		await ticks(1)
 	while LevelSurvey.of(level) == null:
 		await ticks(1)
@@ -105,7 +105,7 @@ func ways() -> void:
 		brain._way = w
 		brain._repath = 99
 		bots.append([s, brain, w, 0])
-	for i in 140:
+	for i in 420 if level.ladders else 140:
 		await ticks(1)
 		for b: Array in bots:
 			if b[1]._way == null and b[3] == 0:
@@ -171,3 +171,33 @@ func cover() -> void:
 	after.sort()
 	check(hid >= seen * .8 and seen >= 8, "hurt, out of sight in %d of %d, usually after %.1f s" % [hid, seen, after[after.size() / 2]])
 	check(back >= seen * .8, "back healed and loaded within 12 s in %d of %d" % [back, seen])
+
+
+## Walks to every place above the ground that bots are sent to, from the team's own end.
+func high() -> void:
+	var survey := LevelSurvey.of(level)
+	var bots := []
+	for p in level.patrol_points:
+		if p.y > .1:
+			var s := game.add_soldier("B%d" % bots.size(), 0, true)
+			s.collision_mask = Soldier.LAYER_WORLD | Soldier.LAYER_BOUNDS
+			var brain := BotBrain.new(s, game, .5)
+			game.brains[s] = brain
+			var start: Transform3D = level.spawns[0][bots.size() % 6]
+			s.spawn(start.origin, start.basis.get_euler().y)
+			brain.reset()
+			brain._survey = survey
+			brain._go_to(p)
+			brain._repath = 99
+			bots.append([s, brain, p, INF])
+	for i in 60 * 40:
+		await ticks(1)
+		for b: Array in bots:
+			b[3] = minf(b[3], b[0].global_position.distance_to(b[2]))
+			if b[3] < 1.0:
+				b[1]._repath = 99
+	var there := bots.filter(func(b: Array) -> bool: return b[3] < 1.0).size()
+	for b: Array in bots:
+		if b[3] >= 1.0:
+			print("      only within %.1f m of %s, last at %s" % [b[3], b[2], b[0].global_position])
+	check(there == bots.size(), "%d of %d places above the ground reached on foot" % [there, bots.size()])

@@ -15,6 +15,8 @@ func _ready() -> void:
 	folder = OS.get_cmdline_user_args()[0]
 	Profile.path = "user://test_menus.json"
 	Settings.quality = 0
+	Settings.level = Levels.known(OS.get_environment("LEVEL"))
+	Settings.mode = Modes.known(OS.get_environment("MODE"))
 	var game: Game = load("res://main.tscn").instantiate()
 	add_child(game)
 	while game.level == null:
@@ -22,6 +24,8 @@ func _ready() -> void:
 	get_viewport().disable_3d = true  # only the menus matter here
 	Settings.player_name = "Jon"
 	await shot("start")
+	game.menu.show_levels()
+	await shot("levels")
 	game.menu.show_together()
 	await shot("together_looking")
 	game.session.finder._heard("192.168.1.20", JSON.stringify({"name": "Sam", "port": 24650, "key": 7, "version": Session.version()}))

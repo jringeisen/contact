@@ -22,10 +22,26 @@ That license allows changing them and using them in a game that is shared or sol
 | M249 | [M249 Machine Gun](https://sketchfab.com/3d-models/m249-machine-gun-bf0105376a2d4c37926f3ce95316460d) | [Kendrick Russell](https://sketchfab.com/Buce) | Split into moving parts, carrying handle removed, metal made duller | github.com/dmoney25632/tgf |
 | Dragunov | [Dragunov SVD](https://sketchfab.com/3d-models/dragunov-svd-e3520e52a0d547b6b7c7ff2726161702) | [Vintar](https://sketchfab.com/vintar) | Split into moving parts | github.com/dmoney25632/tgf |
 | M24 | [M24 Bounty Hunter Sniper Rifle](https://sketchfab.com/3d-models/m24-bounty-hunter-sniper-rifle-d40e74e2259549f5b025807163f1028c) | [Naudaff3D](https://sketchfab.com/Naudaff3D) | Split into moving parts, plain colors joined into one texture | github.com/317gw/HYPERLUNATIC |
+| RPG-7 | [Low-Poly RPG-7](https://sketchfab.com/3d-models/low-poly-rpg-7-5243ac034391491f9a47f797ea212afe) | [TastyTony](https://sketchfab.com/TastyTony) | Tubes made rounder, new painted textures | github.com/VixidDev/Heatstroke |
 
-Every model was also reduced to its outside and moved to the game's scale and axes by `tools/make_guns.py`. The license was read from the license file or page data that came with each download on 2026-12-25; the model pages themselves were not opened.
+Every model was also reduced to its outside and moved to the game's scale and axes by `tools/make_guns.py`. The license was read from the license file or page data that came with each download on 2026-12-25 (the RPG-7 on 2026-12-26); the model pages themselves were not opened.
 Gun names and maker's marks on the models may be trademarks. The license above does not cover those.
 
 The hands are the [hand models for Godot XR Tools](https://github.com/GodotVR/godot-xr-tools/tree/master/addons/godot-xr-tools/hands) by DigitalN8m4r3 (Miodrag Sejic), released as CC0: no credit is required. The glove's picture has a finer weave added.
 
-The soldiers, apart from their hands, are Jon's own models. The level, textures, sounds, sights and other attachments were made for this game.
+How the soldiers walk, run, stand, aim and reach for a magazine was worked out from recordings of people. The data used in this project was obtained from [mocap.cs.cmu.edu](http://mocap.cs.cmu.edu). The database was created with funding from NSF EIA-0196217. Its [questions page](https://mocap.cs.cmu.edu/faqs.php) says it "may be copied, modified, or redistributed without permission" (read 2026-12-26). The BVH versions are by Bruce Hahne ([github.com/una-dinosauria/cmu-mocap](https://github.com/una-dinosauria/cmu-mocap)), who adds no conditions.
+
+The soldiers, apart from their hands, are Jon's own models. The photographed surfaces in `textures/scanned/` are from [Poly Haven](https://polyhaven.com), released as CC0: no credit is required. Asphalt 04 is by Jenelle van Heerden and Sergej Majboroda; Concrete Layers 02, Red Brick, Old Planks 02 and Green Metal Rust by Rob Tuytel; Rusty Metal 04 by Amal Kumar. The two metals were joined into one and made grey so that they can take any paint colour.
+
+The level, other textures, sights and other attachments were made for this game.
+
+## Sounds
+
+Most sounds are cut from two libraries of real recordings. Both are marked [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) (public domain) on their pages, read on 2026-12-26, so no credit is required. They are credited here and in the game anyway.
+
+| In the game | Library | By |
+| --- | --- | --- |
+| Shots, echoes, magazines, bolts, slides, pumps | [The Free Firearm Sound Effects Library](https://archive.org/details/the-free-firearm-sound-effects-library-by-still-north-media) | Ben Jaszczak, Brian Nelson, Kevin Heras and Matthew Nanney, Still North Media |
+| Explosions, the rocket launcher, footsteps, impacts, falls, jet, helicopter, fire, wind | The Red Library, for example [Explosions](https://archive.org/details/Red_Library_Explosions) and [Footsteps 1](https://archive.org/details/Red_Library_Footsteps_1) | USC Cinema and Sunset Editorial collections |
+
+`tools/make_recordings.py` names the recording and the moment behind every sound. The game's own signals (hit markers, alerts, heartbeat), falling cases, thrusters and passing bullets were generated for this game by `tools/make_audio.py`.

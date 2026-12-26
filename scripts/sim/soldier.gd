@@ -10,7 +10,7 @@ signal landed(speed: float)
 signal reload_started(empty: bool)
 signal dry_fired
 signal struck(at: Vector3, normal: Vector3, kind: String)  ## a melee swing; kind "none" hit nothing
-signal moved(how: String)  ## jump, slide, thrust, wall or mantle begins
+signal moved(how: String)  ## jump, slide, thrust, wall, mantle or ladder begins
 signal action_started(act: PlayerState.Act)
 
 const STAND_HEIGHT := 1.8
@@ -34,7 +34,7 @@ const LAYER_BOUNDS := 4  ## stops people, not bullets
 
 var state := PlayerState.new()
 var weapon: WeaponStats  ## the gun in hand
-var guns: Array[WeaponStats] = []  ## rifle, pistol
+var guns: Array[WeaponStats] = []  ## rifle, then pistol or rocket launcher
 var next_weapon: WeaponStats  ## rifle to swap in at the next spawn
 var next_sidearm: WeaponStats
 var game: Node  ## the Match, which owns scoring
@@ -181,6 +181,9 @@ func _step_action(cmd: PlayerCommand, delta: float) -> void:
 	_melee_ask = MELEE_MEMORY if cmd.melee else maxf(0.0, _melee_ask - delta)
 	var pull := cmd.grenade and not _had_grenade_down
 	_had_grenade_down = cmd.grenade
+	if state.move == PlayerState.Move.LADDER:  # both hands are on it
+		_melee_ask = 0.0
+		return
 	if not state.busy():
 		if _melee_ask > 0.0:
 			_melee_ask = 0.0
@@ -190,7 +193,8 @@ func _step_action(cmd: PlayerCommand, delta: float) -> void:
 			state.fuse = frag.fuse_s
 			_begin(PlayerState.Act.COOK, frag.pin_s + frag.fuse_s)
 		elif cmd.slot != state.slot:
-			_begin(PlayerState.Act.SWITCH, SWITCH_TIME[cmd.slot])
+			var up := guns[cmd.slot].draw_time
+			_begin(PlayerState.Act.SWITCH, up if up > 0.0 else SWITCH_TIME[cmd.slot])
 		return
 	var before := state.action_time()
 	state.action_left = maxf(0.0, state.action_left - delta)
@@ -315,7 +319,10 @@ func _step_weapon(cmd: PlayerCommand, delta: float) -> void:
 			state.fire_cooldown = minf(state.fire_cooldown, 0.0)
 	state.since_shot = minf(state.since_shot + delta, 9.0)
 	state.bloom = move_toward(state.bloom, 0.0, delta * Tuning.gunplay().bloom_recover)
-	state.sprint_lock = weapon.sprint_to_fire if state.sprinting else Mover.down(state.sprint_lock, delta)
+	var climbing := state.move == PlayerState.Move.LADDER
+	if climbing:
+		_burst_left = 0
+	state.sprint_lock = weapon.sprint_to_fire if state.sprinting or climbing else Mover.down(state.sprint_lock, delta)
 
 	var clicked := cmd.fire and not _was_firing
 	if state.reloading():
@@ -328,10 +335,10 @@ func _step_weapon(cmd: PlayerCommand, delta: float) -> void:
 			state.reload_left = 0.0
 			if weapon.loads_singly and state.ammo < weapon.magazine and state.reserve > 0:
 				_start_reload(weapon.reload_time)
-	elif not state.busy() and state.ammo < weapon.magazine and state.reserve > 0 and (cmd.reload or (state.ammo == 0 and state.fire_cooldown <= 0.0 and not state.sprinting)):
+	elif not state.busy() and not climbing and state.ammo < weapon.magazine and state.reserve > 0 and (cmd.reload or (state.ammo == 0 and state.fire_cooldown <= 0.0 and not state.sprinting)):
 		_start_reload(weapon.reload_empty_time if state.ammo == 0 else weapon.reload_time)
 
-	var can_aim := cmd.aim and not state.sprinting and not state.reloading() and not state.busy()
+	var can_aim := cmd.aim and not climbing and not state.sprinting and not state.reloading() and not state.busy()
 	var aimed := state.aim_amount
 	state.aim_amount = move_toward(aimed, 1.0 if can_aim else 0.0, delta / weapon.aim_time)
 	if absf(state.aim_amount - roundf(state.aim_amount)) < .001:
@@ -406,8 +413,10 @@ func _shoot() -> void:
 	var from := _shown_eye
 	var middle := view_basis() * _off_centre(current_spread())
 	var hits := []
+	if weapon.rocket:
+		game.launch_rocket(self, from, middle * Vector3.FORWARD)
 	var hurt := {}  ## victim -> [damage, headshot], so a shotgun's pellets land as one blow
-	for i in weapon.pellets:
+	for i in 0 if weapon.rocket else weapon.pellets:
 		var dir := middle * _off_centre(weapon.pellet_spread) if weapon.pellets > 1 else middle
 		hits.append(_trace(from, dir * Vector3.FORWARD, hurt))
 	for victim: Soldier in hurt:

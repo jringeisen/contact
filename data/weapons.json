@@ -745,6 +745,52 @@
    "class": "Machine pistol",
    "blurb": "A pistol that keeps firing while you hold the trigger. Empties itself in under a second and climbs hard.",
    "recoil_pattern": [[1, 0], [1, 0.6], [0.9, 1], [0.9, -0.4], [0.8, -1], [0.8, 0.5]]
+  },
+  {
+   "slot": "secondary",
+   "head_mult": 1.0,
+   "limb_mult": 1.0,
+   "pellets": 1,
+   "pellet_spread_deg": 0,
+   "default_zoom": 1.0,
+   "ads_spread_deg": 0.0,
+   "id": "rpg7",
+   "name": "RPG-7",
+   "fire_mode": "semi",
+   "rpm": 60,
+   "damage_steps": [
+    {
+     "to_m": null,
+     "damage": 150
+    }
+   ],
+   "mag": 1,
+   "reserve": 1,
+   "reload_tactical_s": 3.8,
+   "reload_empty_s": 3.8,
+   "ads_ms": 420,
+   "sprint_to_fire_ms": 380,
+   "move_mps": 4.2,
+   "ads_move_mps": 2.0,
+   "recoil_vertical_deg": 1.6,
+   "recoil_horizontal_deg": 0.4,
+   "hip_spread_deg": 7.0,
+   "bullet_velocity_mps": 140,
+   "class": "Rocket launcher",
+   "blurb": "Brings down an attack helicopter with one hit. Carried instead of a pistol, slow to raise and to load, with two rockets a life. A rocket that hits within 5 m does not go off.",
+   "recoil_pattern": [[1, 0.3], [1, -0.3]],
+   "draw_s": 0.9,
+   "rocket": {
+    "speed_mps": 60,
+    "thrust_mps2": 160,
+    "top_mps": 140,
+    "arm_m": 5.0,
+    "full_damage_m": 1.8,
+    "damage_at_edge": 20,
+    "radius_m": 6.0,
+    "direct_damage": 200,
+    "air_damage": 1000
+   }
   }
  ],
  "attachments": [
@@ -1379,12 +1425,14 @@
    "m249": 5000,
    "svd": 4500,
    "m24": 5500,
-   "glock18": 2000
+   "glock18": 2000,
+   "rpg7": 4500
   },
   "earn": {
    "kill": 100,
    "headshot_bonus": 50,
    "assist": 50,
+   "objective": 100,
    "match_complete": 250,
    "match_won_bonus": 500
   },

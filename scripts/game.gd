@@ -9,6 +9,7 @@ var input: LocalInput
 var view: FirstPersonView
 var effects: Effects
 var air: AirView
+var ground: PointsView  ## the edges of the points, in that mode
 var hud: Hud
 var menu := Menu.new()
 var armory := ArmoryScreen.new()
@@ -23,6 +24,7 @@ var _menu_time := 0.0
 var _since_tune := 0.0
 var _steady := SteadyFrames.new()
 var _cover: Control  ## hides the first pictures of a round
+var _building: Control  ## says that a level is being built
 var _away := false  ## another app is in front
 var _ui := CanvasLayer.new()
 
@@ -49,20 +51,60 @@ func _ready() -> void:
 	menu.show_loading()
 	await get_tree().process_frame
 	await get_tree().process_frame
-	level = Level.new()
-	level.process_mode = Node.PROCESS_MODE_PAUSABLE
-	add_child(level)
+	_use_level(Settings.level)
 	add_child(_menu_camera)
 	_menu_camera.fov = 50
 	Settings.changed.connect(apply_quality)
+	menu.level_picked.connect(_on_level_picked)
 	# The window only reaches its full-screen size some time after launch.
 	get_viewport().size_changed.connect(_scale_view)
-	apply_quality()
 	_connect_session()
 	menu.play_pressed.connect(start_round)
 	menu.resume_pressed.connect(func() -> void: set_paused(false))
 	menu.quit_round_pressed.connect(leave_round)
 	leave_round()
+
+
+## Puts up a level in place of the one there is. Takes a moment.
+func _use_level(id: String) -> void:
+	id = Levels.known(id)
+	if level and level.id == id:
+		return
+	if level:
+		level.free()  # at once, so that its walls do not end up in the new one's ways
+	level = Levels.make(id)
+	level.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(level)
+	apply_quality()
+
+
+## The level that the next round is played in.
+func _next_level() -> String:
+	return Levels.known(session.lobby.get("level", "") if session.active() and not session.hosting else Settings.level)
+
+
+## Between rounds, brings the next level behind the menu, and says so meanwhile.
+func _prepare_level() -> void:
+	if current or level == null or level.id == _next_level():
+		return
+	if not is_instance_valid(_building):
+		await _say_building()
+		if current == null:
+			_use_level(_next_level())
+
+
+## Covers the screen until the level is up. It is drawn before this returns.
+func _say_building() -> void:
+	_building = _cover_with("Building %s…" % Levels.ALL[_next_level()].name)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_building.queue_free()
+
+
+func _on_level_picked() -> void:
+	if session.hosting:
+		session.share_lobby()
+	_prepare_level()
 
 
 func apply_quality() -> void:
@@ -73,7 +115,7 @@ func apply_quality() -> void:
 	env.ssao_radius = 1.1
 	env.ssil_enabled = q >= 2
 	env.volumetric_fog_enabled = q >= 2
-	env.volumetric_fog_density = .008
+	env.volumetric_fog_density = level.haze
 	env.volumetric_fog_albedo = Color(.9, .88, .84)
 	env.volumetric_fog_sky_affect = .2
 	# Without glow, OpenGL sets colours before adding up the lights, and soldiers turn nearly black.
@@ -119,6 +161,10 @@ func _limit_frames() -> void:
 
 ## Starts a round. When playing together, only the host does this.
 func start_round() -> void:
+	if is_instance_valid(_building):
+		return
+	if level.id != _next_level():  # picked since the last round; `_begin` puts it up
+		await _say_building()
 	if session.active():
 		if session.hosting:
 			session.start_round()
@@ -129,12 +175,13 @@ func start_round() -> void:
 		var side: Dictionary = Sides.ALL[sides[team]]
 		for i in [Settings.teammates, Settings.enemies][team]:
 			roster.append({"name": side.names[i], "team": team, "bot": true, "guns": [[side.rifle, {}], ["glock", {}]]})
-	_begin({"salt": randi(), "sides": sides, "limit": 30, "roster": roster, "you": 0})
+	_begin({"salt": randi(), "level": Settings.level, "mode": Settings.mode, "sides": sides, "limit": Modes.limit(Settings.mode), "roster": roster, "you": 0})
 
 
 ## Sets up a round from its plan; see Session.start_round for what is in it.
 func _begin(info: Dictionary) -> void:
 	_drop_round()
+	_use_level(info.level)
 	get_tree().paused = false
 	paused = false
 	armory.hide()
@@ -151,6 +198,7 @@ func _begin(info: Dictionary) -> void:
 	current.sides = info.sides
 	current.salt = info.salt
 	current.score_limit = info.limit
+	current.set_mode(info.mode)
 	_round.add_child(current)
 	effects = Effects.new()
 	_round.add_child(effects)
@@ -197,6 +245,8 @@ func _begin(info: Dictionary) -> void:
 			Sfx.play_ui("throw", -8)
 		else:
 			Sfx.play_at("throw", g.global_position, -4, 18))
+	current.rocket_launched.connect(func(r: Rocket) -> void: effects.show_rocket(r, view.rifle.muzzle.global_position if r.by == player else Vector3.INF))
+	current.rocket_ended.connect(effects.end_rocket)
 	current.exploded.connect(_on_exploded)
 	current.finished.connect(_on_finished)
 	current.killed.connect(_on_killed)
@@ -206,6 +256,10 @@ func _begin(info: Dictionary) -> void:
 	air = AirView.new()
 	air.setup(current, player, input, effects)
 	_round.add_child(air)
+	ground = PointsView.new()
+	ground.setup(current, player.state.team)
+	_round.add_child(ground)
+	current.point_changed.connect(_on_point_changed)
 	hud = Hud.new()
 	hud.setup(current, player, view.camera, input)
 	frame_info.watch(current, player, input, view)
@@ -229,19 +283,8 @@ func _begin(info: Dictionary) -> void:
 func _rehearse() -> void:
 	if is_instance_valid(_cover):
 		_cover.queue_free()
-	var cover := ColorRect.new()
+	var cover := _cover_with("Get ready")
 	_cover = cover
-	cover.color = Color(.05, .06, .06)
-	cover.set_anchors_preset(Control.PRESET_FULL_RECT)
-	cover.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var words := Label.new()
-	words.text = "Get ready"
-	words.add_theme_font_size_override("font_size", 40)
-	words.set_anchors_preset(Control.PRESET_FULL_RECT)
-	words.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	words.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	cover.add_child(words)
-	_ui.add_child(cover)
 	var shown := effects
 	await get_tree().process_frame
 	for i in 5:
@@ -251,16 +294,35 @@ func _rehearse() -> void:
 			var eye := view.camera.global_transform
 			shown.rehearse(eye.origin - eye.basis.z * 2.5, eye.basis.x)
 			air.rehearse(eye.origin - eye.basis.z * 6.0)
+			ground.rehearse(eye.origin - eye.basis.z * 4.0)
 		view.rehearse(true)
 		await get_tree().process_frame
 	if is_instance_valid(shown) and effects == shown and current:
 		view.rehearse(false)
 		air.rehearsed()
+		ground.rehearsed()
 		shown.clear()
 	if is_instance_valid(cover):
 		var tw := cover.create_tween()
 		tw.tween_property(cover, "modulate:a", 0.0, .25)
 		tw.tween_callback(cover.queue_free)
+
+
+## Covers the screen with a few words.
+func _cover_with(text: String) -> ColorRect:
+	var cover := ColorRect.new()
+	cover.color = Color(.05, .06, .06)
+	cover.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cover.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var words := Label.new()
+	words.text = text
+	words.add_theme_font_size_override("font_size", 40)
+	words.set_anchors_preset(Control.PRESET_FULL_RECT)
+	words.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	words.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	cover.add_child(words)
+	_ui.add_child(cover)
+	return cover
 
 
 func _give_to_bot(s: Soldier) -> void:
@@ -276,6 +338,7 @@ func _connect_session() -> void:
 	menu.session = session
 	session.round_ready.connect(_begin)
 	session.lobby_changed.connect(menu.refresh_lobby)
+	session.lobby_changed.connect(_prepare_level)
 	session.joined.connect(func() -> void:
 		if current:  # the host went back to the lobby
 			_to_menu()
@@ -307,7 +370,7 @@ func _on_fired(from: Vector3, hits: Array, s: Soldier) -> void:
 		Sfx.play_at(Sfx.shot_of(gun), from, -4, 55, Sfx.shot_pitch(gun))
 		if d > 25 and not quiet:
 			Sfx.play_at("shot_far", from, -8, 80)
-		if s.state.team != player.state.team:
+		if s.state.team != player.state.team and hits:
 			_near_miss(from, hits[0].point)
 	for other: Soldier in current.brains:
 		var brain = current.brains[other]
@@ -322,7 +385,7 @@ func _on_struck(at: Vector3, normal: Vector3, kind: String, s: Soldier) -> void:
 
 
 func _on_exploded(at: Vector3, size := 1.0) -> void:
-	effects.explode(at, size)
+	effects.explode(at, size, not current.clear(at, at + Vector3.DOWN * 3.0))  # high up there is no dirt to throw
 	var d := at.distance_to(player.eye())
 	Sfx.play_at("explosion", at, 4, 90 * size, 1.0 / size)
 	view.blast(d / size)
@@ -336,19 +399,26 @@ func _near_miss(from: Vector3, to: Vector3) -> void:
 
 func _on_killed(victim: Soldier, killer: Soldier, headshot: bool, how: String) -> void:
 	if killer == player and victim != player:
-		var what: String = {"grenade": "Blew up %s", "melee": "Struck down %s", "airstrike": "Airstrike hit %s", "helicopter": "Helicopter hit %s", "barrage": "Barrage hit %s"}.get(how, "Headshot on %s" if headshot else "Killed %s")
-		_earn(what % victim.state.name, "kill", "headshot_bonus" if headshot else "", how == "shot")
+		var what: String = {"grenade": "Blew up %s", "rocket": "Rocket hit %s", "melee": "Struck down %s", "airstrike": "Airstrike hit %s", "helicopter": "Helicopter hit %s", "barrage": "Barrage hit %s"}.get(how, "Headshot on %s" if headshot else "Killed %s")
+		_earn(what % victim.state.name, "kill", "headshot_bonus" if headshot else "", how in ["shot", "rocket"], how == "rocket")
+
+
+func _on_point_changed(p: ControlPoint, team: int, by: Array) -> void:
+	if team == player.state.team and player in by:
+		_earn("Took %s" % p.letter(), "objective")
 
 
 ## Pays the player from the table and gives the same event's XP to the gun in hand,
 ## unless the gun had no part in it.
-func _earn(what: String, event: String, bonus := "", gun_did_it := true) -> void:
+func _earn(what: String, event: String, bonus := "", gun_did_it := true, by_rocket := false) -> void:
 	var pay: Dictionary = Armory.table().shop.earn
 	var learn: Dictionary = Armory.table().weapon_xp
 	var cash := int(pay.get(event, 0) + pay.get(bonus, 0))
 	_earned += cash
 	hud.award(what, cash)
 	var gun := player.weapon
+	if by_rocket and player.guns[1].rocket:  # it may have been put away while the rocket flew
+		gun = player.guns[1]
 	for level: int in Profile.earn(gun.id, cash, int(learn.get(event, 0) + learn.get(bonus, 0)) if gun_did_it else 0):
 		hud.level_up(gun.display_name, level, Armory.unlocks(gun.id, level))
 
@@ -405,6 +475,7 @@ func _to_menu() -> void:
 	paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_menu_camera.make_current()
+	_prepare_level()
 
 
 func _drop_round() -> void:
@@ -424,8 +495,7 @@ func _process(delta: float) -> void:
 		_scale_view()
 	if _menu_camera.current:
 		_menu_time += delta
-		var a := sin(_menu_time * .05) * .5 + .9
-		_menu_camera.look_at_from_position(Vector3(sin(a) * 40, 9 + sin(_menu_time * .07) * 2, cos(a) * 26), Vector3(0, 2.5, 0))
+		_menu_camera.global_transform = level.menu_view(_menu_time)
 
 
 ## Picks up saved changes to the tuning file, but never in the middle of playing together.

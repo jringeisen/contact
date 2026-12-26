@@ -17,6 +17,8 @@ func _ready() -> void:
 		Profile.xp[id] = 7500
 	Profile.money = 5250
 	Settings.quality = int(OS.get_environment("SHOT_QUALITY")) if OS.has_environment("SHOT_QUALITY") else Settings.quality
+	Settings.level = Levels.known(OS.get_environment("LEVEL"))
+	Settings.mode = Modes.known(OS.get_environment("MODE"))
 	game = load("res://main.tscn").instantiate()
 	add_child(game)
 	while game.level == null or not game.menu.visible or game.menu._box.get_child_count() < 5:
@@ -24,11 +26,22 @@ func _ready() -> void:
 	await frames(4)
 	if only.is_empty() or "menu" in only:
 		await save("menu")
+	if "card" in only:  # for the level screen; run with --resolution 840x480
+		game.menu.hide()
+		game._menu_time = 0.0
+		await frames(4)
+		await save("card")
+		get_tree().quit()
+		return
 	if "credits" in only:
 		game.menu.show_credits()
 		await frames(4)
 		await save("credits")
-	for shot: Array in [["armory", "m4", "optic"], ["armory_ak47", "ak47", "muzzle"], ["armory_glock", "glock", "optic"], ["armory_buy", "m82", "upgrades"], ["armory_famas", "famas", "optic"], ["armory_m24", "m24", "optic"], ["armory_glock18", "glock18", "muzzle"]]:
+		var list: ScrollContainer = game.menu.find_children("*", "ScrollContainer", true, false)[0]
+		list.scroll_vertical = 99999
+		await frames(4)
+		await save("credits_end")
+	for shot: Array in [["armory", "m4", "optic"], ["armory_ak47", "ak47", "muzzle"], ["armory_glock", "glock", "optic"], ["armory_buy", "m82", "upgrades"], ["armory_famas", "famas", "optic"], ["armory_m24", "m24", "optic"], ["armory_glock18", "glock18", "muzzle"], ["armory_rpg7", "rpg7", "upgrades"]]:
 		if shot[0] in only:
 			game.menu.hide()
 			game.armory.open()
@@ -80,11 +93,20 @@ func _ready() -> void:
 			p.state.ammo = 5
 			game.input._reload_queued = true,
 	}
+	# Any place, on any level: at=<name>:<x>,<y>,<z>,<yaw>,<pitch>
+	if "points" in only:  # with MODE=points: one held by each side, and one being taken
+		for i in 3:
+			game.current.points[i].team = [0, -1, 1][i]
+			game.current.points[i].hold = [1.0, .4, -1.0][i]
+	for a: String in only:
+		if a.begins_with("at="):
+			var v := a.get_slice(":", 1).split_floats(",")
+			todo[a] = func() -> void: place.call(Vector3(v[0], v[1], v[2]), v[3], v[4])
 	for key: String in todo:
 		if only.is_empty() or key in only:
 			todo[key].call()
 			await frames(45 if key != "reload" else 42)
-			await save(key)
+			await save(key.trim_prefix("at=").get_slice(":", 0))
 	var kit := {
 		"tags": func() -> void:
 			place.call(Vector3(-34, .05, 9.0), -PI / 2 - .1, -.02)
@@ -213,6 +235,64 @@ func _ready() -> void:
 				game.effects.impact(Vector3(-28, 1.4, 8.2), Vector3.LEFT, "hard")
 			await frames([2, 6, 18][i])
 			await save("blast%d" % i)
+	if "rocket_heli" in only:  # up at an enemy helicopter, and what becomes of it
+		var foe: Soldier = game.current.soldiers[-1]
+		foe.state.rewards = [0, 0, 1, 0]
+		game.current.use_reward(foe, 2)
+		var sup: Support = game.current.supports[-1]
+		p.next_sidearm = WeaponStats.from_table("rpg7")
+		place.call(Vector3(-44.5, .05, 25), 0.0, .3)
+		game.input._slot = 1
+		game.input._aim_toggle = true
+		await frames(300)
+		while p.eye().distance_to(sup.place(game.current.tick)) > 60 or not game.current.clear(p.eye(), sup.place(game.current.tick + 40)):
+			p.state.health = 100
+			await frames(5)
+		var to := sup.place(game.current.tick + p.eye().distance_to(sup.place(game.current.tick)) / 115.0 * 60 + 2) - p.eye()
+		game.input.yaw = atan2(-to.x, -to.z)
+		game.input.pitch = atan2(to.y, Vector2(to.x, to.z).length())
+		await frames(2)
+		await save("rocket_heli0")
+		_click()
+		for i in 4:
+			await frames([7, 9, 14, 20][i])
+			await save("rocket_heli%d" % (i + 1))
+		game.input._aim_toggle = false
+	if "rocket" in only:  # one fired, on its way and going off, then others with a launcher
+		p.next_sidearm = WeaponStats.from_table("rpg7")
+		place.call(Vector3(-34, .05, 9.0), -PI / 2 - .1, .0)
+		_pose_enemy(Vector3(-14, .05, 11.0), PI / 2)
+		game.input._slot = 1
+		await frames(70)
+		_click()
+		for i in 5:
+			await frames([3, 5, 7, 14, 40][i])
+			await save("rocket%d" % i)
+		var other: Soldier = game.current.soldiers[-1]
+		other.next_sidearm = WeaponStats.from_table("rpg7")
+		_pose_enemy(Vector3(-22, .05, 12), .5)
+		var with := Launcher.new()
+		game.current.brains[other] = with
+		game.hud.hide()
+		cam.make_current()
+		cam.look_at_from_position(Vector3(-23.6, 1.5, 9.6), Vector3(-22.1, 1.15, 11.7))
+		await frames(90)
+		await save("rocket_carried")
+		cam.look_at_from_position(Vector3(-19.6, 1.5, 11.0), Vector3(-22.0, 1.15, 11.8))
+		await save("rocket_carried_right")
+		cam.look_at_from_position(Vector3(-18.6, 2.5, 4.7), Vector3(-23.6, 1.4, 9.0))
+		with.fire = true
+		for i in 3:
+			await frames([6, 4, 14][i])
+			await save("rocket_fired%d" % i)
+		cam.look_at_from_position(Vector3(-23.6, 1.5, 9.6), Vector3(-22.1, 1.15, 11.7))
+		await frames(60)
+		with.reload = true
+		for i in 3:
+			await frames([75, 45, 30][i])
+			await save("rocket_loading%d" % i)
+		game.hud.show()
+		game.view.camera.make_current()
 	for id: String in Armory.for_sale():
 		for pose: String in ["hip", "aim", "reload"]:
 			var shot := "%s_%s" % [id, pose]
@@ -241,6 +321,34 @@ func _ready() -> void:
 					for i in 4:
 						await frames(8)
 						await save("%s%d" % [shot, i])
+	if "ladder" in only and game.level.ladders:  # hands on the rungs, then others on theirs
+		var l: Ladder = game.level.ladders[0]
+		var facing := atan2(l.out.x, l.out.z)
+		for i in 4 if not "climbers" in only else 0:
+			place.call(l.at + l.out * .3, facing, [.5, .0, -.5, -.9][i])
+			_key(KEY_W, true)
+			await frames([50, 58, 66, 45][i])
+			_key(KEY_W, false)
+			await frames(3)
+			await save("ladder%d" % i)
+		var others := game.current.soldiers.filter(func(s: Soldier) -> bool: return s != p)
+		for i in 3:
+			var on: Ladder = game.level.ladders[2]
+			var climber := Climber.new()
+			climber.yaw = atan2(on.out.x, on.out.z)
+			climber.left = 40 + i * 33
+			others[-1 - i].spawn(on.at + on.out * .3 + Vector3.UP * (.05 + i * 2.1), climber.yaw)
+			game.current.brains[others[-1 - i]] = climber
+		await frames(110)
+		game.hud.hide()
+		cam.make_current()
+		for i in 2:
+			var on: Ladder = game.level.ladders[2]
+			var side := on.out.cross(Vector3.UP)
+			cam.look_at_from_position(on.at + (on.out * 3.0 - side * 3.4 if i == 0 else -on.out * .6 - side * 4.6) + Vector3.UP * 3.0, on.at + Vector3.UP * 3.4)
+			await save("climbers%d" % i)
+		game.hud.show()
+		game.view.camera.make_current()
 	if only.is_empty() or "soldiers" in only:
 		_pose_enemy(Vector3(-22, .05, 12), .5)
 		var ally: Soldier = game.current.soldiers[1]
@@ -284,6 +392,34 @@ func _pose_enemy(at: Vector3, yaw: float) -> void:
 	game.current.brains[e] = f
 
 
+class Climber:
+	var yaw := 0.0
+	var left := 0
+	func command(_d: float) -> PlayerCommand:
+		var c := PlayerCommand.new()
+		c.yaw = yaw
+		left -= 1
+		c.move.y = 1.0 if left > 0 else 0.0
+		return c
+	func reset() -> void:
+		pass
+
+
+class Launcher:
+	var fire := false
+	var reload := false
+	func command(_d: float) -> PlayerCommand:
+		var c := PlayerCommand.new()
+		c.yaw = .5
+		c.slot = 1
+		c.aim = true
+		c.fire = fire
+		c.reload = reload
+		return c
+	func reset() -> void:
+		pass
+
+
 class Turned:
 	var yaw := 0.0
 	func command(_d: float) -> PlayerCommand:
@@ -295,6 +431,16 @@ class Turned:
 		pass
 
 
+func _click() -> void:
+	for down: bool in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.pressed = down
+		Input.parse_input_event(e)
+		if down:
+			await get_tree().physics_frame
+
+
 func _key(code: Key, down: bool) -> void:
 	var e := InputEventKey.new()
 	e.physical_keycode = code
@@ -303,9 +449,13 @@ func _key(code: Key, down: bool) -> void:
 	Input.parse_input_event(e)
 
 
+## Only the last few are drawn, which is most of the time saved. Needs --fixed-fps 60, and
+## the effects to be CPU particles or shaders, as they are now.
 func frames(n: int) -> void:
 	for i in n:
+		RenderingServer.render_loop_enabled = i >= n - 5
 		await get_tree().physics_frame
+	RenderingServer.render_loop_enabled = true
 
 
 func save(shot: String) -> void:

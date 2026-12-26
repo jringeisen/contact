@@ -8,7 +8,7 @@ const LOW := .7  ## height at which cover hides someone crouching
 const TALL := 1.5  ## and standing
 const CLIMB := 2.75  ## the highest ledge a thrust jump and mantle reach
 
-enum Link {VAULT, CLIMB, THRUST, DROP}
+enum Link {VAULT, CLIMB, THRUST, DROP, LADDER}
 
 ## A place against something solid. `low` and `tall` have a bit for each of eight directions.
 class Spot:
@@ -21,6 +21,7 @@ class Way:
 	var from: Vector3
 	var to: Vector3
 	var kind: Link
+	var ladder: Ladder  ## for that kind
 	var failed := 0
 	var rid: RID
 
@@ -29,6 +30,7 @@ var ways: Array[Way] = []
 var roofs: Array[Vector3] = []
 var spawn_spots: Array[Spot] = []
 
+var _level: Level  ## may be taken away while it is being measured
 var _cells := {}
 var _starts := {}
 var _thrust := true
@@ -45,12 +47,17 @@ static func of(level: Level) -> LevelSurvey:
 static func make(level: Level) -> void:
 	var tree := level.get_tree()
 	var world := level.get_world_3d()
-	var map := world.navigation_map
-	while NavigationServer3D.map_get_path(map, Vector3(-44, 0, 5), Vector3(44, 0, 5), true).is_empty():
+	var late := Time.get_ticks_msec() + 15000
+	while is_instance_valid(level) and not level.walkable():
+		if Time.get_ticks_msec() > late:
+			push_error("%s: bots cannot walk from one end to the other" % level.id)
+			late += 1000000
 		await tree.physics_frame
+	if not is_instance_valid(level):
+		return
 	var made := LevelSurvey.new()
-	await made._measure(tree, world.direct_space_state, map)
-	if is_instance_valid(level):
+	made._level = level
+	if await made._measure(tree, world.direct_space_state, world.navigation_map):
 		level.survey = made
 
 
@@ -62,7 +69,8 @@ static func side_of(to: Vector3) -> int:
 	return posmod(roundi(atan2(-to.x, -to.z) / TAU * 8.0), 8)
 
 
-func _measure(tree: SceneTree, space: PhysicsDirectSpaceState3D, map: RID) -> void:
+## Returns false if the level went away meanwhile.
+func _measure(tree: SceneTree, space: PhysicsDirectSpaceState3D, map: RID) -> bool:
 	_space = space
 	var capsule := CapsuleShape3D.new()
 	capsule.radius = Soldier.RADIUS
@@ -75,10 +83,11 @@ func _measure(tree: SceneTree, space: PhysicsDirectSpaceState3D, map: RID) -> vo
 		ray.from = from
 		ray.to = from + by
 		return space.intersect_ray(ray)
-	var x := -46.5
-	while x <= 46.5:
-		var z := -30.5
-		while z <= 30.5:
+	var edge := _level.half - Vector2.ONE * 1.5
+	var x := -edge.x
+	while x <= edge.x:
+		var z := -edge.y
+		while z <= edge.y:
 			var at := NavigationServer3D.map_get_closest_point(map, Vector3(x, .1, z))
 			z += STEP
 			if Vector2(at.x - x, at.z - z + STEP).length() > .5 or at.y > .5:
@@ -102,7 +111,11 @@ func _measure(tree: SceneTree, space: PhysicsDirectSpaceState3D, map: RID) -> vo
 				_cells[cell].append(s)
 		x += STEP
 		await tree.physics_frame
-	await _pick_spawns(tree, cast)
+		if not is_instance_valid(_level):
+			return false
+	if not await _pick_spawns(tree, cast):
+		return false
+	_find_ladders(map)
 	for w in ways:
 		var key := Vector2i(floori(w.from.x), floori(w.from.z))
 		if not _starts.has(key):
@@ -113,8 +126,9 @@ func _measure(tree: SceneTree, space: PhysicsDirectSpaceState3D, map: RID) -> vo
 		NavigationServer3D.link_set_bidirectional(w.rid, false)
 		NavigationServer3D.link_set_start_position(w.rid, w.from)
 		NavigationServer3D.link_set_end_position(w.rid, w.to)
-		NavigationServer3D.link_set_enter_cost(w.rid, [1.5, 3.0, 4.0, 1.0][w.kind])
+		NavigationServer3D.link_set_enter_cost(w.rid, [1.5, 3.0, 4.0, 1.0, 6.0][w.kind])
 		NavigationServer3D.link_set_enabled(w.rid, true)
+	return true
 
 
 ## Something ahead that can be climbed on to or vaulted.
@@ -143,6 +157,22 @@ func _find_way(map: RID, cast: Callable, at: Vector3, dir: Vector3, gap: float) 
 			_add_way(at, Vector3(far.x, .05, far.z), Link.VAULT)
 
 
+func _find_ladders(map: RID) -> void:
+	for l in _level.ladders:
+		var foot := NavigationServer3D.map_get_closest_point(map, l.at + l.out * .2)
+		var head := NavigationServer3D.map_get_closest_point(map, l.landing())
+		if foot.distance_to(l.at) > 1.2 or head.distance_to(l.landing()) > 1.0:
+			push_warning("ladder at %s leads nowhere a bot can walk" % l.at)
+			continue
+		for up: bool in [true, false]:
+			var w := Way.new()
+			w.from = foot if up else head
+			w.to = head if up else foot
+			w.kind = Link.LADDER
+			w.ladder = l
+			ways.append(w)
+
+
 func _add_way(from: Vector3, to: Vector3, kind: Link) -> bool:
 	for w in ways:
 		if w.kind == kind and w.from.distance_to(from) < 2.5 and w.to.distance_to(to) < 2.5:
@@ -156,7 +186,7 @@ func _add_way(from: Vector3, to: Vector3, kind: Link) -> bool:
 
 
 ## Places with something tall at one side, spread over the whole level.
-func _pick_spawns(tree: SceneTree, cast: Callable) -> void:
+func _pick_spawns(tree: SceneTree, cast: Callable) -> bool:
 	for s in spots:
 		if s.tall == 0 or spawn_spots.any(func(o: Spot) -> bool: return o.at.distance_to(s.at) < 4.5):
 			continue
@@ -172,6 +202,9 @@ func _pick_spawns(tree: SceneTree, cast: Callable) -> void:
 			spawn_spots.append(s)
 			if spawn_spots.size() % 8 == 0:
 				await tree.physics_frame
+				if not is_instance_valid(_level):
+					return false
+	return true
 
 
 func _cell(at: Vector3) -> Vector2i:
@@ -216,6 +249,8 @@ func allow_thrust(on: bool) -> void:
 
 ## Ways that keep failing are not tried again.
 func report(w: Way, worked: bool) -> void:
+	if w.kind == Link.LADDER:  # someone else was on it
+		return
 	w.failed = 0 if worked else w.failed + 1
 	if w.failed >= 3:
 		NavigationServer3D.link_set_enabled(w.rid, false)

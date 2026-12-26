@@ -6,6 +6,8 @@ const HIP := Vector3(.135, -.150, -.36)
 const LOWERED := Vector3(.10, -.20, -.20)
 const PISTOL_HIP := Vector3(.105, -.125, -.47)
 const PISTOL_LOWERED := Vector3(.10, -.17, -.36)
+const LAUNCHER_HIP := Vector3(.150, -.140, -.40)
+const LAUNCHER_LOWERED := Vector3(.16, -.24, -.30)
 const AIM_AT := -.165  ## how far ahead of the eye an aimed rifle sits
 const PISTOL_AIM_AT := -.54
 const BOLT_LIFT := 1.05  ## how far a bolt's handle turns, radians
@@ -50,6 +52,10 @@ var _throw_from := []
 var _throw_act := PlayerState.Act.NONE
 var _heave := 0.0  ## the body's part in a throw: back, then forward
 var _grenade := GrenadeModel.new()
+var _climbers := []  ## two more hands, for ladders: [hand, sleeve]
+var _climb := 0.0  ## 1 while on a ladder
+var _ladder: Ladder
+var _rung_y := 0.0  ## feet, for the sound of each rung
 var _tilt := 0.0  ## camera roll from walls and slides, radians
 var _slid := 0.0
 var _low := 0.0  ## gun out of the way while the left hand throws
@@ -111,7 +117,7 @@ func setup(s: Soldier, p_input: LocalInput, p_effects: Effects, side: String) ->
 		elif act == PlayerState.Act.MELEE:
 			Sfx.play_ui("swing", -6))
 	s.moved.connect(func(how: String) -> void:
-		var cue: Array = {"thrust": ["thrust", -9], "slide": ["slide", -8], "wall": ["step_metal_0", -10]}.get(how, ["jump", -12])
+		var cue: Array = {"thrust": ["thrust", -9], "slide": ["slide", -8], "wall": ["step_metal", -10], "ladder": ["step_metal", -12]}.get(how, ["jump", -12])
 		Sfx.play_ui(cue[0], cue[1])
 		_lift_v -= {"thrust": .7, "jump": .4, "mantle": .8}.get(how, 0.0) * Tuning.feedback().poses)
 	s.struck.connect(func(_at: Vector3, _n: Vector3, kind: String) -> void:
@@ -203,6 +209,16 @@ func _hands() -> void:
 	_throw_arm.add_child(hand)
 	_throw_sleeve = _arm()
 	_throw_arm.add_child(_throw_sleeve)
+	for i in 2:
+		var other := HandModel.new(i == 0, _side, true)
+		var sleeve := _arm()
+		camera.add_child(other)
+		camera.add_child(sleeve)
+		_set_layer(other)
+		_set_layer(sleeve)
+		other.hide()
+		sleeve.hide()
+		_climbers.append([other, sleeve])
 	_grenade.first_person = true
 	_throw_arm.add_child(_grenade)
 	_set_layer(_throw_arm)
@@ -250,7 +266,10 @@ func _show_shot() -> void:
 	_shake = minf(1.0, _shake + .05 * strength)
 	if _shown.shows_flash and not _through_scope():
 		effects.muzzle_flash(rifle.muzzle, true)
-	if rifle.pumped or rifle.bolted:
+	if rifle.launcher:
+		var way := -rifle.global_basis.z.normalized()
+		effects.launch(rifle.muzzle.global_position, rifle.to_global(Vector3(0, 0, RifleModel.PLACES[rifle.id].heel[1])), way)
+	elif rifle.pumped or rifle.bolted:
 		_work_action(_shown)
 	else:
 		effects.eject_shell(rifle.eject.global_transform)
@@ -258,9 +277,11 @@ func _show_shot() -> void:
 
 ## Working the pump or bolt is heard, and only then does the empty case come out.
 func _work_action(fired_with: WeaponStats) -> void:
-	await get_tree().create_timer(.40 if rifle.bolted else .22, false).timeout
+	await get_tree().create_timer(.29 if rifle.bolted else .16, false).timeout
 	if soldier.state.alive and _shown == fired_with:
-		Sfx.play_ui("rack" if rifle.bolted else "pump", -5)
+		Sfx.play_ui("bolt" if rifle.bolted else "pump", -5)
+	await get_tree().create_timer(.14 if rifle.bolted else .06, false).timeout
+	if soldier.state.alive and _shown == fired_with:
 		effects.eject_shell(rifle.eject.global_transform)
 
 
@@ -360,9 +381,10 @@ func _pose_gun(delta: float, view: Vector2, speed: float, aim: float) -> void:
 		_kick += _kick_v * h
 	_twist = lerpf(_twist, 0, 1 - exp(-delta * 14))
 
+	_pose_climb(delta)
 	var loose := 1.0 - aim * .88
 	var pistol := rifle.pistol
-	var pos := (PISTOL_HIP if pistol else HIP).lerp(Vector3(0, -rifle.sight_y, PISTOL_AIM_AT if pistol else AIM_AT - rifle.ahead), aim)
+	var pos := (PISTOL_HIP if pistol else LAUNCHER_HIP if rifle.launcher else HIP).lerp(Vector3(-rifle.sight_x, -rifle.sight_y, PISTOL_AIM_AT if pistol else AIM_AT - rifle.ahead), aim)
 	pos += Vector3(0, -.018, .015) * st.crouch_amount * (1 - aim)
 	var rot := Vector3(-rifle.sight_tilt * aim, .035 * (1 - aim), 0)
 	var t := Tuning.feedback()
@@ -370,8 +392,8 @@ func _pose_gun(delta: float, view: Vector2, speed: float, aim: float) -> void:
 	pos += Vector3(sin(_time * .9) * .0016, sin(_time * 1.7) * .0022, 0) * loose
 	pos += Vector3(_sway.x * .28, -_sway.y * .28, 0) * loose * t.sway
 	rot += Vector3(_sway.y * .9, _sway.x * .9, _sway.x * 1.2) * (1 - aim) * t.sway
-	pos = pos.lerp((PISTOL_LOWERED if pistol else LOWERED) + Vector3(sin(_bob) * .03, absf(sin(_bob)) * .018, 0), _sprint)
-	rot = rot.lerp(Vector3(-.45, .25, .10 + sin(_bob) * .05) if pistol else Vector3(-.28, .85, .12 + sin(_bob) * .05), _sprint)
+	pos = pos.lerp((PISTOL_LOWERED if pistol else LAUNCHER_LOWERED if rifle.launcher else LOWERED) + Vector3(sin(_bob) * .03, absf(sin(_bob)) * .018, 0), _sprint)
+	rot = rot.lerp(Vector3(-.45, .25, .10 + sin(_bob) * .05) if pistol else Vector3(.35, .45, .10 + sin(_bob) * .05) if rifle.launcher else Vector3(-.28, .85, .12 + sin(_bob) * .05), _sprint)
 	# In the air the gun trails behind, in a slide it is held canted, along a wall it leans out.
 	var still: float = (1 - aim) * t.poses
 	pos += Vector3(0, _lift - _rise * .026, 0) * still + Vector3(-.030, .012, .020) * _slid * still
@@ -404,10 +426,12 @@ func _pose_gun(delta: float, view: Vector2, speed: float, aim: float) -> void:
 		pos += Vector3(.03, 0, .07) * draw_back + Vector3(-.13, .05, -.17 if pistol else -.10) * blow
 		rot += Vector3(.05, -.15, 0) * draw_back + (Vector3(.35, .35, .9) if pistol else Vector3(.10, 1.25, .35)) * blow
 	_pose_throw(act, since_start, delta)
+	pos += Vector3(.06, -.42, .10) * _smooth(_climb)
+	rot += Vector3(-.7, .2, .2) * _smooth(_climb)
 
 	# The action: driven back by each shot, or worked by the left hand on a pump.
 	rifle.magazine.position = rifle.mag_rest
-	rifle.magazine.visible = not rifle.by_shell
+	rifle.magazine.visible = not rifle.by_shell and not (rifle.launcher and st.ammo == 0)
 	var hold := rifle.left_hold
 	var pulled_back := 0.0
 	var lifted := 0.0  # a bolt's handle, turned up to unlock it
@@ -433,7 +457,7 @@ func _pose_gun(delta: float, view: Vector2, speed: float, aim: float) -> void:
 	pos += Vector3(-.050, .050, .020) * _tipped
 	rot += Vector3(.30, .25, -1.45) * _tipped
 	if st.reloading():
-		var moved: Array = _pose_shells(st) if rifle.by_shell else _pose_reload(st, pulled_back)
+		var moved: Array = _pose_shells(st) if rifle.by_shell else _pose_rocket(st) if rifle.launcher else _pose_reload(st, pulled_back)
 		pos += moved[0]
 		rot += moved[1]
 		pulled_back = moved[2]
@@ -468,7 +492,7 @@ func _pose_gun(delta: float, view: Vector2, speed: float, aim: float) -> void:
 	# However the gun moves, its sight stays on the line the bullet takes.
 	var busy := act != PlayerState.Act.NONE or st.reloading()
 	_free = move_toward(_free, 1.0 if busy else 0.0, delta / .1)
-	var sight := pos + Basis.from_euler(rot) * Vector3(0, rifle.sight_y, 0)
+	var sight := pos + Basis.from_euler(rot) * Vector3(rifle.sight_x, rifle.sight_y, 0)
 	pos -= Vector3(sight.x, sight.y, 0) * aim * (1 - _sprint) * (1 - _free)
 	if _fade > 0.0:
 		pos += _fade_from[0] * _smooth(_fade) * (1 - aim)
@@ -490,9 +514,10 @@ func _pose_reload(st: PlayerState, pulled_back: float) -> Array:
 	var empty := absf(st.reload_total - _shown.reload_empty_time) < .001
 	var total := 2.7 if empty else 2.1
 	var t := minf(1.0, (st.reload_total - st.reload_left + _ahead()) / st.reload_total) * total
-	for cue: Array in [[.32, "mag_out"], [1.28, "mag_in"], [2.10, "rack"]]:
+	var chamber := [1.77, "bolt"] if rifle.bolted else ([2.08, "close"] if rifle.locks_open else [1.92, "rack"])
+	for cue: Array in [[.32, "mag_out"], [1.26, "mag_in"], chamber]:
 		if _reload_at < cue[0] and t >= cue[0]:
-			Sfx.play_ui(cue[1], -6)
+			Sfx.play_ui(Sfx.handling(cue[1], _shown), -6)
 	_reload_at = t
 	var tip := smoothstep(0, .28, t) * (1 - smoothstep(total - .38, total - .05, t))
 	var turn := Vector3(.30, .22, -.42) * tip
@@ -538,6 +563,22 @@ func _pose_shells(st: PlayerState) -> Array:
 	return [Vector3.ZERO, Vector3.ZERO, 0.0, HandModel.moved(HandModel.on("any", "shell"), rifle.magazine.position, true)]
 
 
+## Loading a rocket: the left hand brings one up to the front of the tube and slides it in.
+func _pose_rocket(st: PlayerState) -> Array:
+	var t := minf(1.0, (st.reload_total - st.reload_left + _ahead()) / st.reload_total)
+	if _reload_at < .54 and t >= .54:
+		Sfx.play_ui("rocket_in", -5)
+	_reload_at = t
+	var tip := smoothstep(0, .14, t) * (1 - smoothstep(.80, .98, t))
+	var up := smoothstep(.22, .46, t)
+	var out := Vector3(-.10, -.45, .15) * (1 - up) + Vector3(0, 0, -.31) * (1 - smoothstep(.50, .68, t))
+	rifle.magazine.position += out
+	rifle.magazine.visible = t > .20
+	var reach := smoothstep(.04, .20, t) * (1 - smoothstep(.76, .92, t))
+	var hold := HandModel.between(rifle.left_hold, HandModel.moved(rifle.mag_hold, out, true), reach)
+	return [Vector3(-.02, -.02, .24) * tip, Vector3(.16, .42, -.10) * tip, 0.0, hold]
+
+
 ## The left arm brings up a grenade, gives the pin a tug, draws back beside the head and
 ## swings over. The grenade leaves the fingers on the way, and the arm carries on down.
 func _pose_throw(act: PlayerState.Act, t: float, delta: float) -> void:
@@ -566,6 +607,34 @@ func _pose_throw(act: PlayerState.Act, t: float, delta: float) -> void:
 		_reach(_throw_sleeve, _throw_hand, _throw_pose[2])
 	_throw_act = act
 	_heave = lerpf(_heave, lean, 1 - exp(-delta * 16))
+
+
+## Hand over hand on the rungs, where they really are, so they stay put as the view goes past.
+func _pose_climb(delta: float) -> void:
+	var on := soldier.state.alive and soldier.state.move == PlayerState.Move.LADDER
+	if on and _climb < .01:
+		_ladder = Ladder.nearest(soldier.game.level.ladders, soldier.global_position)
+	_climb = move_toward(_climb, 1.0 if on else 0.0, delta / .2)
+	for c: Array in _climbers:
+		c[0].visible = _climb > .02
+		c[1].visible = _climb > .02
+	if _climb <= .02:
+		return
+	var feet := soldier.get_global_transform_interpolated().origin
+	if absf(feet.y - _rung_y) > Ladder.RUNG * 2:
+		if on:
+			Sfx.play_ui(Sfx.step_on("metal"), -17)
+		_rung_y = feet.y
+	var frame := Transform3D(Basis.looking_at(-_ladder.out), Vector3(_ladder.at.x, 0, _ladder.at.z))
+	for i in 2:
+		var hand: HandModel = _climbers[i][0]
+		var away := _ladder.reaching(i, feet.y)
+		var out := (1 - _smooth(_climb)) * .5
+		var grip := HandModel.on_rung(Vector3(-.17 if i == 0 else .17, _ladder.grip(i, feet.y) - out, -Ladder.GAP + .06 * away), i == 0)
+		hand.transform = (camera.global_transform.affine_inverse() * frame * grip).scaled_local(Vector3.ONE * HandModel.SIZE)
+		hand.bend(HandModel.opened(HandModel.FIST, away * .8))
+		var elbow := frame * Vector3(-.34 if i == 0 else .34, feet.y + 1.12, .05)
+		_reach(_climbers[i][1], hand, camera.global_transform.affine_inverse() * elbow)
 
 
 ## Time since the last tick, so that hands move on every picture of a fast screen.

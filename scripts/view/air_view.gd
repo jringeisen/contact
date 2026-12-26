@@ -4,7 +4,6 @@ extends Node3D
 ## while the player is choosing. Only reads the match.
 
 const JET_SPEED := 150.0
-const JET_HEIGHT := 46.0
 const JET_SEEN := 2.6  ## seconds either side of passing over
 const BOMB_TIME := 1.15  ## seconds a bomb is seen falling
 const SHELL_TIME := .5
@@ -147,7 +146,7 @@ func _on_ended(sup: Support, by: Soldier) -> void:
 func _on_fired(_sup: Support, from: Vector3, to: Vector3, normal: Vector3, kind: String) -> void:
 	effects.tracer(from, to)
 	effects.impact(to, normal, kind, true, randf() < .4)
-	Sfx.play_at("shot_heavy", from, -3, 70, 1.35)
+	Sfx.play_at("shot_50", from, -3, 70, 1.35)
 
 
 func _on_incoming(f: Support.Falling) -> void:
@@ -162,6 +161,10 @@ func _on_incoming(f: Support.Falling) -> void:
 	_bombs[f] = n
 
 
+func _jet_height() -> float:
+	return game.level.sky + 1.0
+
+
 func _place(sup: Support, n: Node3D) -> void:
 	var now := _now()
 	if sup.kind == Support.Kind.HELICOPTER:
@@ -170,7 +173,7 @@ func _place(sup: Support, n: Node3D) -> void:
 	var t := Tuning.streaks()
 	var over: float = sup.age(now) - float(t.airstrike_delay) + BOMB_TIME * .8  # it lets go before they land
 	n.visible = absf(over) < JET_SEEN
-	n.global_transform = Transform3D(Basis.looking_at(sup.along) * Basis(Vector3.BACK, .12), sup.at + sup.along * over * JET_SPEED + Vector3.UP * JET_HEIGHT)
+	n.global_transform = Transform3D(Basis.looking_at(sup.along) * Basis(Vector3.BACK, .12), sup.at + sup.along * over * JET_SPEED + Vector3.UP * _jet_height())
 
 
 func _process(delta: float) -> void:
@@ -191,7 +194,7 @@ func _process(delta: float) -> void:
 		var shell: bool = f.kind == Support.Kind.BARRAGE
 		var share := left / (SHELL_TIME if shell else BOMB_TIME)
 		n.visible = share <= 1.0
-		var slant := Vector3(12, 60, 7) if shell else Vector3(0, JET_HEIGHT, 0)
+		var slant := Vector3(12, 60, 7) if shell else Vector3(0, _jet_height(), 0)
 		# A bomb gathers speed; a shell arrives at full speed.
 		var high := share if shell else 1 - (1 - share) * (1 - share)
 		n.global_position = f.at + slant * high

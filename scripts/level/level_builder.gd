@@ -3,12 +3,14 @@ extends RefCounted
 ## Collects simple solids, then emits one mesh per material and one collision
 ## body per surface kind. Keeps draw calls low without hand-made assets.
 
-const SURFACE_KIND := {"paint": "metal", "metal": "metal", "wood": "wood", "gravel": "dirt", "rock": "dirt"}
+const SURFACE_KIND := {"paint": "metal", "metal": "metal", "wood": "wood", "gravel": "dirt", "rock": "dirt", "sand": "dirt", "fabric": "dirt"}
 
 var root: Node3D
 var casts := true  ## whether the next pieces cast a shadow; turn off for flat trim on something that does
+var scanned: ScannedArea  ## where pieces are drawn with photographed surfaces, if anywhere
 var _tools := {}
 var _trim := {}  ## the same, for pieces that cast none
+var _shades := {}  ## seen by nothing but the sun
 var _bodies := {}
 var _axis := 0  ## world axis the current face looks along
 
@@ -17,8 +19,13 @@ func _init(p_root: Node3D) -> void:
 	root = p_root
 
 
-func _tool(mat: Material) -> SurfaceTool:
-	var tools := _tools if casts else _trim
+func _tool(mat: Material, at: Vector3) -> SurfaceTool:
+	if scanned:
+		mat = scanned.swap(mat, at)
+	return _tool_in(_tools if casts else _trim, mat)
+
+
+func _tool_in(tools: Dictionary, mat: Material) -> SurfaceTool:
 	if not tools.has(mat):
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -48,7 +55,40 @@ func _kind(mat: Material) -> String:
 
 ## A box centred on xf.
 func box(mat: Material, xf: Transform3D, size: Vector3, collide := true) -> void:
-	var st := _tool(mat)
+	_draw_box(mat, xf, size)
+	if collide:
+		solid(_kind(mat), xf, size)
+
+
+## Cuts a long square-on box where the scanned area begins, so that each part gets its own surface.
+func _draw_box(mat: Material, xf: Transform3D, size: Vector3) -> void:
+	if scanned and size[size.max_axis_index()] > 7.0 and xf.basis.is_equal_approx(Basis.IDENTITY.rotated(Vector3.UP, snappedf(xf.basis.get_euler().y, PI / 2))):
+		var whole := xf * AABB(-size / 2, size)
+		for axis: int in [0, 2]:
+			for edge: float in [scanned.area.position[axis], scanned.area.end[axis]]:
+				if _crosses(whole) and edge > whole.position[axis] + .01 and edge < whole.end[axis] - .01:
+					var near := whole
+					near.size[axis] = edge - whole.position[axis]
+					var far := whole
+					far.position[axis] = edge
+					far.size[axis] = whole.end[axis] - edge
+					for part: AABB in [near, far]:
+						_draw_box(mat, Transform3D(Basis.IDENTITY, part.get_center()), part.size)
+					return
+	_box(_tool(mat, xf.origin), xf, size)
+
+
+func _crosses(whole: AABB) -> bool:
+	var area := scanned.area
+	return whole.end.x > area.position.x and whole.position.x < area.end.x and whole.end.z > area.position.z and whole.position.z < area.end.z
+
+
+## The shadow of a box, without the box: a cheap stand-in for something round drawn with `casts` off.
+func shade(mat: Material, xf: Transform3D, size: Vector3) -> void:
+	_box(_tool_in(_shades, mat), xf, size)
+
+
+func _box(st: SurfaceTool, xf: Transform3D, size: Vector3) -> void:
 	var h := size / 2
 	for axis in 3:
 		for side: float in [-1.0, 1.0]:
@@ -64,8 +104,6 @@ func box(mat: Material, xf: Transform3D, size: Vector3, collide := true) -> void
 			st.set_normal((xf.basis * n).normalized())
 			for i: int in [0, 2, 1, 0, 3, 2]:
 				_corner(st, xf * q[i])
-	if collide:
-		solid(_kind(mat), xf, size)
 
 
 ## Picks which way the texture is laid on the next face: flat along the nearest
@@ -120,12 +158,14 @@ func mesh(mat: Material, m: Mesh, xf: Transform3D) -> void:
 	var arrays := m.surface_get_arrays(0)
 	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
-	var st := _tool(mat)
-	var order: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var st := _tool(mat, xf.origin)
+	var order = arrays[Mesh.ARRAY_INDEX]
+	if order == null or order.is_empty():
+		order = PackedInt32Array(range(verts.size()))
 	for t in range(0, order.size(), 3):
 		_lay_texture(st, xf.basis * (normals[order[t]] + normals[order[t + 1]] + normals[order[t + 2]]))
 		for k in 3:
-			var i := order[t + k]
+			var i: int = order[t + k]
 			st.set_normal((xf.basis * normals[i]).normalized())
 			_corner(st, xf * verts[i])
 
@@ -177,6 +217,7 @@ func bar(mat: Material, p: Vector3, q: Vector3, thick: float) -> void:
 func finish() -> void:
 	_emit(_tools, GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
 	_emit(_trim, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+	_emit(_shades, GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY)
 
 
 func _emit(tools: Dictionary, shadow: GeometryInstance3D.ShadowCastingSetting) -> void:

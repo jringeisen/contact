@@ -9,11 +9,9 @@ enum Kind { RECON, AIRSTRIKE, HELICOPTER, BARRAGE }
 const KEYS := ["recon", "airstrike", "helicopter", "barrage"]  ## in the tuning file, and as a cause of death
 const NAMES := ["Recon sweep", "Airstrike", "Attack helicopter", "Artillery barrage"]
 const HOW := ["airstrike", "helicopter", "barrage"]  ## deaths these cause
-const SKY := 45.0  ## metres up, above everything in a level
 const TICKS := 60.0
 
-# The helicopter's round, and the shape bullets can hit.
-const CIRCLE := Vector3(33, 21, 21)
+# The helicopter, and the shape bullets can hit. Its round is `circle` in the level.
 const PACE := 9.0  ## metres a second
 const ARRIVE := 4.0  ## seconds to fly in, and to leave
 const NOSE := 3.2
@@ -81,9 +79,10 @@ func age(tick: float) -> float:
 ## The helicopter's place at a tick.
 func place(tick: float) -> Vector3:
 	var a := age(tick)
-	var angle := (PI if owner.state.team == 0 else 0.0) + PACE * a / ((CIRCLE.x + CIRCLE.z) / 2)
+	var circle: Vector3 = owner.game.level.circle
+	var angle := (PI if owner.state.team == 0 else 0.0) + PACE * a / ((circle.x + circle.z) / 2)
 	var away := 1 - smoothstep(0, ARRIVE, a) + smoothstep(lasts() - ARRIVE, lasts(), a)
-	return Vector3(cos(angle) * CIRCLE.x, CIRCLE.y + away * 12, sin(angle) * CIRCLE.z) * Vector3(1 + away * 2.5, 1, 1 + away * 2.5)
+	return Vector3(cos(angle) * circle.x, circle.y + away * 12, sin(angle) * circle.z) * Vector3(1 + away * 2.5, 1, 1 + away * 2.5)
 
 
 ## And the way it points, nose along -z.

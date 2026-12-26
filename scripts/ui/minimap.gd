@@ -15,6 +15,7 @@ var input: LocalInput
 var _sweeps := {}  ## recon Support -> sweeps shown
 var pings := {}  ## enemy -> [where they fired, age]
 
+var _half: Vector2  ## of the level. The last frame of a round may come after the level is gone.
 var _picture := SubViewport.new()
 
 
@@ -34,18 +35,20 @@ func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
 	custom_minimum_size = Vector2.ONE * RADIUS * 2
 	size = custom_minimum_size
+	_half = game.level.half
 	# The level never changes, so its plan is drawn once and then reused.
 	_picture.size = Vector2i(_span() * PX_PER_M)
 	_picture.disable_3d = true
 	_picture.render_target_update_mode = SubViewport.UPDATE_ONCE
 	add_child(_picture)
 	var plan := Plan.new()
+	plan.half = _half
 	plan.shapes = _footprints()
 	_picture.add_child(plan)
 
 
 func _span() -> Vector2:
-	return Vector2(Level.HALF_X + BORDER, Level.HALF_Z + BORDER) * 2
+	return (_half + Vector2.ONE * BORDER) * 2
 
 
 ## Ground outline of everything that blocks a person: [polygon, height], lowest first.
@@ -76,11 +79,12 @@ func _footprints() -> Array:
 
 
 class Plan extends Control:
+	var half: Vector2  ## of the level, in metres
 	var shapes := []
 
 	func _draw() -> void:
-		var middle := (Vector2(Level.HALF_X, Level.HALF_Z) + Vector2.ONE * BORDER) * PX_PER_M
-		var ground := Vector2(Level.HALF_X, Level.HALF_Z) * PX_PER_M
+		var middle := (half + Vector2.ONE * BORDER) * PX_PER_M
+		var ground := half * PX_PER_M
 		draw_rect(Rect2(Vector2.ZERO, middle * 2), Color(.06, .07, .08))
 		draw_rect(Rect2(middle - ground, ground * 2), Color(.20, .22, .235))
 		for s: Array in shapes:
@@ -151,6 +155,13 @@ func _draw() -> void:
 	for g in game.grenades:
 		if g.global_position.distance_to(here) < REACH:
 			draw_circle(c + place(g.global_position), 3.5, Hud.GOLD, true, -1, true)
+	for p in game.points:
+		var at := c + place(p.at).limit_length(RADIUS - 12)
+		var ink := PointsHud.color_of(p.team, soldier.state.team)
+		draw_circle(at, 10.0, Color(0, 0, 0, .65), true, -1, true)
+		draw_arc(at, 9.5, 0, TAU, 28, ink, 1.8, true)
+		var font := ThemeDB.fallback_font
+		draw_string(font, at + Vector2(-font.get_string_size(p.letter(), HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x / 2, 4.8), p.letter(), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, ink)
 	for s in game.soldiers:
 		if s == soldier or s.state.team != soldier.state.team or not s.state.alive:
 			continue

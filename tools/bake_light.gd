@@ -1,0 +1,121 @@
+extends Node3D
+## The Godot half of tools/bake_light.py, which runs it twice: `dump` writes the level's
+## triangles, their colours, the sky and the sun; `pack` turns the result into a texture.
+
+
+const SKY := 32  ## pixels across each of the six pictures of the sky
+
+
+func _ready() -> void:
+	var args := OS.get_cmdline_user_args()
+	if args[0] == "dump":
+		await _dump(args[1])
+	else:
+		_pack(args[1], args[2])
+	get_tree().quit()
+
+
+func _dump(folder: String) -> void:
+	var level := Levels.make(OS.get_environment("LEVEL"))
+	add_child(level)
+	await get_tree().process_frame
+	var points := PackedVector3Array()
+	var colours := PackedColorArray()  # one for each triangle
+	for node: Node in level.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		if mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
+			continue
+		for i in mi.mesh.get_surface_count():
+			var colour := _colour(mi.get_active_material(i))
+			var arrays := mi.mesh.surface_get_arrays(i)
+			var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			var order = arrays[Mesh.ARRAY_INDEX]
+			if order == null or order.is_empty():
+				order = PackedInt32Array(range(verts.size()))
+			for k in order.size():
+				points.append(mi.global_transform * verts[order[k]])
+				if k % 3 == 0:
+					colours.append(colour)
+	FileAccess.open(folder + "/points.bin", FileAccess.WRITE).store_buffer(points.to_byte_array())
+	FileAccess.open(folder + "/colours.bin", FileAccess.WRITE).store_buffer(colours.to_byte_array())
+	FileAccess.open(folder + "/sky.bin", FileAccess.WRITE).store_buffer(await _sky(level))
+	var sun := level.sun.light_color.srgb_to_linear() * level.sun.light_energy
+	var to := level.sun.global_basis.z
+	var area := level.b.scanned.area
+	FileAccess.open(folder + "/level.json", FileAccess.WRITE).store_string(JSON.stringify({
+		"sun": [sun.r, sun.g, sun.b], "to_sun": [to.x, to.y, to.z],
+		"from": [area.position.x, area.position.y, area.position.z], "size": [area.size.x, area.size.y, area.size.z],
+		"sky": SKY, "sky_energy": level.environment.ambient_light_energy}))
+
+
+## The sky as the ambient light sees it, without the sun's own disc: six square pictures,
+## towards +x, -x, +y, -y, +z and -z, each with its right and up as in `look`.
+func _sky(level: Level) -> PackedByteArray:
+	level.hide()
+	level.sun.hide()
+	var env: Environment = level.environment.duplicate()
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	env.tonemap_exposure = 1.0
+	env.fog_enabled = false
+	env.glow_enabled = false
+	env.adjustment_enabled = false
+	var view := SubViewport.new()
+	view.size = Vector2i(SKY, SKY)
+	view.use_hdr_2d = true  # keeps the colours linear
+	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	var cam := Camera3D.new()
+	cam.fov = 90
+	cam.environment = env
+	view.add_child(cam)
+	add_child(view)
+	var all := PackedByteArray()
+	for look: Array in [[Vector3.RIGHT, Vector3.UP], [Vector3.LEFT, Vector3.UP], [Vector3.UP, Vector3.BACK], [Vector3.DOWN, Vector3.BACK], [Vector3.BACK, Vector3.UP], [Vector3.FORWARD, Vector3.UP]]:
+		cam.look_at_from_position(Vector3(0, 50, 0), Vector3(0, 50, 0) + look[0], look[1])
+		for i in 8 if all.is_empty() else 3:  # the clouds are made in the background
+			await RenderingServer.frame_post_draw
+		var image := view.get_texture().get_image()
+		image.convert(Image.FORMAT_RGBF)
+		all.append_array(image.get_data())
+	return all
+
+
+## The average colour of a surface, linear.
+func _colour(mat: Material) -> Color:
+	var tex: Texture2D
+	var tint := Color.WHITE
+	var paint := 0.0
+	if mat is ShaderMaterial:
+		tex = mat.get_shader_parameter("colour_map")
+		tint = mat.get_shader_parameter("tint")
+		paint = mat.get_shader_parameter("paint")
+	elif mat is StandardMaterial3D:
+		tex = mat.albedo_texture
+		tint = mat.albedo_color
+	tint = tint.srgb_to_linear()
+	if tex == null:
+		return tint
+	var image := tex.get_image()
+	if image.is_compressed():
+		image.decompress()
+	image.convert(Image.FORMAT_RGB8)
+	image.srgb_to_linear()
+	image.resize(1, 1, Image.INTERPOLATE_LANCZOS)
+	var c := image.get_pixel(0, 0)
+	if paint > 0:  # as in scanned.gdshader
+		var grey := c.r * .3 + c.g * .55 + c.b * .15
+		c = Color(grey, grey, grey) * 2.2
+	return c * tint
+
+
+func _pack(folder: String, to: String) -> void:
+	var about: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(folder + "/baked.json"))
+	var w := int(about.width)
+	var h := int(about.height)
+	var d := int(about.depth)
+	var data := FileAccess.get_file_as_bytes(folder + "/baked.bin")
+	var slices: Array[Image] = []
+	for z in d:
+		slices.append(Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, data.slice(z * w * h * 8, (z + 1) * w * h * 8)))
+	var tex := ImageTexture3D.new()
+	tex.create(Image.FORMAT_RGBAH, w, h, d, false, slices)
+	print("saved ", to, " ", error_string(ResourceSaver.save(tex, to, ResourceSaver.FLAG_COMPRESS)))

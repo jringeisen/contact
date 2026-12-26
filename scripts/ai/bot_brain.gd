@@ -46,7 +46,15 @@ var _flank := Vector3.INF  ## where to go round to first
 var _flank_considered := true
 var _trick := 0.0  ## until the next chance to slide, wall run or thrust
 var _hold_jump := 0.0
+var _lookout := Vector3.INF  ## a high place it is going up to, or watching from
+var _watch := 0.0  ## time left up there
+var _gaze := Vector3.ZERO
+var _storm_considered := true  ## already decided whether to go up after an enemy on a high place
+var _storming := false
 var _reward_wait := 0.0
+var _post: ControlPoint  ## the point it is going to, or standing on
+var _press := false  ## keeps going there while shooting at the enemy now in sight
+var _guard := 0.0  ## time it stays on one that is already safe
 var _rng := RandomNumberGenerator.new()
 
 
@@ -78,6 +86,11 @@ func reset() -> void:
 	_flank = Vector3.INF
 	_flank_considered = true
 	_hold_jump = 0.0
+	_lookout = Vector3.INF
+	_watch = 0.0
+	_storm_considered = true
+	_storming = false
+	_post = null
 
 
 ## The match tells bots about gunfire they could hear.
@@ -112,6 +125,8 @@ func command(delta: float) -> PlayerCommand:
 		_use_way(c, delta)
 	elif _cover:
 		_hide(c, delta)
+	elif _visible and _pressing():
+		_press_on(c, delta)
 	elif _visible:
 		_fight(c, delta)
 	else:
@@ -154,7 +169,7 @@ func _use_rewards(c: PlayerCommand, delta: float) -> void:
 ## Draws the pistol when the rifle runs low in a close fight.
 func _choose_gun(c: PlayerCommand, delta: float, low: bool) -> void:
 	var st := me.state
-	if _slot == 0 and _visible and st.slot == 0 and low and st.stowed_ammo > 0 and me.global_position.distance_to(_target.global_position) < 18.0:
+	if _slot == 0 and _visible and st.slot == 0 and low and me.guns[1].rocket.is_empty() and st.stowed_ammo > 0 and me.global_position.distance_to(_target.global_position) < 18.0:
 		_slot = 1
 	elif _slot == 1 and ((not _visible and _lost_for > 1.5) or (st.slot == 1 and st.ammo == 0)):
 		_slot = 0
@@ -253,7 +268,9 @@ func _look_for_enemies() -> void:
 		if best == _target and _lost_for < 2.0:
 			_reaction *= .6
 		_seen_for = 0.0
+		_press = _rng.randf() < Tuning.points().bot_press_chance
 		_flank_considered = false
+		_storm_considered = false
 	if best:
 		_target = best
 		_last_known = best.global_position
@@ -279,8 +296,10 @@ func _fight(c: PlayerCommand, delta: float) -> void:
 		_crouch = dist > 12.0 and _rng.randf() < 0.3
 		if dist < 16.0 and _rng.randf() < Tuning.rounds().bot_move_chance * skill:
 			c.jump = true
-	c.crouch = _crouch
+	c.crouch = _crouch or (_watch > 0.0 and me.state.health < 60.0)
 	c.move = Vector2(_strafe, 0.6 if dist > 30.0 else (-0.5 if dist < 5.0 else 0.0))
+	if _needed_here():  # shoots without walking off
+		c.move = _towards(_post.at) if Vector2(me.global_position.x - _post.at.x, me.global_position.z - _post.at.z).length() > _post.reach - 1.2 else Vector2(_strafe, 0.0)
 	_path.clear()
 
 
@@ -404,6 +423,12 @@ func _shoot_moving(c: PlayerCommand, delta: float) -> void:
 
 
 func _travel(c: PlayerCommand, delta: float) -> void:
+	if _watch > 0.0:
+		_keep_watch(c, delta)
+		return
+	if _post and _path_i >= _path.size() and _post.inside(me.global_position):
+		_hold_post(c, delta)
+		return
 	_repath -= delta
 	if _path_i >= _path.size() or _repath <= 0.0:
 		_choose_destination()
@@ -487,6 +512,9 @@ func _use_way(c: PlayerCommand, delta: float) -> void:
 		_survey.report(_way, true)
 		_way = null
 		return
+	if _way.kind == LevelSurvey.Link.LADDER:
+		_use_ladder(c, delta)
+		return
 	if _way_time > 2.2:
 		_survey.report(_way, false)
 		_way = null
@@ -501,7 +529,182 @@ func _use_way(c: PlayerCommand, delta: float) -> void:
 		_hold_jump = .6 if _way.kind == LevelSurvey.Link.THRUST else 0.0
 
 
+## Up or down a ladder. If it takes too long, someone is in the way.
+func _use_ladder(c: PlayerCommand, delta: float) -> void:
+	var l := _way.ladder
+	var up := _way.to.y > _way.from.y
+	var climbing := me.state.move == PlayerState.Move.LADDER
+	if _way_time > 4.0 + (l.top - l.at.y) / Tuning.movement().ladder_up:
+		c.jump = climbing
+		_way = null
+		_path.clear()
+		_repath = 0.0
+		return
+	var here := l.local(me.global_position)
+	var dir := -l.out if up else l.out
+	if not climbing:
+		if up and here.y < l.top - l.at.y - .3 or not up and here.y > .5:
+			# To a spot in front of it first, then straight at it.
+			var front := (l.at + l.out * .25 if up else l.landing()) - me.global_position
+			front.y = 0
+			if absf(here.x) > .25:
+				dir = front.normalized()
+		else:  # off it again
+			dir = (_way.to - me.global_position) * Vector3(1, 0, 1)
+			dir = dir.normalized()
+	_turn_to(me.eye() + dir * 4.0, delta)
+	var local := Basis(Vector3.UP, _yaw).inverse() * dir
+	c.move = Vector2(local.x, -local.z)
+	c.sprint = climbing and not up
+
+
+## Looks out over the level from a high place, from one part of it to another.
+func _keep_watch(c: PlayerCommand, delta: float) -> void:
+	_watch -= delta
+	_strafe_time -= delta
+	if _strafe_time <= 0.0:
+		_strafe_time = _rng.randf_range(1.0, 2.2)
+		var points := game.level.patrol_points
+		_gaze = points[_rng.randi() % points.size()]
+	_turn_to(_last_known + Vector3.UP if _lost_for < 3.0 else _gaze, delta * .5)
+	if _watch <= 0.0:
+		_lookout = Vector3.INF
+		_repath = 0.0
+
+
+## Whether it stands on a point that would be lost, or not taken, without it.
+func _needed_here() -> bool:
+	return _post != null and _post.inside(me.global_position) and not _post.safe(me.state.team)
+
+
+## Whether to go on to its point rather than stop for the enemy in sight.
+func _pressing() -> bool:
+	return _press and _post != null and _path_i < _path.size() and not _post.inside(me.global_position) \
+			and me.global_position.distance_to(_target.global_position) > 12.0
+
+
+## Keeps to its path, firing at the enemy in sight.
+func _press_on(c: PlayerCommand, delta: float) -> void:
+	var look := Vector2(_yaw, _pitch)
+	_follow(c, delta, false)
+	if _way:
+		return
+	var way := Basis(Vector3.UP, _yaw) * Vector3(c.move.x, 0, -c.move.y)
+	_yaw = look.x
+	_pitch = look.y
+	_shoot(c, delta)
+	var local := Basis(Vector3.UP, _yaw).inverse() * way
+	c.move = Vector2(local.x, -local.z)
+
+
+## The keys that lead to a place, whichever way it faces.
+func _towards(at: Vector3) -> Vector2:
+	var way := (at - me.global_position) * Vector3(1, 0, 1)
+	var local := Basis(Vector3.UP, _yaw).inverse() * way.normalized()
+	return Vector2(local.x, -local.z)
+
+
+## Stays on a point until it is theirs, then guards it for a moment. Looks about, and
+## changes place now and then.
+func _hold_post(c: PlayerCommand, delta: float) -> void:
+	if _post.safe(me.state.team):
+		_guard -= delta
+		if _guard <= 0.0:
+			_post = null
+			_repath = 0.0
+			return
+	_strafe_time -= delta
+	if _strafe_time <= 0.0:
+		_strafe_time = _rng.randf_range(1.2, 3.0)
+		_crouch = _rng.randf() < .4
+		_gaze = _post.at + Vector3.FORWARD.rotated(Vector3.UP, _rng.randf() * TAU) * 15.0
+		for i in 6:  # rather at somewhere they could come from
+			var p := game.level.patrol_points[_rng.randi() % game.level.patrol_points.size()]
+			if p.distance_to(me.global_position) > 7.0 and p.distance_to(me.global_position) < 30.0:
+				_gaze = p
+				break
+		if _rng.randf() < .3:
+			_go_to(_spot_on(_post))
+			_repath = 5.0
+	_turn_to(_last_known + Vector3.UP * 1.3 if _lost_for < 3.0 else _gaze + Vector3.UP * 1.3, delta * .7)
+	c.crouch = _crouch
+
+
+func _spot_on(p: ControlPoint) -> Vector3:
+	var map := me.get_world_3d().navigation_map
+	for i in 8:
+		var at := p.at + Vector3.FORWARD.rotated(Vector3.UP, _rng.randf() * TAU) * sqrt(_rng.randf()) * (p.reach - .8)
+		var walk := NavigationServer3D.map_get_closest_point(map, at + Vector3.UP * .2)
+		if p.inside(walk) and Vector2(walk.x - at.x, walk.z - at.z).length() < .6:
+			return walk
+	return p.at
+
+
+## The point to go to: near, not theirs yet, and not already someone else's job. Points of
+## their own only draw it when an enemy is on them, or when there is nothing else to do.
+func _pick_post() -> ControlPoint:
+	var best: ControlPoint
+	var least := INF
+	var team := me.state.team
+	for p in game.points:
+		var cost := me.global_position.distance_to(p.at) * .4 + _rng.randf() * 14.0
+		for s in game.soldiers:
+			if s == me or s.state.team != team or not s.state.alive:
+				continue
+			var brain = game.brains.get(s)
+			if brain._post == p if brain is BotBrain else p.inside(s.global_position):
+				cost += 16.0
+		if p.safe(team):
+			cost += 36.0
+		elif p.team == team:
+			cost -= 14.0
+		if p == _post:
+			cost -= 10.0
+		if cost < least:
+			least = cost
+			best = p
+	return best
+
+
+## With points to take, only enemies close by, near the point, or up high are worth going after.
+func _worth_chasing() -> bool:
+	if game.points.is_empty():
+		return true
+	if _needed_here():
+		return false
+	var reach: float = Tuning.points().bot_chase_reach
+	return _last_known.distance_to(me.global_position) < reach or (_post != null and _last_known.distance_to(_post.at) < reach) or _last_known.y > me.global_position.y + 5.0
+
+
+## An enemy up high rules the open ground, so either go up after them or find a place
+## further off, with something to hide behind, from which to shoot at them.
+func _answer_height() -> Vector3:
+	if not _storm_considered:
+		_storm_considered = true
+		var others := game.soldiers.filter(func(s: Soldier) -> bool:
+			return s != me and s.state.team == me.state.team and s.state.alive and game.brains.get(s) is BotBrain and game.brains[s]._storming)
+		_storming = others.is_empty() and _rng.randf() < Tuning.rounds().bot_storm_chance
+	if _storming:
+		return _last_known
+	var space := me.get_world_3d().direct_space_state
+	var best := Vector3.INF
+	var least := INF
+	for p: Vector3 in game.level.patrol_points:
+		var away := Vector2(p.x - _last_known.x, p.z - _last_known.z).length()
+		var cost := p.distance_to(me.global_position) + _rng.randf() * 10.0
+		if away < 12.0 or away > 38.0 or cost < 4.0 or cost >= least:
+			continue
+		if space.intersect_ray(PhysicsRayQueryParameters3D.create(p + Vector3.UP * 1.6, _last_known + Vector3.UP * 1.5, Soldier.LAYER_WORLD)).is_empty():
+			least = cost
+			best = p
+	return best if best != Vector3.INF else _last_known
+
+
 func _choose_destination() -> void:
+	if _lookout != Vector3.INF and me.global_position.distance_to(_lookout) < 1.5 and _watch <= 0.0:
+		_watch = Tuning.rounds().bot_lookout_time * _rng.randf_range(.6, 1.4)
+		_path.clear()
+		return
 	_repath = _rng.randf_range(6.0, 12.0)
 	_survey = LevelSurvey.of(game.level)
 	if _survey:
@@ -510,7 +713,7 @@ func _choose_destination() -> void:
 	if _flank != Vector3.INF and me.global_position.distance_to(_flank) < 3.0:
 		_flank = Vector3.INF  # round the side; now close in
 		_lost_for = minf(_lost_for, 3.0)
-	if _lost_for < 6.0:
+	if _lost_for < 6.0 and _worth_chasing():
 		goal = _last_known
 		if not _flank_considered:
 			_flank_considered = true
@@ -518,6 +721,17 @@ func _choose_destination() -> void:
 				_flank = _way_round()
 		if _flank != Vector3.INF:
 			goal = _flank
+		elif _last_known.y > me.global_position.y + 5.0:
+			goal = _answer_height()
+	elif _survey and (_still_going_up() or _wants_lookout()):
+		_flank = Vector3.INF
+		goal = _lookout
+		_repath = 25.0
+	elif game.points:
+		_flank = Vector3.INF
+		_post = _pick_post()
+		_guard = Tuning.points().bot_guard_time * _rng.randf_range(.5, 1.6)
+		goal = _spot_on(_post)
 	elif _survey and _survey.roofs and _rng.randf() < .12:
 		_flank = Vector3.INF
 		goal = _survey.roofs[_rng.randi() % _survey.roofs.size()]
@@ -526,9 +740,27 @@ func _choose_destination() -> void:
 		var points := game.level.patrol_points
 		for i in 8:
 			goal = points[_rng.randi() % points.size()]
-			if (goal.z > 12.0) == (_lane > 0) and (goal.z < -12.0) == (_lane < 0):
+			if (goal.z > game.level.lane) == (_lane > 0) and (goal.z < -game.level.lane) == (_lane < 0):
 				break
 	_go_to(goal)
+
+
+## With points to take, a fight on the way up does not change its mind.
+func _still_going_up() -> bool:
+	return game.points and _lookout != Vector3.INF and _rng.randf() < .8
+
+
+## Now and then, if none of its side is up there already.
+func _wants_lookout() -> bool:
+	_lookout = Vector3.INF
+	var all := game.level.lookouts
+	if all.is_empty() or _rng.randf() > Tuning.rounds().bot_lookout_chance:
+		return false
+	var at := all[_rng.randi() % all.size()]
+	if game.soldiers.any(func(s: Soldier) -> bool: return s != me and s.state.team == me.state.team and s.state.alive and s.global_position.distance_to(at) < 8.0):
+		return false
+	_lookout = at
+	return true
 
 
 ## A place to the side of the enemy, out of their sight, from which to close in.
