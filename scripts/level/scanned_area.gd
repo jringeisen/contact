@@ -68,9 +68,20 @@ func _photographed(from: StandardMaterial3D, set_name: String) -> Material:
 	m.set_shader_parameter("tile", look.tile)
 	m.set_shader_parameter("bump", look.bump)
 	m.set_shader_parameter("damp", look.get("damp", 0.0) * damp)
-	if _light:
-		m.set_shader_parameter("bounce", _light)
-		m.set_shader_parameter("area_from", area.position)
-		m.set_shader_parameter("area_size", area.size)
-		m.set_shader_parameter("cells", Vector3(_light.get_width() / 6.0, _light.get_height(), _light.get_depth()))
+	light(m)
 	return m
+
+
+## Whether the light was worked out for this level.
+func known() -> bool:
+	return _light != null
+
+
+## Tells a material that draws with the baked light where to find it.
+func light(m: ShaderMaterial) -> void:
+	if _light == null:
+		return
+	m.set_shader_parameter("bounce", _light)
+	m.set_shader_parameter("area_from", area.position)
+	m.set_shader_parameter("area_size", area.size)
+	m.set_shader_parameter("cells", Vector3(_light.get_width() / 6.0, _light.get_height(), _light.get_depth()))

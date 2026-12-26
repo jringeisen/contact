@@ -195,6 +195,7 @@ func _begin(info: Dictionary) -> void:
 	var following := session.active() and not session.hosting
 	current = Replica.new() if following else Match.new()
 	current.level = level
+	Materials.area = level.scanned
 	current.sides = info.sides
 	current.salt = info.salt
 	current.score_limit = info.limit

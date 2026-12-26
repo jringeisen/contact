@@ -77,6 +77,7 @@ func rehearse(at: Vector3, right: Vector3) -> void:
 	eject_shell(Transform3D(Basis.IDENTITY, at))
 	here.add_child(GrenadeModel.new())
 	here.add_child(RocketModel.new(self))
+	Materials.light(here)
 	for i in 3:
 		trail(at + right * i)
 	launch(at, at, right)
@@ -178,6 +179,7 @@ func show_grenade(g: Grenade) -> void:
 	var m := GrenadeModel.new()
 	m.fly(g)
 	g.add_child(m)
+	Materials.light(m)
 	if g.velocity.length() > 1.0:
 		_spring_lever(g)
 	g.bounced.connect(func(speed: float) -> void: Sfx.play_at("grenade_bounce", g.global_position, minf(0, speed * 1.5 - 12), 22))
@@ -189,6 +191,7 @@ func show_rocket(r: Rocket, muzzle := Vector3.INF) -> void:
 	if muzzle != Vector3.INF:
 		m.off = muzzle - r.global_position
 	r.add_child(m)
+	Materials.light(m)
 
 
 ## One that broke up unexploded. A blast is shown by `explode`.

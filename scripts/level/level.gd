@@ -342,7 +342,8 @@ func _probe(at: Vector3, size: Vector3, ambient: Color, energy: float) -> void:
 	p.interior = true
 	p.box_projection = true
 	p.blend_distance = .6
-	p.ambient_mode = ReflectionProbe.AMBIENT_COLOR
+	# The baked light is better than one colour for the whole room, which would hide it.
+	p.ambient_mode = ReflectionProbe.AMBIENT_DISABLED if scanned.known() else ReflectionProbe.AMBIENT_COLOR
 	p.ambient_color = ambient
 	p.ambient_color_energy = energy
 	p.max_distance = 60

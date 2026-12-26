@@ -13,10 +13,7 @@ uniform float tile = 2.0;  // metres that one repeat covers
 uniform float bump = 1.0;
 uniform float damp = 0.0;  // how far the damp patches on the ground show
 
-uniform sampler3D bounce : filter_linear, repeat_disable;  // six blocks along x, one for each way a surface can face
-uniform vec3 area_from;
-uniform vec3 area_size;
-uniform vec3 cells;
+#include "res://scripts/view/bounce.gdshaderinc"
 
 varying vec3 place;
 varying vec3 facing;
@@ -39,12 +36,6 @@ vec3 from_linear(vec3 c) {
 	c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
 #endif
 	return c;
-}
-
-// Light from one of the six directions, at a place given in 0..1 of the volume.
-vec3 from_side(vec3 at, float side) {
-	at.x = (clamp(at.x, 0.5 / cells.x, 1.0 - 0.5 / cells.x) + side) / 6.0;
-	return textureLod(bounce, at, 0.0).rgb;
 }
 
 void fragment() {
@@ -78,22 +69,8 @@ void fragment() {
 	ROUGHNESS = mix(clamp(arm.g + 0.15 * grime, 0.0, 1.0), 0.22, wet);
 	METALLIC = arm.b * (1.0 - grime);
 
-	// Half a cell off the surface, so that light from inside a wall does not count.
-	vec3 at = (place + n * area_size / cells * 0.55 - area_from) / area_size;
-	vec3 share = n * n;
-	// Most surfaces face squarely one way and need only one of the three reads.
-	vec3 light = vec3(0.0);
-	if (share.x > 0.002) {
-		light += from_side(at, n.x > 0.0 ? 0.0 : 1.0) * share.x;
-	}
-	if (share.y > 0.002) {
-		light += from_side(at, n.y > 0.0 ? 2.0 : 3.0) * share.y;
-	}
-	if (share.z > 0.002) {
-		light += from_side(at, n.z > 0.0 ? 4.0 : 5.0) * share.z;
-	}
-	vec2 edge = min(place.xz - area_from.xz, area_from.xz + area_size.xz - place.xz);
-	float known = smoothstep(0.0, 2.0, min(edge.x, edge.y));
+	vec3 light = light_at(place, n, n);
+	float known = known_at(place);
 	IRRADIANCE = vec4(light * arm.r, known);
 	// Dark places have little sky in sight to shine back.
 	SPECULAR = 0.5 * mix(1.0, smoothstep(0.0, 0.16, light.g), known) * arm.r;

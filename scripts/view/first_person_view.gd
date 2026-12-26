@@ -132,6 +132,7 @@ func _ready() -> void:
 	camera.far = 400
 	camera.add_child(_gun)
 	_hands()
+	Materials.light(camera)
 	_show_weapon()
 
 
@@ -149,6 +150,7 @@ func _show_weapon() -> void:
 			_models[g] = RifleModel.new(true, g.id, g.build)
 			_gun.add_child(_models[g])
 			_set_layer(_models[g])
+			Materials.light(_models[g])
 		_models[g].visible = g == _shown
 	rifle = _models[_shown]
 	_right_hand.take(rifle.right_hold)

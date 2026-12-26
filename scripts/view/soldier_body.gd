@@ -23,6 +23,8 @@ const HEAD := Vector3(0, 1.52, .02)
 const LEG := [Vector3(.095, .92, .010), Vector3(.120, .50, -.015), Vector3(.130, .14, .020)]
 const ARM := [Vector3(.195, 1.44, .010), Vector3(.270, 1.14, .030), Vector3(.315, .90, -.040)]
 
+const TONE := Color(.86, .86, .86)  ## takes the paratrooper's pale colours down to those of real cloth
+
 static var _materials := {}  ## model -> one material per surface
 
 var model: String  ## its name in models/
@@ -109,7 +111,7 @@ static func _cloth() -> StandardMaterial3D:
 static func _smooth() -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.vertex_color_use_as_albedo = true
-	m.albedo_color = Color(.68, .68, .68)  # the level's sun is stronger than the model viewer's
+	m.albedo_color = TONE
 	m.roughness = .6
 	m.metallic_specular = .35
 	return m
@@ -118,7 +120,7 @@ static func _smooth() -> StandardMaterial3D:
 static func _patches(model: String) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_texture = load("res://models/%s_patches.png" % model)
-	m.albedo_color = Color(.68, .68, .68)
+	m.albedo_color = TONE
 	m.roughness = .95
 	m.metallic_specular = .3
 	return m
@@ -128,7 +130,7 @@ static func _patches(model: String) -> StandardMaterial3D:
 static func _baked(model: String) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_texture = load("res://models/%s_color.png" % model)
-	m.albedo_color = Color(.68, .68, .68)
+	m.albedo_color = Color.WHITE  # his cloth is dark enough as it is
 	m.normal_enabled = true
 	m.normal_texture = load("res://models/%s_normal.png" % model)
 	m.roughness = .85

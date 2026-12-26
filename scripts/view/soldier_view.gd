@@ -102,6 +102,10 @@ func setup(s: Soldier, p_effects: Effects, side: String, enemy := false) -> void
 			effects.tracer(rifle.muzzle.global_position, h.point))
 
 
+func _ready() -> void:
+	Materials.light(self)
+
+
 ## Told of every kill. The word can come just before the body is seen to die, or just after.
 func on_killed(victim: Soldier, killer: Soldier, headshot: bool, how: String) -> void:
 	if victim != soldier:
@@ -167,6 +171,8 @@ func _take_guns() -> void:
 		var model := RifleModel.new(false, g.id, g.build)
 		_guns.append(model)
 		_root.add_child(model)
+		if is_node_ready():
+			Materials.light(model)
 	_take_gun()
 
 

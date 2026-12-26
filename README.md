@@ -76,7 +76,9 @@ Every level is drawn with photographed surfaces and light that was worked out be
 
 - `Level.scanned` holds a `ScannedArea`. `LevelBuilder` asks it for the material of all it draws; `LOOKS` gives the scale, tone and hue of each photographed set. Concrete seen from above gets a floor of its own. A level can change it in `_surfaces()`; Talon Down turns the damp patches off there.
 - `scripts/view/scanned.gdshader` lays wear over the photographs at a larger scale, so that they do not visibly repeat. For coated things (paint, plaster, cloth) it gives the grey parts the material's colour and leaves the rust or brick.
-- `data/light/<level id>.res` holds the bounced light every half metre for six directions, up to 9 m high. It costs one texture read for most pixels, and works on Intel Macs. Soldiers and guns do not use it.
+- `data/light/<level id>.res` holds the bounced light every half metre for six directions, up to 9 m high. It costs one texture read for most pixels, and works on Intel Macs. `ScannedArea.light` hands it to a material, and `bounce.gdshaderinc` reads it.
+- Soldiers, guns and what they carry use it too. They are built with plain materials, and `Materials.light` then swaps those for stand-ins (`lit.gdshaderinc`) that look the same but take the light of the place they are in. Call it on anything new that is held or thrown, once it is built. The armory keeps the plain ones, as it has its own lamps.
+- The reflection probes in rooms give no light of their own where the baked light is known, or they would hide it.
 - After moving anything in a level, or changing its sun, sky, lamps or a surface, work its light out again, or old shadows stay behind. It takes about a minute a level and needs a screen, `numpy` and `embreex`. A level without the file still works, with plain light from the sky:
 
       python3 tools/bake_light.py kestrel crash crane
