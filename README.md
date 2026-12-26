@@ -1,6 +1,6 @@
 # Contact
 
-**To play:** download the newest zip from the Releases page of this repository, open it, and move Contact to your Applications folder. It needs a Mac, Apple or Intel.
+**To play:** download the newest zip from the Releases page of this repository, open it, and open Contact. It offers to move itself to your Applications folder, and from there it updates itself. It needs a Mac, Apple or Intel.
 
 A first-person shooter for the Mac, built with [Godot 4.7.2](https://godotengine.org) and GDScript.
 This version has three levels (Kestrel Yard, a rail freight yard, Talon Down, a desert town with a downed helicopter, and Kingpost, a building site with a tower crane to climb), thirteen long guns, three pistols and a rocket launcher to buy and upgrade, grenades, melee, rewards for kills in a row, bots, two kinds of round (team deathmatch, and capturing three points), and play together over a network.
@@ -179,6 +179,20 @@ One player hosts and the others join; there is no server elsewhere. `Session` is
 - For friends on other networks, `Router` asks the home router by UPnP to forward the port, only after the host presses the button. It fails if UPnP is off or the provider shares one address between homes; that would need a relay server.
 - Everyone needs the same version, because the rules run on both sides. A person who leaves is replaced by a bot and can come back.
 
+## Updating itself
+
+`Updates` (`scripts/updates.gd`) does this, only in the exported Mac app. The screens are in `Menu`.
+
+- The first screen and "Play together" show the version. `look` asks GitHub for the latest release, and if that is newer, **Update Now** appears.
+- `update` downloads the zip with `curl` into `.contact-update` beside the app, checks with `codesign` that it is this game signed by Jon's team, and that its version is the release's. Then it swaps the two apps by renaming them, and restarts. The old app is removed at the next start. If anything goes wrong before that, the app is as it was.
+- A Mac app opened from where it was downloaded runs from a hidden read-only place and cannot replace itself. So `misplaced` makes the game offer to copy itself to Applications first (`~/Applications` if the account may not change the shared one).
+- Progress and settings are in `user://`, outside the app, so they stay. Never change `config/name` or the bundle identifier without moving them over and changing `SIGNED`.
+- A release must be a normal one (not a draft or pre-release), tagged `v<version>`, with the signed zip named `Contact-<version>.zip` and the same version in `project.godot` and `export_presets.cfg`. Otherwise nobody is offered it.
+- `updates` checks all of it with stand-ins for Apple's tools; with a folder it takes pictures of the screens:
+
+      godot --headless --path . res://tests/updates.tscn
+      godot --path . --resolution 1600x900 res://tests/updates.tscn -- <folder>
+
 ## Check it
 
     godot --headless --import
@@ -258,4 +272,4 @@ Then, on a Mac with the Developer ID certificate, sign it and have Apple scan it
 
     tools/sign-mac.sh Contact-mac.zip Contact-0.21.0.zip
 
-The signed zip goes on this repository's Releases page, under a tag such as `v0.21.0`.
+The signed zip goes on this repository's Releases page, under a tag such as `v0.21.0`. Everyone's game then offers it, so the names matter (see Updating itself).

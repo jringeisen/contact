@@ -415,7 +415,7 @@ func _from_player(peer: ENetPacketPeer, channel: int, data: PackedByteArray) -> 
 		if not what[2] is int or what[2] != _key:
 			why = "That code is from an earlier game. Ask the host for the new one."
 		elif not what[1] is String or what[1] != version():
-			why = "The host has version %s and you have another. You both need the same one." % version()
+			why = _versions_differ(what[1])
 		if why:
 			_tell(peer, ["no", why])
 			_people.erase(peer)
@@ -434,6 +434,15 @@ func _from_player(peer: ENetPacketPeer, channel: int, data: PackedByteArray) -> 
 		p.loadout = Armory.allowed_loadout(what[1])
 		if p.seat >= 0 and _match:
 			_match.soldiers[p.seat].carry_next(p.loadout)
+
+
+## What to tell someone whose game is not the host's version.
+static func _versions_differ(theirs: Variant) -> String:
+	if not Updates.is_version(theirs):
+		return "The host has version %s and you have another. You both need the same one." % version()
+	if Updates.newer(version(), theirs):
+		return "The host has version %s and you have %s. Update your game, then join again." % [version(), theirs]
+	return "The host has version %s and you have %s. Ask them to update their game." % [version(), theirs]
 
 
 ## Puts someone who comes during a round, or comes back, in a bot's place.
