@@ -25,6 +25,7 @@ var lane := 12.0  ## where the outer lanes begin, in z; bots and respawns spread
 
 var spawns := [[], []]  ## Transform3D for each team, at its own end; at least six
 var patrol_points: PackedVector3Array = []  ## where bots go when they know of nobody
+var points: Array = []  ## [middle, radius] of A, B and C, to capture; A nearest to team 0
 var ladders: Array[Ladder] = []
 var lookouts: PackedVector3Array = []  ## high places that a bot sometimes goes up to and watches from
 var sun: DirectionalLight3D

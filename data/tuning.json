@@ -72,6 +72,18 @@
   "bot_lookout_time": 9.0,
   "bot_storm_chance": 0.45
  },
+ "points": {
+  "score_limit": 100,
+  "score_every": 4.0,
+  "capture_time": 6.0,
+  "extra_speed": 0.5,
+  "most_helpers": 3,
+  "spawn_near_own": 12.0,
+  "spawn_own_end": 0.12,
+  "bot_guard_time": 4.0,
+  "bot_chase_reach": 10.0,
+  "bot_press_chance": 0.7
+ },
  "streaks": {
   "recon_kills": 3,
   "airstrike_kills": 5,

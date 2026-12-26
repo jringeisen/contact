@@ -29,6 +29,8 @@ func _init() -> void:
 	walk_top = 17.0
 	circle = Vector3(33, 29, 21)
 	haze = .001
+	# Both compounds, half of each in view from the deck, and the foot of the crane, which is not.
+	points = [[Vector3(-23, 0, 20), 4.5], [Vector3.ZERO, 6.0], [Vector3(23, 0, 20), 4.5]]
 
 
 func _build() -> void:

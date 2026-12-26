@@ -3,7 +3,7 @@
 **To play:** download the newest zip from the Releases page of this repository, open it, and move Contact to your Applications folder. It needs a Mac, Apple or Intel.
 
 A first-person shooter for the Mac, built with [Godot 4.7.2](https://godotengine.org) and GDScript.
-This version has three levels (Kestrel Yard, a rail freight yard, Talon Down, a desert town with a downed helicopter, and Kingpost, a building site with a tower crane to climb), thirteen long guns and three pistols to buy and upgrade, grenades, melee, rewards for kills in a row, bots, and play together over a network.
+This version has three levels (Kestrel Yard, a rail freight yard, Talon Down, a desert town with a downed helicopter, and Kingpost, a building site with a tower crane to climb), thirteen long guns and three pistols to buy and upgrade, grenades, melee, rewards for kills in a row, bots, two kinds of round (team deathmatch, and capturing three points), and play together over a network.
 
 ## Work on it
 
@@ -48,7 +48,7 @@ Everything runs 60 times a second whatever the frame rate.
 
 `Levels.ALL` lists them, in the order of the menu. Each extends `Level`, which holds the materials, props, daylight, bounds and ways for bots. To add one:
 
-- Set its numbers in `_init`: `half`, `lid`, `walk_top`, `sky`, `circle`, `haze`, `lane`. They are explained at the top of `level.gd`. The minimap, respawns, bots and rewards read them.
+- Set its numbers in `_init`: `half`, `lid`, `walk_top`, `sky`, `circle`, `haze`, `lane`, and the three `points` to capture. They are explained at the top of `level.gd`. The minimap, respawns, bots and rewards read them.
 - Fill in `_build` (which also fills `spawns`), `_backdrop`, `_light` and `_patrol`.
 - Take its picture for the level screen, 840 x 480, as `pictures/<id>.jpg`: `LEVEL=<id> godot --path . res://tests/look.tscn -- <folder> "card=<eye x,y,z>><target x,y,z>"`, or the menu's view with `res://tests/shots.tscn -- <folder> card`.
 - `LEVEL=<id>` before a test runs it there. `flow`, `map`, `bench`, `perf`, `enemies.tscn -- ways high`, `streaks.tscn -- worth 14` and `together.py` suit any level; the others stand soldiers at places in Kestrel Yard. `levels` goes back and forth between all of them.
@@ -69,6 +69,22 @@ A level adds a `Ladder` (foot, height of the floor above, the way out from the r
 
       godot --headless --fixed-fps 60 --path . res://tests/climb.tscn
       LEVEL=crane godot --headless --fixed-fps 60 --path . res://tests/perch.tscn
+
+## Capturing points
+
+`Modes.ALL` lists the kinds of round, and `Match.set_mode` sets one up. In "Capture the points", each point held scores one every `score_every` seconds, and kills score nothing. The numbers are in the `points` section of the tuning file.
+
+- `ControlPoint` holds the rules of one point. Only people within its radius and less than 3 m up count, so the crane's ring and deck do not.
+- Each level's `points` are `[middle, radius]` for A, B and C, with A near team 0 and C as near to team 1. They stand on the level as it is.
+- `BotBrain._pick_post` shares the points out among a team. On the way, bots only chase enemies who are close, and mostly shoot without stopping (`bot_press_chance`).
+- `Match._point_value` moves respawns towards points the team holds, never on to one.
+- `PointsHud` draws the badges, markers and progress, and `PointsView` the band of light on the ground.
+- `points` checks the rules, and that both teams have the same way to go. With `round <seed> <each side>` bots play a round to its end and it reports how the points changed hands:
+
+      LEVEL=crash godot --headless --fixed-fps 60 --path . res://tests/points.tscn
+      LEVEL=crash godot --headless --fixed-fps 60 --path . res://tests/points.tscn -- round 1 5
+
+- `MODE=points` before `shots`, `menus` or `perf` runs those in this mode. `shots` with `points` gives one point to each side.
 
 ## Respawns and bots
 

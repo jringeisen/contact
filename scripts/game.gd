@@ -9,6 +9,7 @@ var input: LocalInput
 var view: FirstPersonView
 var effects: Effects
 var air: AirView
+var ground: PointsView  ## the edges of the points, in that mode
 var hud: Hud
 var menu := Menu.new()
 var armory := ArmoryScreen.new()
@@ -174,7 +175,7 @@ func start_round() -> void:
 		var side: Dictionary = Sides.ALL[sides[team]]
 		for i in [Settings.teammates, Settings.enemies][team]:
 			roster.append({"name": side.names[i], "team": team, "bot": true, "guns": [[side.rifle, {}], ["glock", {}]]})
-	_begin({"salt": randi(), "level": Settings.level, "sides": sides, "limit": 30, "roster": roster, "you": 0})
+	_begin({"salt": randi(), "level": Settings.level, "mode": Settings.mode, "sides": sides, "limit": Modes.limit(Settings.mode), "roster": roster, "you": 0})
 
 
 ## Sets up a round from its plan; see Session.start_round for what is in it.
@@ -197,6 +198,7 @@ func _begin(info: Dictionary) -> void:
 	current.sides = info.sides
 	current.salt = info.salt
 	current.score_limit = info.limit
+	current.set_mode(info.mode)
 	_round.add_child(current)
 	effects = Effects.new()
 	_round.add_child(effects)
@@ -252,6 +254,10 @@ func _begin(info: Dictionary) -> void:
 	air = AirView.new()
 	air.setup(current, player, input, effects)
 	_round.add_child(air)
+	ground = PointsView.new()
+	ground.setup(current, player.state.team)
+	_round.add_child(ground)
+	current.point_changed.connect(_on_point_changed)
 	hud = Hud.new()
 	hud.setup(current, player, view.camera, input)
 	frame_info.watch(current, player, input, view)
@@ -286,11 +292,13 @@ func _rehearse() -> void:
 			var eye := view.camera.global_transform
 			shown.rehearse(eye.origin - eye.basis.z * 2.5, eye.basis.x)
 			air.rehearse(eye.origin - eye.basis.z * 6.0)
+			ground.rehearse(eye.origin - eye.basis.z * 4.0)
 		view.rehearse(true)
 		await get_tree().process_frame
 	if is_instance_valid(shown) and effects == shown and current:
 		view.rehearse(false)
 		air.rehearsed()
+		ground.rehearsed()
 		shown.clear()
 	if is_instance_valid(cover):
 		var tw := cover.create_tween()
@@ -391,6 +399,11 @@ func _on_killed(victim: Soldier, killer: Soldier, headshot: bool, how: String) -
 	if killer == player and victim != player:
 		var what: String = {"grenade": "Blew up %s", "melee": "Struck down %s", "airstrike": "Airstrike hit %s", "helicopter": "Helicopter hit %s", "barrage": "Barrage hit %s"}.get(how, "Headshot on %s" if headshot else "Killed %s")
 		_earn(what % victim.state.name, "kill", "headshot_bonus" if headshot else "", how == "shot")
+
+
+func _on_point_changed(p: ControlPoint, team: int, by: Array) -> void:
+	if team == player.state.team and player in by:
+		_earn("Took %s" % p.letter(), "objective")
 
 
 ## Pays the player from the table and gives the same event's XP to the gun in hand,

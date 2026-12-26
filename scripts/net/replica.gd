@@ -39,6 +39,9 @@ func hear_state(data: PackedByteArray) -> void:
 	if _news.size() > 60:
 		_news.pop_front()
 	score = news.score
+	for i in mini(points.size(), news.points.size()):
+		for key: String in ["team", "hold", "here"]:
+			points[i].set(key, news.points[i][key])
 	for i in soldiers.size():
 		soldiers[i].state.kills = news.soldiers[i].kills
 		soldiers[i].state.deaths = news.soldiers[i].deaths

@@ -31,6 +31,8 @@ var _bag: SphereMesh
 func _init() -> void:
 	half = Vector2(48, 33)
 	circle = Vector3(33, 21, 22)
+	# The two ruins, and the wreck.
+	points = [[Vector3(-22, 0, 26.5), 5.0], [Vector3.ZERO, 6.0], [Vector3(22, 0, -26.5), 5.0]]
 
 
 func _build() -> void:

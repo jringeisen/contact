@@ -155,6 +155,13 @@ func _draw() -> void:
 	for g in game.grenades:
 		if g.global_position.distance_to(here) < REACH:
 			draw_circle(c + place(g.global_position), 3.5, Hud.GOLD, true, -1, true)
+	for p in game.points:
+		var at := c + place(p.at).limit_length(RADIUS - 12)
+		var ink := PointsHud.color_of(p.team, soldier.state.team)
+		draw_circle(at, 10.0, Color(0, 0, 0, .65), true, -1, true)
+		draw_arc(at, 9.5, 0, TAU, 28, ink, 1.8, true)
+		var font := ThemeDB.fallback_font
+		draw_string(font, at + Vector2(-font.get_string_size(p.letter(), HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x / 2, 4.8), p.letter(), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, ink)
 	for s in game.soldiers:
 		if s == soldier or s.state.team != soldier.state.team or not s.state.alive:
 			continue

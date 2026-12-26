@@ -47,9 +47,11 @@ func refresh() -> void:
 func show_start() -> void:
 	_screen = show_start
 	_clear()
-	_title("Contact", "%s. First team to 30 kills wins." % Levels.ALL[Settings.level].name)
+	_title("Contact", "%s. %s" % [Levels.ALL[Settings.level].name, Modes.goal(Settings.mode)])
 	_button("Play", show_sides.bind(show_start), true)
-	_level_button(show_start)
+	var what := _row()
+	_level_button(show_start, what)
+	_mode_button(show_start, what)
 	_button("Play together", show_together)
 	_armory_button()
 	_slider("Enemies", "enemies", 1, 6, 1, func(v: float) -> String: return str(int(v)))
@@ -132,6 +134,16 @@ func _level_button(back: Callable, into: Container = _box) -> void:
 	_button("Level: %s" % Levels.ALL[Settings.level].name, show_levels.bind(back), false, into)
 
 
+## Goes on to the next kind of round. Lobbies hear of it.
+func _mode_button(back: Callable, into: Container = _box) -> void:
+	_button("Mode: %s" % Modes.ALL[Settings.mode].name, func() -> void:
+		Settings.mode = Modes.after(Settings.mode)
+		Settings.save()
+		if session.hosting:
+			session.share_lobby()
+		back.call(), false, into)
+
+
 func _side_card(side: String) -> Button:
 	var info: Dictionary = Sides.ALL[side]
 	var b := _card(side, Vector2(300, 470), "res://models/%s_card.png" % info.model, info.name, info.unit)
@@ -204,7 +216,9 @@ func show_end(won: bool, mine: int, theirs: int, kills: int, deaths: int, earned
 		_button("Play again", play_pressed.emit, true)
 		if not session.hosting:
 			_button("Change side", show_sides.bind(_screen))
-		_level_button(_screen)
+		var what := _row()
+		_level_button(_screen, what)
+		_mode_button(_screen, what)
 		_armory_button()
 		_button("Back to lobby" if session.hosting else "Main menu", quit_round_pressed.emit)
 	show()
@@ -315,7 +329,9 @@ func show_lobby() -> void:
 			Settings.side = Sides.other(Settings.side)
 			Settings.save()
 			session.share_lobby(), false, choices)
-		_level_button(show_lobby, choices)
+		var what := _row()
+		_level_button(show_lobby, what)
+		_mode_button(show_lobby, what)
 		if l.together:
 			_slider("Enemies", "enemies", 1, 6, 1, func(v: float) -> String: return str(int(v)))
 			_slider("Bot teammates", "teammates", 0, 5, 1, func(v: float) -> String: return str(int(v)))
@@ -327,6 +343,7 @@ func show_lobby() -> void:
 	else:
 		_note("You play together against bots." if l.together else "You play against each other.")
 		_note("Level: %s." % Levels.ALL[Levels.known(l.level)].name)
+		_note("%s. %s" % [Modes.ALL[Modes.known(l.mode)].name, Modes.goal(Modes.known(l.mode))])
 		_note("A round is on. You join the next one." if l.playing else "Waiting for the host to start.")
 	var last := _row()
 	_armory_button(last)
