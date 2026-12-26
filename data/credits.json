@@ -136,5 +136,6 @@
    "use": "Explosions, rockets, footsteps, impacts, aircraft, fire and wind"
   }
  ],
+ "surfaces": "One corner of Kestrel Yard uses photographed surfaces from Poly Haven (public domain, CC0), by Jenelle van Heerden, Sergej Majboroda, Rob Tuytel and Amal Kumar.  polyhaven.com",
  "motion": "The soldiers' movement was made with data obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217."
 }

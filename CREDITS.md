@@ -31,7 +31,9 @@ The hands are the [hand models for Godot XR Tools](https://github.com/GodotVR/go
 
 How the soldiers walk, run, stand, aim and reach for a magazine was worked out from recordings of people. The data used in this project was obtained from [mocap.cs.cmu.edu](http://mocap.cs.cmu.edu). The database was created with funding from NSF EIA-0196217. Its [questions page](https://mocap.cs.cmu.edu/faqs.php) says it "may be copied, modified, or redistributed without permission" (read 2026-12-26). The BVH versions are by Bruce Hahne ([github.com/una-dinosauria/cmu-mocap](https://github.com/una-dinosauria/cmu-mocap)), who adds no conditions.
 
-The soldiers, apart from their hands, are Jon's own models. The level, textures, sights and other attachments were made for this game.
+The soldiers, apart from their hands, are Jon's own models. The photographed surfaces in `textures/scanned/` are from [Poly Haven](https://polyhaven.com), released as CC0: no credit is required. Asphalt 04 is by Jenelle van Heerden and Sergej Majboroda; Concrete Layers 02, Red Brick, Old Planks 02 and Green Metal Rust by Rob Tuytel; Rusty Metal 04 by Amal Kumar. The two metals were joined into one and made grey so that they can take any paint colour.
+
+The level, other textures, sights and other attachments were made for this game.
 
 ## Sounds
 

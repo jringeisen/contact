@@ -89,6 +89,8 @@ func show_credits() -> void:
 		list.add_child(_label("%s.  %s" % [r.use, r.url], 13, Color(.70, .73, .71)))
 	list.add_child(_label("Movement:  Carnegie Mellon University motion capture database", 19))
 	list.add_child(_label(credits.motion, 13, Color(.70, .73, .71)))
+	list.add_child(_label("Surfaces:  Poly Haven", 19))
+	list.add_child(_label(credits.surfaces, 13, Color(.70, .73, .71)))
 	_gap(4)
 	_button("Back", show_start)
 	show()
