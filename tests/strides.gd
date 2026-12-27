@@ -119,7 +119,9 @@ func _ready() -> void:
 			await get_tree().physics_frame
 			v._process(1 / 60.0)
 			if a.state.aim_amount == 1 and not a.state.reloading() and not a.state.busy() and v._aim > .97 and a.state.prone_amount == 0.0:
-				off = maxf(off, (-v.rifle.basis.orthonormalized().z).angle_to(Basis.from_euler(Vector3(a.state.pitch, 0, 0)) * Vector3.FORWARD))
+				# Recorded, the body turns after the gun; otherwise the gun turns with the body.
+				var ahead := angle_difference(v._body_yaw, a.state.yaw) if v._acted_arms == 1.0 else 0.0
+				off = maxf(off, (-v.rifle.basis.orthonormalized().z).angle_to(Basis.from_euler(Vector3(a.state.pitch, ahead, 0)) * Vector3.FORWARD))
 			var at := {"left foot": v._feet[0].position, "right foot": v._feet[1].position, "head": v._pelvis.transform * v._torso.transform * v._head.position, "hips": v._pelvis.position,
 					"left hand": v._body.hands[0].position, "right hand": v._body.hands[1].position}
 			for part: String in at:
@@ -132,6 +134,29 @@ func _ready() -> void:
 			var limit: float = {"head": .12, "hips": .12, "right hand": .45}.get(part, .36)  # that hand goes from gun to gun
 			check(most[part][0] < limit, second + ": the %s never jumps: %.0f cm in one frame at most %s" % [part, most[part][0] * 100, most[part].slice(1)])
 		check(off < .08, second + ": an aimed gun points where the player looks, within %.1f degrees" % rad_to_deg(off))
+	# Hurt again and again, as by a machine gun: the chest gives, and does not jump.
+	p.cmd = PlayerCommand.new()
+	a.spawn(Vector3(0, .02, 0), 0)
+	var before := Vector3.ZERO
+	var rest := Vector3.ZERO
+	var gave := 0.0
+	var jump := 0.0
+	for t in 110:
+		await get_tree().physics_frame
+		if t >= 60 and t < 84 and t % 6 == 0:
+			a.take_damage(5, Vector3(0, 1.5, -10))
+		v._process(1 / 60.0)
+		var head: Vector3 = v._pelvis.transform * v._torso.transform * v._head.position + v._pelvis.basis * v._torso.basis * Vector3(0, 0, -.3)
+		if t == 59:
+			rest = head
+		if t >= 60:
+			gave = maxf(gave, head.distance_to(rest))
+			jump = maxf(jump, head.distance_to(before))
+		before = head
+	print("a hit moves the chest %.1f cm, at most %.1f in one frame" % [gave * 100, jump * 100])
+	check(jump < .08, "being hit does not make anyone jump")
+	if Motions.on():
+		check(gave > .03, "being hit shows")
 	print("%d failed" % failures)
 	var level := m.level
 	m.free()

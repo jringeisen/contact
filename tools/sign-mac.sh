@@ -36,6 +36,8 @@ trap 'rm -rf "$work"' EXIT
 ditto -x -k "$input" "$work"
 app="$work/Contact.app"
 [ -d "$app" ] || fail "no Contact.app in $input"
+# The soldiers' recordings are not in the repository, so a build can come out without them.
+grep -aqr "models/motions\.res" "$app/Contents/Resources" || fail "this build has no models/motions.res; see \"How soldiers move\" in the README"
 
 echo "Signing"
 codesign --force --options runtime --timestamp --sign "$identity" "$app"

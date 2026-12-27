@@ -178,6 +178,7 @@ func carry(m: Match) -> void:
 			_event(["struck", s.state.id, at, normal, kind], func(p: Dictionary) -> bool: return p.seat != s.state.id, SHOTS))
 		s.damaged.connect(func(amount: float, from: Vector3) -> void:
 			_event(["hurt", amount, from], func(p: Dictionary) -> bool: return p.seat == s.state.id))
+		s.flinched.connect(func() -> void: _event(["flinched", s.state.id], Callable(), SHOTS))
 	m.spawned.connect(func(s: Soldier) -> void:
 		_event(["spawn", s.state.id, s.life, s.global_position, s.state.yaw, s.loadout()]))
 	m.hit_landed.connect(func(by: Soldier, victim: Soldier, head: bool, lethal: bool, amount: float) -> void:
@@ -518,7 +519,7 @@ func _valid_event(e: Array) -> bool:
 	if e.is_empty() or not e[0] is String:
 		return false
 	var least := {
-		"fired": 4, "struck": 5, "hurt": 3, "spawn": 6, "hit": 5, "killed": 5,
+		"fired": 4, "struck": 5, "flinched": 2, "hurt": 3, "spawn": 6, "hit": 5, "killed": 5,
 		"assisted": 3, "grenade": 6, "smoke": 3, "flash": 2, "blinded": 2,
 		"exploded": 3, "rocket": 5, "rocket_ended": 6, "earned": 2, "support": 8,
 		"support_ended": 3, "support_hit": 2, "support_hurt": 3, "support_fired": 6,
@@ -530,7 +531,7 @@ func _valid_event(e: Array) -> bool:
 	var np: int = _replica.points.size()
 	var sid := func(i: int) -> bool: return e[i] is int and e[i] >= 0 and e[i] < ns
 	match e[0]:
-		"fired", "struck", "spawn", "hit", "grenade", "rocket", "rocket_ended", "seat_named":
+		"fired", "struck", "flinched", "spawn", "hit", "grenade", "rocket", "rocket_ended", "seat_named":
 			return sid.call(1)
 		"support", "incoming":
 			return sid.call(3)
@@ -554,6 +555,8 @@ func _happened(tick: int, e: Array) -> void:
 			r.at_tick(tick, func() -> void: all[e[1]].fired.emit(e[2], e[3]))
 		"struck":
 			r.at_tick(tick, func() -> void: all[e[1]].struck.emit(e[2], e[3], e[4]))
+		"flinched":
+			r.at_tick(tick, func() -> void: all[e[1]].flinched.emit())
 		"hurt":
 			r.me.damaged.emit(e[1], e[2])
 		"spawn":

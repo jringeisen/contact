@@ -467,7 +467,8 @@ func join(args: PackedStringArray) -> void:
 	await until(func() -> bool: return absf(me.global_position.distance_to(ann.global_position) - 20) < 1.5)
 	await wait(1.0)
 	before = r.corrections
-	var marks := [0, 0]
+	var marks := [0, 0, 0]
+	ann.flinched.connect(func() -> void: marks[2] += 1)
 	r.hit_landed.connect(func(by: Soldier, _v: Soldier, _h: bool, _l: bool, _a: float) -> void: marks[0] += int(by == me))
 	me.fired.connect(func(_f: Vector3, _h: Array) -> void: marks[1] += 1)
 	aim_at = ann
@@ -482,6 +483,7 @@ func join(args: PackedStringArray) -> void:
 	aim_at = null
 	await wait(.8)
 	check(marks[0] >= marks[1] * .85, "%d hit markers for %d shots, %d corrections" % [marks[0], marks[1], r.corrections - before])
+	check(marks[2] >= marks[0] * .8, "and they are seen to flinch %d times" % marks[2])
 	say("shot", marks[1])
 
 	await hear("throw")

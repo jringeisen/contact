@@ -1,8 +1,10 @@
 class_name SoldierView
 extends Node3D
-## A soldier as others see them. How the hips, chest and feet go comes from recordings of
-## real people (Moves); legs and arms then reach by simple two-bone reach, so that boots
-## stay on the ground and the gun points exactly where the rules say.
+## A soldier as others see them. How the body goes comes from recordings of real people: of
+## the whole of it (Motions) where there is one and they may be used, and otherwise of the
+## hips, chest and feet (Moves), with the rest worked out here. Legs and arms then reach by
+## simple two-bone reach, so that boots stay on the ground and an aimed gun points exactly
+## where the rules say.
 
 ## The left hand's way through a throw, in the chest's own space: seconds, where the grenade is,
 ## how it is turned, where the elbow points, and how the back bends and turns.
@@ -45,6 +47,11 @@ var _head := Node3D.new()
 var _limbs := []  ## [upper, lower] nodes for: left leg, right leg, left arm, right arm
 var _feet := []
 var _moves := Moves.new()
+var _motions := Motions.new()
+var _acted := 0.0  ## how much of the hips and legs is as in Motions
+var _acted_arms := 0.0  ## and of the rest
+var _handled := 1.0  ## 1 while Motions has the arms' part in what they do
+var _gun_turn := Basis.IDENTITY  ## the gun's, before Motions comes into it
 var _pace := Vector2.ZERO  ## speed over the ground as the legs show it: right, and back
 var _tilt := Vector2.ZERO  ## leaning into a start, a stop or a turn
 var _going := 0.0  ## 1 while the legs stride, 0 while the feet stand
@@ -96,6 +103,7 @@ func setup(s: Soldier, p_effects: Effects, side: String, enemy := false) -> void
 	_take_guns()
 	_dress()
 	_add_joints()
+	s.flinched.connect(_motions.flinch)
 	s.fired.connect(func(_from: Vector3, hits: Array) -> void:
 		_recoil = 1.0
 		# Fired fast, one push runs into the next.
@@ -136,6 +144,7 @@ func _listen(st: PlayerState) -> void:
 	if st.alive and _was_alive:
 		if st.on_floor and not _was_on_floor and _fell > 2.5:
 			Sfx.play_at("land", global_position, -7 + _loudness(), 24)
+			_motions.land(_fell)
 		if st.move == PlayerState.Move.SLIDE and _was_move != PlayerState.Move.SLIDE:
 			Sfx.play_at("slide", global_position, -5 + _loudness(), 26)
 		# Going up faster in the air can only be a push.
@@ -261,6 +270,7 @@ func _rise() -> void:
 	_hand_at = Vector3.ZERO
 	_hand_behind = Vector3.ZERO
 	_body_yaw = soldier.state.yaw
+	_motions.leave()
 
 
 func _process(delta: float) -> void:
@@ -281,6 +291,7 @@ func _process(delta: float) -> void:
 		global_position = soldier.get_global_transform_interpolated().origin
 		_body_yaw = st.yaw
 		_plants = []
+		_motions.leave()
 		_was_alive = true
 		return
 	if _shown != soldier.guns:
@@ -313,9 +324,14 @@ func _process(delta: float) -> void:
 	_rush = move_toward(_rush, 1.0 if st.sprinting else 0.0, delta / .15)
 	_tuck = move_toward(_tuck, 1.0 if st.reloading() and st.reload_left > .25 else 0.0, delta / .22)
 	var local := Basis(Vector3.UP, -_body_yaw) * flat
-	var before := _moves.phase
+	_share_out(delta)
+	var before := _motions.phase if _acted > .5 else _moves.phase
 	_stride(delta, Vector2(local.x, local.z))
-	if (st.on_floor and st.move != PlayerState.Move.SLIDE or st.move == PlayerState.Move.WALL) and speed > 2.6 and _moves.landed(before):
+	if _acted > 0.0:
+		_motions.step(delta, self, _pace, _recorded_reload())
+	else:
+		_motions.leave()
+	if (st.on_floor and st.move != PlayerState.Move.SLIDE or st.move == PlayerState.Move.WALL) and speed > 2.6 and (_motions.stepped(before) if _acted > .5 else _moves.landed(before)):
 		var on := "metal" if st.move == PlayerState.Move.WALL else Sfx.underfoot(global_position, get_world_3d())
 		Sfx.play_at(Sfx.step_on(on), global_position, (-4 if st.sprinting else -9) + _loudness(), 26)
 	if absf(global_position.y - _rung_y) > Ladder.RUNG * 2:
@@ -347,7 +363,8 @@ func _process(delta: float) -> void:
 		gun_rot = gun_rot.slerp(Basis.from_euler(Vector3(-.55 + .5 * _prone, .35, .25)), _smooth(_toss))
 	if _prone > 0.0:
 		gun_rot = Basis(Vector3.UP, _look) * gun_rot
-	rifle.basis = rifle.basis.orthonormalized().slerp(gun_rot.orthonormalized(), 1 - exp(-delta * (14 + 16 * _prone)))
+	_gun_turn = _gun_turn.slerp(gun_rot.orthonormalized(), 1 - exp(-delta * (14 + 16 * _prone))).orthonormalized()
+	rifle.basis = _gun_turn
 	if rifle.pistol:  # held out in front in both hands
 		shoulder = chest * (Vector3(.03, .40, -.12) if st.sprinting else Vector3(.03, .47, -.12))
 	rifle.position = shoulder + rifle.basis * Vector3(0, 0, -.34 + _recoil * .025)
@@ -360,6 +377,8 @@ func _process(delta: float) -> void:
 	rifle.position += frame.basis * Vector3(.03, -.13 * (1 - _prone * .8), .02) * _smooth(_toss)
 	if st.slot == 0:
 		rifle.position += LOW_READY * (1 - _aim) * ready * (1 - _smooth(_tuck)) * (1 - _prone)
+	if _acted_arms > 0.0:
+		_hand_gun(chest)
 	if _climb > 0.0:  # slung across the back
 		rifle.position = rifle.position.lerp(chest * Vector3(.02, .22, .27), _smooth(_climb))
 		# Muzzle down past the left hip, its side flat against the pack.
@@ -375,6 +394,47 @@ func _process(delta: float) -> void:
 	if rifle.bipod:
 		rifle.bipod.pose(delta, st.prone_amount > .5, st.mount, st.yaw)
 	_hold(delta, left, right, chest)
+
+
+## How far Motions has the say. Lying down, sliding and climbing are not in it, and throws, launchers
+## and loading a pistol or single shells are not for the arms. Those stay as they are worked out here.
+func _share_out(delta: float) -> void:
+	_acted = (1 - _prone) * (1 - _climb) * (1 - _slid) if Motions.on() else 0.0
+	_acted = 0.0 if _acted < .01 else 1.0 if _acted > .99 else _acted
+	var knows := not rifle.launcher and not (soldier.state.reloading() and (rifle.pistol or rifle.by_shell))
+	_handled = move_toward(_handled, 1.0 if knows else 0.0, delta / .18)
+	_acted_arms = _acted * _smooth(_handled) * (1 - _smooth(_toss))
+
+
+## How far along the recorded reload they are, or -1. The rules say when the magazine is in.
+func _recorded_reload() -> float:
+	var st := soldier.state
+	if not st.reloading() or rifle.pistol or rifle.by_shell or rifle.launcher:
+		return -1.0
+	var t := st.reload_total - st.reload_left
+	var loaded := soldier.weapon.loaded_at(st.reload_total, _from_empty())
+	return remap(t, 0, loaded, 0, Motions.RELOAD_IN) if t < loaded else remap(t, loaded, st.reload_total, Motions.RELOAD_IN, Motions.RELOAD_END)
+
+
+func _from_empty() -> bool:
+	return absf(soldier.state.reload_total - soldier.weapon.reload_empty_time) < .02 and not rifle.by_shell
+
+
+## Puts the gun in the right hand where that was recorded. Aimed or just fired it points where the
+## soldier looks, with the eye behind the sights.
+func _hand_gun(chest: Transform3D) -> void:
+	var st := soldier.state
+	var steady := maxf(_smooth(_aim), 1 - smoothstep(.35, .6, _since_shot)) * (1 - _smooth(_tuck))
+	var ahead := Basis(Vector3.UP, angle_difference(_body_yaw, st.yaw)) * Basis(Vector3.RIGHT, st.pitch)
+	var turn := _motions.gun.slerp(ahead, steady)
+	var grip := HandModel.place(rifle.right_hold, false).scaled_local(Vector3.ONE * HandModel.SIZE) * HandModel.WRIST
+	var at: Vector3 = chest * SoldierBody.SHOULDER + _motions.wrists[1] - turn * grip + turn * Vector3(0, 0, _recoil * .03)
+	if _aim > .01:
+		var eye := chest * _head.transform * Vector3(0, .125, -.10)
+		var aside := eye - (at + turn * Vector3(rifle.sight_x, rifle.sight_y, 0))
+		at += (aside - turn.z * aside.dot(turn.z)) * _smooth(_aim) * .85 * (1 - _smooth(_tuck))
+	rifle.basis = rifle.basis.orthonormalized().slerp(turn, _acted_arms)
+	rifle.position = rifle.position.lerp(at, _acted_arms)
 
 
 ## The chest, or for someone lying down the same shoulders over a chest held upright. What the
@@ -411,12 +471,17 @@ func _stride(delta: float, local: Vector2) -> void:
 	var speed := _pace.length()
 	var strides := speed > .45 and st.move != PlayerState.Move.SLIDE and st.move != PlayerState.Move.LADDER and _prone < .3
 	_going = move_toward(_going, 1.0 if strides else 0.0, delta / .13)
-	if strides:
+	if strides and (_acted < 1.0 or _acted_arms < 1.0):
 		_moves.step(delta * (1 - .7 * _air), speed, atan2(-_pace.x, -_pace.y), st.crouch_amount)
 
 
 ## Hips, chest and head. `back` is how a throw bends and turns them.
 func _stand_body(back: Vector3) -> void:
+	if _acted_arms == 1.0:
+		_pelvis.transform = _motions.pelvis
+		_torso.basis = _pelvis.basis.inverse() * _motions.chest
+		_head.basis = _motions.chest.inverse() * _motions.head
+		return
 	var st := soldier.state
 	var shoot: Dictionary = Moves.data().shoot
 	var sway := (1 - _going) * lerpf(.35, .15, _aim) * (1 - _slid)
@@ -457,6 +522,10 @@ func _stand_body(back: Vector3) -> void:
 		_pelvis.basis = _pelvis.basis.orthonormalized().slerp(flat[0].basis, _prone)
 		var bent: Basis = flat[1] * Basis.from_euler(Vector3(clampf(st.pitch, -.25, .45) * .5 + kick * .5, 0, 0))
 		chest = chest.orthonormalized().slerp(bent, _prone)
+	if _acted > 0.0:
+		_pelvis.position = _pelvis.position.lerp(_motions.pelvis.origin, _acted)
+		_pelvis.basis = _pelvis.basis.orthonormalized().slerp(_motions.pelvis.basis, _acted)
+		chest = chest.orthonormalized().slerp(_motions.chest, _acted_arms)
 	_torso.basis = _pelvis.basis.inverse() * chest
 
 	# The eyes stay on the target whatever the rest does, with the cheek on the stock when aiming.
@@ -464,12 +533,19 @@ func _stand_body(back: Vector3) -> void:
 	var look := Basis.from_euler(Vector3(st.pitch * .95 + back.x * .4 + cheek.x - .40 * _tuck, back.y * .15 - .12 * _tuck, cheek.z))
 	if _prone > 0.0:  # a neck only bends so far back
 		look = look.orthonormalized().slerp(Basis.from_euler(Vector3(clampf(st.pitch, -.9, .35) - .12 - .2 * _tuck, _look, -.10 * _aim)), _prone)
+	if _acted_arms > 0.0:
+		look = look.orthonormalized().slerp(_motions.head, _acted_arms)
 	_head.basis = chest.inverse() * look
 
 
 ## Boots and legs. A standing foot stays where it is until the body has gone or turned too
 ## far from it, and then steps after it.
 func _stand_feet(delta: float, back: Vector3) -> void:
+	if _acted == 1.0:
+		_plants = []
+		for i in 2:
+			_put_leg(i, _motions.ankles[i], _motions.feet[i], _motions.knees[i])
+		return
 	var st := soldier.state
 	var shoot: Dictionary = Moves.data().shoot
 	var loose := _air > .5 or _climb > 0.0 or _slid > .3
@@ -532,10 +608,18 @@ func _stand_feet(delta: float, back: Vector3) -> void:
 			ankle = ankle.lerp(lay[0], _prone)
 			foot = foot.orthonormalized().slerp(lay[1], _prone)
 			knee = knee.lerp(lay[2], _prone)
-		_reach(_limbs[i], _pelvis.position + _pelvis.basis * (SoldierBody.HIP * Vector3(side, 1, 1)), ankle, knee, SoldierBody.THIGH, SoldierBody.SHIN)
-		# A long stride lifts the boot rather than leaving it behind.
-		_feet[i].basis = foot
-		_feet[i].position = _limbs[i][1].transform * Vector3(0, -SoldierBody.SHIN, 0) - foot * SoldierBody.ANKLE
+		if _acted > 0.0:
+			ankle = ankle.lerp(_motions.ankles[i], _acted)
+			foot = foot.orthonormalized().slerp(_motions.feet[i], _acted)
+			knee = knee.normalized().lerp(_motions.knees[i].normalized(), _acted)
+		_put_leg(i, ankle, foot, knee)
+
+
+func _put_leg(i: int, ankle: Vector3, foot: Basis, knee: Vector3) -> void:
+	_reach(_limbs[i], _pelvis.position + _pelvis.basis * (SoldierBody.HIP * Vector3(1 if i else -1, 1, 1)), ankle, knee, SoldierBody.THIGH, SoldierBody.SHIN)
+	# A long stride lifts the boot rather than leaving it behind.
+	_feet[i].basis = foot
+	_feet[i].position = _limbs[i][1].transform * Vector3(0, -SoldierBody.SHIN, 0) - foot * SoldierBody.ANKLE
 
 
 ## The hips and the chest's turn of someone on their belly with their eye above the origin and their legs
@@ -592,6 +676,22 @@ func _fetch(done: float, taken: Array, chest: Transform3D) -> Vector3:
 	return Vector3(-.30, -1, -.05).lerp(chest.basis * elbow.normalized(), smoothstep(0, .3, low))
 
 
+## The same as it was recorded with a rifle. The hand is taken off the magazine well and back to it here,
+## since the recorded gun was another one; in between it goes where the recorded one went.
+func _swap_magazine(at: float, shoulder: Vector3) -> void:
+	var hand := _body.hands[0]
+	var free := smoothstep(.17, .25, at) * (1 - smoothstep(.42, Motions.RELOAD_IN, at))
+	var pull := rifle.basis * Vector3(0, -.10, .01) * smoothstep(.14, .20, at) * (1 - smoothstep(.45, Motions.RELOAD_IN, at))
+	# At the belt the fingers point down and the thumb is in front.
+	var dipped := _pelvis.basis.orthonormalized() * _torso.basis.orthonormalized() * Basis(Vector3.RIGHT, Vector3.FORWARD, Vector3.UP)
+	var turn := hand.basis.orthonormalized().slerp(dipped, free * .8)
+	var wrist := (hand.transform * HandModel.WRIST + pull).lerp(shoulder + _motions.wrists[0], free)
+	hand.basis = turn.scaled(Vector3.ONE * HandModel.SIZE)
+	hand.position = wrist - hand.basis * HandModel.WRIST
+	rifle.magazine.transform = rifle.transform.affine_inverse() * hand.transform.orthonormalized() * HandModel.place(rifle.mag_hold, true).affine_inverse() * Transform3D(Basis.IDENTITY, rifle.mag_rest)
+	rifle.magazine.visible = at < .32 or at > .38
+
+
 ## Turns an elbow outwards until it is no longer in the ground.
 func _rested(from: Vector3, to: Vector3, bend: Vector3) -> Vector3:
 	for i in 8:
@@ -613,14 +713,19 @@ func _hold(delta: float, left: Vector3, right: Vector3, chest: Transform3D) -> v
 	var elbow := Vector3(-.30, -1, -.05)
 	var fetch := -1.0  # how far a reload has got, 1 when the rounds are in
 	var taken := []
+	var loading := _recorded_reload() if _acted_arms > .5 else -1.0
 	if st.reloading() and rifle.launcher:  # brings a rocket up to the front of the tube and slides it in
 		var t := (st.reload_total - st.reload_left) / st.reload_total
 		_spent = t < .25
 		var out := Vector3(-.10, -.40, .20) * (1 - smoothstep(.22, .46, t)) + Vector3(0, 0, -.28) * (1 - smoothstep(.50, .68, t))
 		rifle.magazine.position += out
 		hold = HandModel.between(hold, HandModel.moved(rifle.mag_hold, out, true), smoothstep(.04, .20, t) * (1 - smoothstep(.76, .92, t)))
+	elif loading >= 0.0:
+		hold = HandModel.between(hold, rifle.mag_hold, smoothstep(.04, .12, loading) * (1 - smoothstep(.52, .60, loading)))
+		if _from_empty() and not rifle.bolted:  # and work the action
+			hold = HandModel.between(hold, rifle.rack_hold, smoothstep(.52, .60, loading) * (1 - smoothstep(.68, .76, loading)))
 	elif st.reloading():
-		var spent := absf(st.reload_total - soldier.weapon.reload_empty_time) < .02 and not rifle.by_shell
+		var spent := _from_empty()
 		var loaded := soldier.weapon.loaded_at(st.reload_total, spent) / st.reload_total
 		var t := (st.reload_total - st.reload_left) / st.reload_total
 		fetch = t / loaded
@@ -652,6 +757,8 @@ func _hold(delta: float, left: Vector3, right: Vector3, chest: Transform3D) -> v
 			var rung := HandModel.on_rung(Vector3(-.17 if i == 0 else .17, y, -Ladder.GAP + .07 * away), i == 0)
 			hands[i].transform = hands[i].transform.interpolate_with(rung.scaled_local(Vector3.ONE * HandModel.SIZE), _smooth(_climb))
 			hands[i].bend(HandModel.opened(HandModel.FIST, away * .8))
+	elif loading > .14 and loading < Motions.RELOAD_IN:
+		_swap_magazine(loading, left)
 	elif fetch < 0.0 or fetch >= 1.0:
 		# The player's hand is further out along the gun than this shorter arm can reach.
 		var reach := SoldierBody.UPPER_ARM + SoldierBody.FOREARM - .035
@@ -670,6 +777,9 @@ func _hold(delta: float, left: Vector3, right: Vector3, chest: Transform3D) -> v
 	_hand_at = hand_at
 	hands[0].position += chest.basis * _hand_behind
 	var other := Vector3(.8, lerpf(-1, -.65, _aim), lerpf(.3, .14, _aim))
+	if _acted_arms > 0.0:
+		elbow = elbow.normalized().lerp(_motions.elbows[0].normalized(), _acted_arms)
+		other = other.normalized().lerp(_motions.elbows[1].normalized(), _acted_arms)
 	if _prone > 0.0:  # elbows on the ground, not in it
 		elbow = _rested(left, hands[0].transform * HandModel.WRIST, elbow.lerp(Vector3(-.7, -1, 0), _prone))
 		other = _rested(right, hands[1].transform * HandModel.WRIST, other.lerp(Vector3(.7, -1, .1), _prone))
