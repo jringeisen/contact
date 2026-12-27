@@ -1,15 +1,20 @@
 extends Node3D
 ## Strips of pictures of a throw or a death, one every few ticks, on a plain floor.
 ## Run: godot --path . --fixed-fps 60 --resolution 480x480 res://tests/motion.tscn -- <folder> [russia] [throw run_throw eyes_throw tap shot head run_shot back side air blast butt crouch lie_shot lie_head stairs wall eyes_shot ...]
-## Ways of moving: go_walk go_run go_sprint go_left go_right go_back go_aim_left go_crouch go_stop go_turn lie_down crawl lie_throw stand aim reload reload_empty.
+## Ways of moving: go_walk go_run go_sprint go_left go_right go_back go_aim_left go_crouch go_stop go_turn lie_down crawl lie_throw stand aim reload reload_empty go_jump go_slide hit.
+## gun=<id> puts another gun in his hands for all that follows.
 ## A number after a name, as in shot#2, gives another fall of the same kind.
 
 const THROWS := ["throw", "run_throw", "eyes_throw", "tap"]
 const ALL := ["throw", "run_throw", "eyes_throw", "tap", "shot", "head", "run_shot", "back", "side", "air", "blast", "butt", "crouch", "lie_shot", "lie_head", "stairs", "wall", "eyes_shot"]
 const MOVES := {"go_walk": Vector2(0, .3), "go_run": Vector2(0, 1), "go_sprint": Vector2(0, 1), "go_left": Vector2(-1, 0), "go_right": Vector2(1, 0),
 		"go_back": Vector2(0, -1), "go_aim_left": Vector2(-1, 0), "go_crouch": Vector2(0, 1), "go_stop": Vector2(0, 1), "go_turn": Vector2.ZERO,
-		"lie_down": Vector2.ZERO, "crawl": Vector2(0, 1), "lie_throw": Vector2.ZERO, "stand": Vector2.ZERO, "aim": Vector2.ZERO, "reload": Vector2.ZERO, "reload_empty": Vector2.ZERO}
+		"lie_down": Vector2.ZERO, "crawl": Vector2(0, 1), "lie_throw": Vector2.ZERO, "stand": Vector2.ZERO, "aim": Vector2.ZERO, "reload": Vector2.ZERO, "reload_empty": Vector2.ZERO,
+		"go_jump": Vector2(0, 1), "go_slide": Vector2(0, 1), "hit": Vector2.ZERO}
 const CELL := Vector2i(300, 300)
+
+var gun := ""  ## instead of the side's own rifle
+
 
 ## Plays whatever command it is given.
 class Puppet:
@@ -41,7 +46,10 @@ func _ready() -> void:
 	sun.shadow_enabled = true
 	add_child(sun)
 	for what: String in (args if args else ALL):
-		await film(what, out, side)
+		if what.begins_with("gun="):
+			gun = what.trim_prefix("gun=")
+		else:
+			await film(what, out, side)
 	get_tree().quit()
 
 
@@ -91,6 +99,12 @@ func film(what: String, out: String, side: String) -> void:
 	var a := m.add_soldier("Voss", 0, false, WeaponStats.from_table(Sides.ALL[side].rifle))
 	var b := m.add_soldier("Foe", 1, false)
 	b.spawn({"back": Vector3(0, 0, 15), "side": Vector3(15, 0, 0)}.get(what, Vector3(0, 0, -15)), PI)
+	if gun:
+		var other := WeaponStats.from_table(gun)
+		if Armory.sidearm(gun):
+			a.next_sidearm = other
+		else:
+			a.next_weapon = other
 	a.spawn(Vector3(0, 2.2 if what == "air" else 0.0, 0), 0.0)
 	var p := Puppet.new()
 	m.brains[a] = p
@@ -112,7 +126,8 @@ func film(what: String, out: String, side: String) -> void:
 	p.cmd.move = Vector2(0, 1) if running else Vector2.ZERO
 	if what in MOVES:
 		p.cmd.move = MOVES[what]
-	p.cmd.sprint = what in ["run_shot", "go_sprint"]
+	p.cmd.slot = int(gun != "" and Armory.sidearm(gun))
+	p.cmd.sprint = what in ["run_shot", "go_sprint", "go_slide"]
 	p.cmd.crouch = what in ["crouch", "go_crouch"]
 	p.cmd.aim = what in ["aim", "go_aim_left"]
 	p.cmd.prone = what in ["crawl", "lie_throw", "lie_shot", "lie_head"]
@@ -131,7 +146,7 @@ func film(what: String, out: String, side: String) -> void:
 	var count := 20
 	var every := 3 if throwing or what in MOVES and not what.begins_with("reload") and what != "stand" else 6
 	if what.begins_with("reload"):
-		a.state.ammo = 0 if what == "reload_empty" else 7
+		a.state.ammo = 0 if what == "reload_empty" else 2
 	for tick in count * every:
 		if throwing:
 			p.cmd.grenade = tick < (2 if what == "tap" else 36)
@@ -145,6 +160,10 @@ func film(what: String, out: String, side: String) -> void:
 			if what == "go_stop" and tick > 12:
 				p.cmd.move = Vector2.ZERO
 			p.cmd.reload = what.begins_with("reload") and tick == 3
+			p.cmd.jump = what == "go_jump" and tick == 6
+			p.cmd.slide = what == "go_slide" and tick == 6
+			if what == "hit" and tick == 6:
+				m.apply_damage(a, b, 20, false, "shot")
 			p.cmd.fire = what == "aim" and tick in [9, 10]
 		elif tick == 3:
 			var from := a.global_position + Vector3(0, .1, -1.6)
@@ -172,7 +191,7 @@ func film(what: String, out: String, side: String) -> void:
 	var sheet := Image.create(w * per_row, CELL.y * ceili(shots.size() / float(per_row)), false, Image.FORMAT_RGB8)
 	for i in shots.size():
 		sheet.blit_rect(shots[i], Rect2i(0, 0, w, CELL.y), Vector2i(i % per_row * w, i / per_row * CELL.y))
-	sheet.save_jpg("%s/%s_%s.jpg" % [out, side, called.replace("#", "")], .85)
+	sheet.save_jpg("%s/%s_%s.jpg" % [out, side, (gun + "_" if gun else "") + called.replace("#", "")], .85)
 	RenderingServer.render_loop_enabled = true
 	m.level.free()
 	stage.free()

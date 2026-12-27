@@ -26,6 +26,7 @@ and `PLACES` in `scripts/view/rifle_model.gd` says where hands, sights and attac
 | `data/supplies.json` | What else money buys, with every price: smoke and flash grenades, finishes, stars, soldier gear and boosts. |
 | `data/tuning.json` | Every movement number, how aiming, spread and recoil behave for all guns, how loud and strong the feedback is, and how respawns and bots behave (`match`), and the rewards for kills in a row (`streaks`). |
 | `data/moves.json` | How recorded people moved. Made by `tools/make_moves.py`; do not edit it. |
+| `models/motions.res` | Mixamo's recordings of whole soldiers. Not in this repository, because they may not be passed on; made by `tools/make_motions.tscn`. |
 | `data/credits.json` | The artists shown on the Credits screen. |
 | `scripts/profile.gd` | The player's money, rifles, levels, fittings and whatever else they bought, saved to `user://profile.json`. |
 
@@ -52,6 +53,15 @@ Z lies down and gets up again; C goes from lying to crouching; Space and Shift g
 - `BipodModel` keeps the feet where they were put down and steps them after the gun. All of it but the mounting itself is only for show.
 
 ## How soldiers move
+
+`Motions` (`scripts/view/motions.gd`) mixes whole-body recordings of people with a gun, from Mixamo: standing, eight ways of walking, running, sprinting and crouching, turning on the spot, jumping, landing, reloading and being hit. Mixamo allows them in a finished game but not passing them on, so they are **not in this public repository**: `models/motions.res` is ignored by git, and must stay so. Without it, or with `recorded_soldiers` set to `false` under `feedback` in the tuning file, soldiers move as described under `Moves` below. `tools/make_motions.gd` says which packs to download and makes the file:
+
+    godot --headless --path . res://tools/make_motions.tscn -- <folder with the packs>
+
+- `SoldierView._share_out` says how much of the body follows `Motions`. Lying down, sliding, climbing, throws, the rocket launcher and loading a pistol or single shells do not; they stay as they are worked out in `SoldierView`, and one runs into the other.
+- The legs are set apart from where the soldier looks: they turn after him when he runs, and in quarter turns when he stands. A stride goes as fast as the ground passes, and standing feet stay where they are.
+- Nobody recorded held a real gun. It is put in the right hand, turned as that hand has turned since the recording of someone aiming. Aimed or fired it points exactly where the soldier looks. `RELOAD_IN` ties the recorded reload to `WeaponStats.loaded_at`.
+- A soldier who is hurt and lives flinches. The host tells everyone (`flinched`). It is only for show: it changes neither aim nor where bullets hit.
 
 `Moves` (`scripts/view/moves.gd`) mixes recordings of real people: walks, runs and sidesteps, someone standing, someone with a long gun at the shoulder, and a hand going to the belt and back. They are in `data/moves.json`, made by `tools/make_moves.py` from a few files of the free Carnegie Mellon motion capture database; the tool says which and where from. It is all for show: the rules never read it.
 
@@ -270,7 +280,7 @@ What a frame costs, for each graphics level (run it before and after any visual 
 
 `BENCH_AT=corner,wall` before it tries only those viewpoints.
 
-Many bodies falling at once, checked for how they end up, and strips of pictures of a throw, a death or a way of moving (`go_run`, `go_left`, `reload` and so on, listed in `tests/motion.gd`):
+Many bodies falling at once, checked for how they end up, and strips of pictures of a throw, a death or a way of moving (`go_run`, `go_left`, `reload` and so on, listed in `tests/motion.gd`; `gun=<id>` before them changes the gun):
 
     godot --headless --fixed-fps 60 --path . res://tests/falls.tscn
     godot --path . --fixed-fps 60 --resolution 480x270 res://tests/motion.tscn -- <folder> [russia] [throw eyes_throw shot blast ...]
@@ -296,7 +306,7 @@ Stills of the running game, named after the shots in `tests/shots.gd`. `SHOT_QUA
 
 ## Build the Mac app
 
-Install the 4.7.2 export templates in Godot, then:
+Install the 4.7.2 export templates in Godot and put `models/motions.res` in place (see [How soldiers move](#how-soldiers-move); `tools/sign-mac.sh` refuses a build without it), then:
 
     godot --headless --export-release macOS build/Contact-mac.zip
 

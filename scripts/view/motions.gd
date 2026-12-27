@@ -1,0 +1,408 @@
+class_name Motions
+extends RefCounted
+## Whole-body recordings of people with a gun, mixed into one pose for one soldier: standing, eight ways of
+## walking, running, sprinting and crouching, turning on the spot, jumping, reloading and being hit.
+## They are Mixamo's, which may be in a finished game but not passed on. So models/motions.res is not in the
+## public repository; without it soldiers move by Moves alone. tools/make_motions.gd says how to make it.
+
+const FILE := "res://models/motions.res"
+## What a pose holds: first of the hips and legs, then of the rest, whose places are measured from the hips.
+enum {HIPS, THIGH_L, THIGH_R, SHIN_L, SHIN_R, FOOT_L, FOOT_R, ARM_L, ARM_R, FORE_L, FORE_R, HAND_L, HAND_R, PLACES}
+enum {HIPS_TURN, FOOT_TURN_L, FOOT_TURN_R, CHEST_TURN, HEAD_TURN, GUN_TURN, TURNS}
+const LEGS := [0, ARM_L, 0, CHEST_TURN]  ## these places and turns, from and up to
+const UPPER := [ARM_L, PLACES, CHEST_TURN, TURNS]
+const ALL := [0, PLACES, 0, TURNS]
+const WAYS := ["forward", "forward left", "left", "backward left", "backward", "backward right", "right", "forward right"]
+const GAITS := ["walk ", "run ", "sprint ", "walk crouching "]
+enum {WALK, RUN, SPRINT, CROUCH}
+const BREATH := 2.1  ## seconds that standing takes to come round again
+const TURN_AT := .75  ## radians from where the legs point at which someone standing turns them
+const TURN_TIME := .62
+const HIT_TIME := .43
+const AIR_TIME := .20  ## from leaving the ground to hanging in the air
+const LAND_TIME := .36
+const TUCKED := .7  ## how much of the recorded jump's drawn-up legs is shown
+const STEP_TIME := .26  ## for a standing foot
+const RELOAD_END := .80  ## of the recording; after that they only stand
+const RELOAD_IN := .49  ## when the new magazine is in
+const DOWN := [.34, .87]  ## of a stride: when the left foot comes down, and the right
+
+static var _all := {}  ## name -> Motion
+static var _gaits: Array[Array] = []  ## gait -> way -> Motion
+static var _missing := false
+
+# The pose, in the space of someone who stands at the origin and whose body is turned as SoldierView's is.
+var pelvis := Transform3D.IDENTITY
+var chest := Basis.IDENTITY
+var head := Basis.IDENTITY
+var ankles := [Vector3.ZERO, Vector3.ZERO]
+var feet := [Basis.IDENTITY, Basis.IDENTITY]
+var knees := [Vector3.FORWARD, Vector3.FORWARD]  ## which way they point
+var gun := Basis.IDENTITY
+var wrists := [Vector3.ZERO, Vector3.ZERO]  ## from their shoulders
+var elbows := [Vector3.DOWN, Vector3.DOWN]
+var phase := 0.0  ## of the stride, 0 to 1
+
+var _pose := Pose.new()
+var _other := Pose.new()
+var _fresh := true
+var _legs_yaw := 0.0  ## where the legs point, in the world
+var _ways := PackedFloat32Array([0, 0, 0, 0, 0, 0, 0, 0])  ## shares of WAYS, which follow a moment late
+var _turn := -1.0  ## how far a turn on the spot has got, or -1
+var _turn_from := 0.0
+var _turn_shown := 0.0
+var _turning: Motion
+var _left := false
+var _stands := []  ## where each foot is, in the world: [place, turn, share of a step or -1, from, from turn]
+var _late := [Vector3.ZERO, Vector3.ZERO]  ## how far each foot still is behind when it lets go of the ground
+var _still := false
+var _hit := 9.0  ## seconds since
+var _jolt := Pose.new()  ## what being hit adds, which comes a moment late
+var _aloft := 0.0
+var _landed := 9.0
+var _shock := 0.0  ## how hard the landing was, 0 to 1
+var _sidearm := 0.0
+var _loading := 0.0
+var _loading_at := 0.0
+
+
+class Motion:
+	var seconds: float
+	var stride: float  ## metres covered in one go
+	var phase: float  ## where in it the left foot is highest above the right
+	var last: int
+	var places: Array[PackedVector3Array] = []
+	var turns: Array[Array] = []
+
+
+class Pose:
+	var at := PackedVector3Array()
+	var turns: Array[Quaternion] = []
+
+	func _init() -> void:
+		at.resize(PLACES)
+		turns.resize(TURNS)
+
+	## Goes `share` of the way to a moment of a recording, 0 to 1 along it.
+	func mix(m: Motion, along: float, share := 1.0, part := ALL) -> void:
+		var x := clampf(along, 0, 1) * m.last
+		var i := mini(int(x), m.last - 1)
+		var f := x - i
+		if share >= 1.0:
+			for k in range(part[0], part[1]):
+				at[k] = m.places[k][i].lerp(m.places[k][i + 1], f)
+			for k in range(part[2], part[3]):
+				turns[k] = (m.turns[k][i] as Quaternion).slerp(m.turns[k][i + 1], f)
+		elif share > .001:
+			for k in range(part[0], part[1]):
+				at[k] = at[k].lerp(m.places[k][i].lerp(m.places[k][i + 1], f), share)
+			for k in range(part[2], part[3]):
+				turns[k] = turns[k].slerp((m.turns[k][i] as Quaternion).slerp(m.turns[k][i + 1], f), share)
+
+	func blend(o: Pose, share: float, part := ALL) -> void:
+		if share <= .001:
+			return
+		for k in range(part[0], part[1]):
+			at[k] = at[k].lerp(o.at[k], share)
+		for k in range(part[2], part[3]):
+			turns[k] = turns[k].slerp(o.turns[k], share)
+
+
+## Whether there are recordings, and they are wanted. Reads them the first time.
+static func on() -> bool:
+	if not Tuning.feedback().recorded_soldiers or _missing:
+		return false
+	if _all.is_empty():
+		if not ResourceLoader.exists(FILE):
+			_missing = true
+			return false
+		var raw: Dictionary = load(FILE).get_meta("motions")
+		for name: String in raw:
+			var d: Dictionary = raw[name]
+			var m := Motion.new()
+			m.seconds = d.seconds
+			m.stride = d.stride
+			m.phase = d.phase
+			m.places.assign(d.places)
+			m.last = m.places[0].size() - 1
+			for row: PackedVector4Array in d.turns:
+				var turns: Array[Quaternion] = []
+				for v in row:
+					turns.append(Quaternion(v.x, v.y, v.z, v.w))
+				m.turns.append(turns)
+			_all[name] = m
+		for gait: String in GAITS:
+			_gaits.append(WAYS.map(func(way: String) -> Motion: return _all[gait + way]))
+	return true
+
+
+## They were doing something else, or not shown. What comes next starts afresh.
+func leave() -> void:
+	_fresh = true
+
+
+## Shot again before that is over, they are thrown back again from where they are.
+func flinch() -> void:
+	_hit = 0.0 if _hit > HIT_TIME else minf(_hit, .05)
+
+
+func land(speed: float) -> void:
+	_landed = 0.0
+	_shock = clampf(speed / 7.0, .25, 1.0)
+
+
+## True in the moment a foot comes down, given where the stride was before.
+func stepped(before: float) -> bool:
+	for at: float in DOWN:
+		if fposmod(at - before, 1.0) < fposmod(phase - before, 1.0):
+			return true
+	return false
+
+
+## Works the pose out anew. `v` is the soldier it is for, `pace` how fast they go over the ground to
+## the right and back, and `reload` how far along the recorded reload is, or -1.
+func step(delta: float, v: SoldierView, pace: Vector2, reload: float) -> void:
+	var st := v.soldier.state
+	var here := v.global_position
+	var going := v._going
+	var crouch := st.crouch_amount
+	var aim := _smooth(v._aim)
+	if _fresh:
+		_legs_yaw = st.yaw
+		_turn = -1.0
+		_turn_shown = 0.0
+		_still = false
+		_late = [Vector3.ZERO, Vector3.ZERO]
+		_stands = []
+		_hit = 9.0
+		_landed = 9.0
+		_loading = 0.0
+		_sidearm = 1.0 if v.rifle.pistol else 0.0
+	_hit += delta
+	_landed += delta
+	_sidearm = move_toward(_sidearm, 1.0 if v.rifle.pistol else 0.0, delta / .15)
+	_loading = move_toward(_loading, 1.0 if reload >= 0.0 and st.reload_left > .22 else 0.0, delta / .22)
+	if reload >= 0.0:
+		_loading_at = reload
+	_aloft = _aloft + delta if v._air > 0.0 else 0.0
+	var turning := _turn_legs(delta, going > .5, crouch, st.yaw)
+
+	# Standing, then what moves on top of that.
+	var breath := fposmod(v._age / BREATH, 1.0)
+	if going < 1.0:
+		_pose.mix(_all["idle"], breath, 1.0)
+		_pose.mix(_all["idle aiming"], breath, aim)
+		if crouch > .01:
+			_other.mix(_all["idle crouching"], breath)
+			_other.mix(_all["idle crouching aiming"], breath, aim)
+			_pose.blend(_other, crouch)
+		if turning > 0.0:
+			_pose.blend(_turned(), turning)
+	if going > 0.0:
+		_stride(delta, pace, crouch)
+		if going < 1.0:
+			_pose.blend(_other, _smooth(going))
+		else:
+			var spare := _pose
+			_pose = _other
+			_other = spare
+		_pose.mix(_all["idle aiming"], breath, aim * going * .7 * (1 - crouch), UPPER)
+		_pose.mix(_all["idle crouching aiming"], breath, aim * going * .7 * crouch, UPPER)
+	if _sidearm > 0.0:
+		_other.mix(_all["pistol idle"], fposmod(v._age / 1.33, 1.0), 1.0, UPPER)
+		var run: Motion = _all["pistol run"]
+		_other.mix(run, fposmod(phase + run.phase, 1.0), going * (1 - aim) * clampf(pace.length() / 4.0, 0, 1), UPPER)
+		_pose.blend(_other, _smooth(_sidearm), UPPER)
+	if v._air > 0.0:
+		var rising := clampf(_aloft / AIR_TIME, 0, 1)
+		if rising < 1.0:
+			_other.mix(_all["jump up"], lerpf(.62, 1, rising))
+		else:
+			_other.mix(_all["jump loop"], fposmod(_aloft, 1.0))
+		_pose.blend(_other, _smooth(v._air) * TUCKED, LEGS)
+		_pose.blend(_other, _smooth(v._air) * .5 * (1 - aim) * (1 - _sidearm), UPPER)
+	elif _landed < LAND_TIME:
+		var u := _landed / LAND_TIME
+		var give: float = _shock * (1 - .75 * going) * (1 - .6 * crouch) * smoothstep(0, .12, u) * (1 - smoothstep(.8, 1, u))
+		_other.mix(_all["jump down"], lerpf(.5, 1, u), 1.0, LEGS)
+		_pose.blend(_other, give, LEGS)
+	if _loading > 0.0:
+		_pose.mix(_all["reloading"], _loading_at, _smooth(_loading), UPPER)
+	if _hit < HIT_TIME * 1.5:
+		_recoil_from_hit(delta)
+	_lay_out(v, st, aim)
+	_plant(delta, here, going < .5 and turning <= 0.0 and v._air <= 0.0)
+	# From where the legs point to where the body is turned.
+	var across := Basis(Vector3.UP, angle_difference(v._body_yaw, _legs_yaw))
+	pelvis = Transform3D(across, Vector3.ZERO) * pelvis
+	chest = across * chest
+	head = across * head
+	gun = across * gun
+	for i in 2:
+		ankles[i] = across * ankles[i]
+		feet[i] = across * feet[i]
+		knees[i] = across * knees[i]
+		wrists[i] = across * wrists[i]
+		elbows[i] = across * elbows[i]
+	_fresh = false
+
+
+## Which way the legs point: where they look when going, and otherwise after them in turns on the spot.
+## Returns how much of such a turn to show.
+func _turn_legs(delta: float, going: bool, crouch: float, yaw: float) -> float:
+	if _turn >= 0.0:
+		_turn += delta / TURN_TIME
+	if going:  # a turn begun fades out
+		_legs_yaw = lerp_angle(_legs_yaw, yaw, 1 - exp(-delta * 14))
+		_turn_shown = move_toward(_turn_shown, 0.0, delta / .12)
+	else:
+		var off := angle_difference(_legs_yaw, yaw)
+		if _turn < 0.0 and absf(off) > TURN_AT:
+			_turn = 0.0
+			_turn_from = _legs_yaw
+			_left = off > 0
+			_turning = _all[("crouching " if crouch > .5 else "") + "turn 90 " + ("left" if _left else "right")]
+		if _turn >= 0.0:
+			_legs_yaw = lerp_angle(_legs_yaw, _turn_from + angle_difference(_turn_from, yaw) * _turn_done(), 1 - exp(-delta * 40))
+			_turn_shown = move_toward(_turn_shown, 0.0 if _turn > .85 else 1.0, delta / .10)
+	if _turn >= 1.0 or _turn_shown <= 0.0:
+		_turn = -1.0
+		_turn_shown = 0.0
+	return _smooth(_turn_shown)
+
+
+## How much of its quarter turn the recording has made.
+func _turn_done() -> float:
+	var x := clampf(_turn, 0, 1) * _turning.last
+	var i := mini(int(x), _turning.last - 1)
+	var hips: Array = _turning.turns[HIPS_TURN]
+	var now := lerp_angle(Basis(hips[i]).get_euler().y, Basis(hips[i + 1]).get_euler().y, x - i)
+	return clampf(absf(angle_difference(Basis(hips[0]).get_euler().y, now)) / (PI / 2), 0, 1)
+
+
+## The turn on the spot, with the turning itself taken out: _legs_yaw does that.
+func _turned() -> Pose:
+	_other.mix(_turning, _turn)
+	var back := Basis(Vector3.UP, _turn_done() * (PI / 2) * (-1 if _left else 1))
+	var q := back.get_rotation_quaternion()
+	for k in PLACES:
+		_other.at[k] = back * _other.at[k]
+	for k in TURNS:
+		_other.turns[k] = q * _other.turns[k]
+	return _other
+
+
+## Leaves the stride in _other.
+func _stride(delta: float, pace: Vector2, crouch: float) -> void:
+	var speed := pace.length()
+	var x := fposmod(atan2(-pace.x, -pace.y) / (PI / 4), 8.0)
+	var a := int(x) % 8
+	var f := smoothstep(0, 1, x - int(x))
+	var starts := _fresh or _ways[0] + _ways[1] + _ways[2] + _ways[3] + _ways[4] + _ways[5] + _ways[6] + _ways[7] < .1
+	for i in 8:
+		var want := 1 - f if i == a else f if i == (a + 1) % 8 else 0.0
+		_ways[i] = want if starts else move_toward(lerpf(_ways[i], want, 1 - exp(-delta * 13)), want, delta * .5)
+	var walk: float = _gaits[WALK][0].stride / _gaits[WALK][0].seconds
+	var run: float = _gaits[RUN][0].stride / _gaits[RUN][0].seconds
+	var sprint: float = _gaits[SPRINT][0].stride / _gaits[SPRINT][0].seconds
+	var jog := clampf((speed - walk) / (run - walk), 0, 1)
+	var fast := clampf((speed - run) / (sprint - run), 0, 1)
+	var gaits := [(1 - jog) * (1 - crouch), jog * (1 - fast) * (1 - crouch), fast * (1 - crouch), crouch]
+	var use: Array[Motion] = []
+	var shares := PackedFloat32Array()
+	var stride := 0.0
+	var sum := 0.0
+	for g in 4:
+		for i in 8:
+			var share: float = gaits[g] * _ways[i]
+			if share > .02:
+				use.append(_gaits[g][i])
+				shares.append(share)
+				stride += _gaits[g][i].stride * share
+				sum += share
+	phase = fposmod(phase + speed * delta / maxf(stride / sum, .4), 1.0)
+	var total := 0.0
+	for n in use.size():
+		total += shares[n]
+		_other.mix(use[n], fposmod(phase + use[n].phase, 1.0), shares[n] / total)
+
+
+## Being hit throws the chest and arms about, on top of whatever they do.
+func _recoil_from_hit(delta: float) -> void:
+	var m: Motion = _all["hit reaction"]
+	var soon := 1 - exp(-delta * 35)
+	_other.mix(m, _hit / HIT_TIME, 1.0, UPPER)
+	for k in range(ARM_L, PLACES):
+		_jolt.at[k] = _jolt.at[k].lerp((_other.at[k] - m.places[k][0]) * 1.6, soon)
+		_pose.at[k] += _jolt.at[k]
+	for k in range(CHEST_TURN, TURNS):
+		_jolt.turns[k] = _jolt.turns[k].slerp(_other.turns[k] * (m.turns[k][0] as Quaternion).inverse(), soon)
+		_pose.turns[k] = _jolt.turns[k] * _pose.turns[k]
+
+
+## From the recorded person to our soldier, who looks up, down and aside, leans and fires.
+func _lay_out(v: SoldierView, st: PlayerState, aim: float) -> void:
+	var twist := angle_difference(_legs_yaw, st.yaw)
+	var turned := Basis(Vector3.UP, twist)
+	var hips := Basis(_pose.turns[HIPS_TURN])
+	pelvis.basis = Basis(Vector3.UP, twist * .25) * hips
+	pelvis.origin = (_pose.at[THIGH_L] + _pose.at[THIGH_R]) / 2 - pelvis.basis * (SoldierBody.HIP * Vector3(0, 1, 1))
+	# The chest leans as the line from the hips to the shoulders does, and turns as the ribs do.
+	chest = Basis(_pose.turns[CHEST_TURN])
+	var line := ((_pose.at[ARM_L] + _pose.at[ARM_R]) / 2).normalized()
+	chest = Basis(Quaternion(chest * Vector3(0, .3979, .071).normalized(), line)) * chest
+	chest = Moves.turned(Vector3(v._tilt.y, 0, -v._tilt.x)) * chest
+	chest = turned * Basis(Vector3.RIGHT, st.pitch * .45 + v._recoil * .03) * chest
+	var ahead := turned * Basis(Vector3.RIGHT, st.pitch)
+	head = turned * Basis(Vector3.RIGHT, st.pitch * .8) * Basis(_pose.turns[HEAD_TURN])
+	head = head.orthonormalized().slerp(ahead * Basis(Vector3.BACK, -.12 * aim), (.5 + .3 * aim) * (1 - .6 * _loading))
+	var arms := turned * Basis(Vector3.RIGHT, st.pitch * .9)
+	gun = (arms * Basis(_pose.turns[GUN_TURN])).orthonormalized()
+	for i in 2:
+		wrists[i] = arms * (_pose.at[HAND_L + i] - _pose.at[ARM_L + i])
+		elbows[i] = arms * (_pose.at[FORE_L + i] - (_pose.at[ARM_L + i] + _pose.at[HAND_L + i]) / 2) + Vector3(0, -.03, 0)
+		ankles[i] = _pose.at[FOOT_L + i] + hips.x * (.013 if i else -.013)
+		feet[i] = Basis(_pose.turns[FOOT_TURN_L + i])
+		knees[i] = _pose.at[SHIN_L + i] - (_pose.at[THIGH_L + i] + _pose.at[FOOT_L + i]) / 2 + (feet[i] * Vector3.FORWARD + hips * Vector3.FORWARD) * .04
+
+
+## A standing foot stays where it is until it is too far from where it should be, and then steps there.
+func _plant(delta: float, here: Vector3, still: bool) -> void:
+	var turned := Basis(Vector3.UP, _legs_yaw)
+	var gone := _stands.is_empty() or here.distance_to(_stands[0][0]) > 1.6
+	for i in 2:
+		_late[i] = _stands[i][0] - here - turned * ankles[i] if _still and not still and not gone else _late[i] * exp(-delta * 16)
+	_still = still
+	if gone or not still:
+		if not still:
+			for i in 2:
+				ankles[i] += turned.inverse() * _late[i]
+		_stands = [0, 1].map(func(i: int) -> Array: return [here + turned * ankles[i], turned * feet[i], -1.0, null, null])
+	else:
+		var off := [0, 1].map(func(i: int) -> float: return (_stands[i][0] - here - turned * ankles[i]).length() + maxf(0, _stands[i][0].y - here.y - ankles[i].y) * 4)
+		var worse := 0 if off[0] > off[1] else 1
+		if off[worse] > .07 and _stands[0][2] < 0 and _stands[1][2] < 0:
+			_stands[worse] = [_stands[worse][0], _stands[worse][1], 0.0, _stands[worse][0], _stands[worse][1]]
+		for i in 2:
+			var f: Array = _stands[i]
+			var to: Vector3 = here + turned * ankles[i]
+			if f[2] >= 0:
+				f[2] += delta / STEP_TIME
+				var u := _smooth(minf(1, f[2]))
+				f[0] = f[3].lerp(to, u) + Vector3.UP * sin(u * PI) * .06
+				f[1] = (f[4] as Basis).orthonormalized().slerp((turned * feet[i]).orthonormalized(), u)
+				if f[2] >= 1:
+					f[2] = -1.0
+			else:  # the heel comes down where it is
+				f[0].y = lerpf(f[0].y, to.y, 1 - exp(-delta * 20))
+				f[1] = (f[1] as Basis).orthonormalized().slerp(Basis(Vector3.UP, (f[1] as Basis).get_euler().y), 1 - exp(-delta * 20))
+			ankles[i] = turned.inverse() * (f[0] - here)
+			feet[i] = turned.inverse() * f[1]
+	for i in 2:
+		feet[i] = feet[i].orthonormalized()
+		var low := minf((feet[i] * Vector3(0, -.14, .06)).y, (feet[i] * Vector3(0, -.14, -.17)).y)  # heel or toe
+		ankles[i].y = maxf(ankles[i].y, -low)
+
+
+func _smooth(x: float) -> float:
+	return x * x * (3 - 2 * x)

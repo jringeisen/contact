@@ -1,0 +1,118 @@
+extends Node
+## Makes models/motions.res, the whole-body recordings that Motions plays, out of Mixamo's FBX files.
+## Run: godot --headless --path . res://tools/make_motions.tscn -- <folder with the packs>
+##
+## The folder holds Mixamo's packs "Pro Rifle Pack", "Basic Shooter Pack" and "Pistol_Handgun Locomotion
+## Pack", downloaded as FBX with 30 frames a second. Mixamo allows its recordings in a finished game but not
+## passing them on, so neither the packs nor motions.res may be put in this public repository.
+##
+## Every recording becomes thirty poses a second, in the game's axes (-z ahead, x right): the places in
+## Motions.PLACES and the turns in Motions.TURNS away from someone standing with their arms out. Hips and legs
+## are in metres of our soldier and without the way covered; the arms are measured from the hips.
+
+const BONES := ["Hips", "LeftUpLeg", "RightUpLeg", "LeftLeg", "RightLeg", "LeftFoot", "RightFoot", "LeftArm", "RightArm", "LeftForeArm", "RightForeArm", "LeftHand", "RightHand"]
+const TURNED := ["Hips", "LeftFoot", "RightFoot", "Spine2", "Head", "RightHand"]
+const FLIP := Basis(Vector3(-1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, -1))  ## they face +z
+const LEG := .888  ## their leg, hip to ankle
+const FOOT := .0873  ## and their ankle's height above the ground
+const SCALE := (SoldierBody.THIGH + SoldierBody.SHIN) / LEG
+const WAYS := ["forward", "forward left", "left", "backward left", "backward", "backward right", "right", "forward right"]
+const RIFLE := ["idle", "idle aiming", "idle crouching", "idle crouching aiming", "turn 90 left", "turn 90 right",
+		"crouching turn 90 left", "crouching turn 90 right", "jump up", "jump loop", "jump down"]
+const BASIC := ["reloading", "hit reaction"]
+const PISTOL := ["pistol idle", "pistol run"]
+
+
+func _ready() -> void:
+	var args := OS.get_cmdline_user_args()
+	if args.is_empty():
+		push_error("which folder are the packs in?")
+		get_tree().quit(1)
+		return
+	var root := args[0]
+	var rifle := RIFLE.duplicate()
+	for gait: String in ["walk ", "run ", "sprint ", "walk crouching "]:
+		for way: String in WAYS:
+			rifle.append(gait + way)
+	var out := {}
+	# No gun was recorded. In the first pose of these the right hand holds one straight ahead.
+	for pack: Array in [["Pro Rifle Pack", rifle, "idle aiming"], ["Basic Shooter Pack", BASIC, "rifle aiming idle"], ["Pistol_Handgun Locomotion Pack", PISTOL, "pistol idle"]]:
+		var straight := _read("%s/%s/%s.fbx" % [root, pack[0], pack[2]], Quaternion.IDENTITY)
+		if straight.is_empty():
+			get_tree().quit(1)
+			return
+		var first: Vector4 = straight.turns[5][0]
+		var back := Quaternion(first.x, first.y, first.z, first.w).inverse()
+		for name: String in pack[1]:
+			var d := _read("%s/%s/%s.fbx" % [root, pack[0], name], back)
+			if d.is_empty():
+				get_tree().quit(1)
+				return
+			out[name] = d
+	var res := Resource.new()
+	res.set_meta("motions", out)
+	var failed := ResourceSaver.save(res, Motions.FILE, ResourceSaver.FLAG_COMPRESS)
+	print("%d recordings in %s" % [out.size(), Motions.FILE])
+	get_tree().quit(failed)
+
+
+func _read(path: String, back: Quaternion) -> Dictionary:
+	var doc := FBXDocument.new()
+	var state := FBXState.new()
+	if doc.append_from_file(path, state) != OK:
+		push_error("cannot read " + path)
+		return {}
+	var scene := doc.generate_scene(state, 60.0)
+	var sk: Skeleton3D = scene.find_children("*", "Skeleton3D", true, false)[0]
+	var player: AnimationPlayer = scene.find_children("*", "AnimationPlayer", true, false)[0]
+	var a := player.get_animation("mixamo_com")
+	var tracks := {}
+	for t in a.get_track_count():
+		tracks[[sk.find_bone(str(a.track_get_path(t)).get_slice(":", 1)), a.track_get_type(t)]] = t
+	var rest: Array[Quaternion] = []
+	for b in sk.get_bone_count():
+		rest.append(sk.get_bone_global_rest(b).basis.get_rotation_quaternion())
+	var n := roundi(a.length * 30) + 1
+	var places: Array[PackedVector3Array] = []
+	places.resize(BONES.size())
+	var turns: Array[PackedVector4Array] = []
+	turns.resize(TURNED.size())
+	for k in n:
+		var at := minf(k / 30.0, a.length)
+		var all: Array[Transform3D] = []
+		for b in sk.get_bone_count():
+			var q := sk.get_bone_rest(b).basis.get_rotation_quaternion()
+			var p := sk.get_bone_rest(b).origin
+			if tracks.has([b, Animation.TYPE_ROTATION_3D]):
+				q = a.rotation_track_interpolate(tracks[[b, Animation.TYPE_ROTATION_3D]], at)
+			if tracks.has([b, Animation.TYPE_POSITION_3D]):
+				p = a.position_track_interpolate(tracks[[b, Animation.TYPE_POSITION_3D]], at)
+			var up := sk.get_bone_parent(b)
+			var own := Transform3D(Basis(q), p)
+			all.append(own if up < 0 else all[up] * own)
+		for i in BONES.size():
+			places[i].append(FLIP * all[sk.find_bone("mixamorig_" + BONES[i])].origin)
+		for i in TURNED.size():
+			var b := sk.find_bone("mixamorig_" + TURNED[i])
+			var turn := (FLIP * Basis(all[b].basis.get_rotation_quaternion() * rest[b].inverse()) * FLIP).get_rotation_quaternion()
+			if i == 5:
+				turn *= back
+			turns[i].append(Vector4(turn.x, turn.y, turn.z, turn.w))
+	scene.free()
+
+	var way := (places[0][-1] - places[0][0]) * Vector3(1, 0, 1)
+	if way.length() < .5:  # stays where it is
+		way = Vector3.ZERO
+	for k in n:
+		var hips := places[0][k]
+		for i in BONES.size():
+			if i >= 7:
+				places[i][k] -= hips
+			else:
+				var p := places[i][k] - way * k / (n - 1)
+				places[i][k] = Vector3(p.x * SCALE, (p.y - FOOT) * SCALE + SoldierBody.ANKLE.y, p.z * SCALE)
+	# Where in the recording the left foot is highest above the right, so that all strides can go in step.
+	var wave := Vector2.ZERO
+	for k in n - 1:
+		wave += Vector2.from_angle(-TAU * k / (n - 1)) * (places[5][k].y - places[6][k].y)
+	return {"seconds": a.length, "stride": way.length() * SCALE, "phase": -wave.angle() / TAU, "places": places, "turns": turns}

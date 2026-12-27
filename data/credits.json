@@ -137,5 +137,5 @@
   }
  ],
  "surfaces": "The levels use photographed surfaces from Poly Haven (public domain, CC0), by Jenelle van Heerden, Sergej Majboroda, Rob Tuytel, Amal Kumar, Dimitrios Savva, Rico Cilliers, Charlotte Baglioni and colormass.  polyhaven.com",
- "motion": "The soldiers' movement was made with data obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217."
+ "motion": "Soldiers move by recordings from Adobe Mixamo. Some of their movement was made with data obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217."
 }

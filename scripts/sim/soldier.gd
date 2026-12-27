@@ -6,6 +6,7 @@ extends CharacterBody3D
 signal fired(from: Vector3, hits: Array)
 signal kicked(up: float, side: float)  ## radians; whoever aims decides how to apply it
 signal damaged(amount: float, from: Vector3)
+signal flinched  ## hurt by someone, as everyone sees it
 signal landed(speed: float)
 signal reload_started(empty: bool)
 signal dry_fired
@@ -789,6 +790,7 @@ func take_damage(amount: float, from: Vector3) -> bool:
 	state.since_damage = 0.0
 	damaged.emit(amount, from)
 	if state.health > 0.0:
+		flinched.emit()
 		return false
 	state.health = 0.0
 	state.alive = false

@@ -2,3 +2,5 @@
 build/
 *.import.tmp
 __pycache__/
+# Mixamo recordings, which may not be passed on: see tools/make_motions.gd
+models/motions.res
