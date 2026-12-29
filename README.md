@@ -120,6 +120,15 @@ Every level is drawn with photographed surfaces and light that was worked out be
 - `tools/make_scanned.py` downloads the photographs from Poly Haven (CC0) and makes `textures/scanned/`. New files there need the import settings of the others: VRAM compression, mipmaps, and for normals `normal_map=1`.
 - With OpenGL a shader gets colours as sRGB and `ALBEDO` must be sRGB too, hence `to_linear` and `from_linear`.
 
+## Worn walls and streets
+
+`Wear` (`scripts/level/wear.gd`) lays cracks, leaks, stains, potholes, patches and tyre marks on concrete, brick, plaster and asphalt. It is only for show, and works without any marks by hand.
+
+- `LevelBuilder.box` tells it of every box. After `_build`, `spread` picks the places: leaks start at upper edges and sills, stains sit at the foot of walls, and road damage is spread over the ground. `WALLS` and `FLOORS` say how much of each, and a level's `worn` turns all of it up or down (0 for none). The places depend only on the level's id and what is built in it, so they are the same on every computer.
+- Each piece is cut to the faces it lies on, so none hangs over a window or an edge. It lies 3 mm off the surface with render priority -2, under bullet marks. The meshes are in the group `overlay`, for code that looks for the wall itself.
+- `wear.gdshader` multiplies them over the finished picture instead of lighting them again. It costs 4 to 13% of a frame on the software renderer, so Low graphics go without. The baked light need not be worked out again. OpenGL cannot do it that way, so there they are blended as partly clear black.
+- `tools/make_wear.py` cuts the cracks and growth out of photographs (Poly Haven, CC0) and works out the rest, into one picture, `textures/wear/wear.png`. It needs `numpy`, `scipy` and `pillow`. `CELLS` there and in `Wear` must agree.
+
 ## Photographed objects
 
 The crates, barrels, barriers, furniture, market goods and clutter in the levels are photographed objects from Poly Haven (CC0).

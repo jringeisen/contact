@@ -23,6 +23,8 @@ var circle := Vector3(33, 21, 21)  ## the attack helicopter's round: half its le
 var haze := .008  ## how thick the lit air is on High; thinner suits a level with long views
 var lane := 12.0  ## where the outer lanes begin, in z; bots and respawns spread over all three
 
+var worn := 1.0  ## how many cracks, leaks and stains there are
+
 var spawns := [[], []]  ## Transform3D for each team, at its own end; at least six
 var patrol_points: PackedVector3Array = []  ## where bots go when they know of nobody
 var points: Array = []  ## [middle, radius] of A, B and C, to capture; A nearest to team 0
@@ -74,8 +76,10 @@ func _ready() -> void:
 	scanned = ScannedArea.make(id, half)
 	_surfaces()
 	b = LevelBuilder.new(self)
+	b.wear = Wear.new(self)
 	props = Props.new(self, scanned)
 	_build()
+	b.wear.spread(worn)
 	b.finish()
 	props.finish()
 	_bounds()
