@@ -25,6 +25,16 @@ func mouse(button: MouseButton, down: bool) -> void:
 	Input.parse_input_event(e)
 
 
+## Ctrl and a left click, the way Godot reports them on a Mac.
+func ctrl_click(down: bool, others := 0) -> void:
+	var e := InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_RIGHT
+	e.pressed = down
+	e.ctrl_pressed = true
+	e.button_mask = others | (MOUSE_BUTTON_MASK_LEFT if down else 0)
+	Input.parse_input_event(e)
+
+
 func look(by: Vector2) -> void:
 	var e := InputEventMouseMotion.new()
 	e.relative = by
@@ -49,6 +59,9 @@ func ticks(n: int) -> void:
 
 
 func _ready() -> void:
+	if not FileAccess.file_exists(Settings.PATH):
+		check(Settings.toggle_aim, "one right click aims, for an Apple mouse, unless set otherwise")
+	Settings.toggle_aim = false
 	Profile.path = "user://test_controls.json"
 	DirAccess.remove_absolute(Profile.path)
 	Profile.load_from_disk()
@@ -131,9 +144,9 @@ func _ready() -> void:
 	check(p.state.crouch_amount == 1.0, "C crouches")
 	key(KEY_C, true); key(KEY_C, false)
 	await ticks(20)
-	key(KEY_Z, true); key(KEY_Z, false)
+	key(KEY_CTRL, true); key(KEY_CTRL, false)
 	await ticks(45)
-	check(p.state.prone_amount == 1.0, "Z lies down")
+	check(p.state.prone_amount == 1.0, "Ctrl lies down")
 	key(KEY_C, true); key(KEY_C, false)
 	await ticks(40)
 	check(p.state.prone_amount == 0.0 and p.state.crouch_amount == 1.0, "C comes up to a crouch")
@@ -200,6 +213,7 @@ func _ready() -> void:
 	mouse(MOUSE_BUTTON_LEFT, true)
 	await ticks(40)
 	var climbed := p.state.pitch - pitch
+	check(p.state.aim_amount == 1.0, "still aiming with both buttons held")
 	mouse(MOUSE_BUTTON_LEFT, false)
 	check(p.state.ammo < 25 and climbed > .02, "left click fires; recoil climbs %.1f degrees" % rad_to_deg(climbed))
 	await ticks(40)
@@ -208,6 +222,7 @@ func _ready() -> void:
 	key(KEY_R, true); key(KEY_R, false)
 	await ticks(140)
 	check(p.state.ammo == 30, "R reloads")
+	await _aim_ways(p)
 	key(KEY_2, true); key(KEY_2, false)
 	await ticks(35)
 	check(p.weapon.id == "glock" and game.view.rifle.id == "glock" and game.view.rifle.visible, "2 draws the pistol")
@@ -223,10 +238,10 @@ func _ready() -> void:
 	await ticks(5)
 	check(p.state.action == PlayerState.Act.MELEE, "V strikes")
 	await ticks(50)
-	key(KEY_G, true)
+	key(KEY_E, true)
 	await ticks(60)
-	check(p.state.action == PlayerState.Act.COOK and game.view._throw_arm.visible, "holding G holds the grenade")
-	key(KEY_G, false)
+	check(p.state.action == PlayerState.Act.COOK and game.view._throw_arm.visible, "holding E holds the grenade")
+	key(KEY_E, false)
 	await ticks(5)
 	check(p.state.grenades == 2 and game.current.grenades.is_empty(), "letting go swings the arm first")
 	await ticks(8)
@@ -333,3 +348,47 @@ func _ready() -> void:
 	check(game.current.score == [0, 0] and not game.menu.visible, "Play again starts fresh")
 	print("%d failures" % failures)
 	get_tree().quit(1 if failures else 0)
+
+
+## The Aim setting, and firing with Ctrl held.
+func _aim_ways(p: Soldier) -> void:
+	var before := Settings.toggle_aim
+	Settings.toggle_aim = true
+	mouse(MOUSE_BUTTON_RIGHT, true); mouse(MOUSE_BUTTON_RIGHT, false)
+	await ticks(25)
+	check(p.state.aim_amount == 1.0, "Aim on Click: one right click keeps aiming")
+	mouse(MOUSE_BUTTON_LEFT, true)
+	await ticks(10)
+	mouse(MOUSE_BUTTON_LEFT, false)
+	await ticks(5)
+	check(p.state.ammo < 30 and p.state.aim_amount == 1.0, "a left click then fires, still aiming")
+	mouse(MOUSE_BUTTON_RIGHT, true); mouse(MOUSE_BUTTON_RIGHT, false)
+	await ticks(25)
+	check(p.state.aim_amount == 0.0, "the next right click stops aiming")
+	mouse(MOUSE_BUTTON_RIGHT, true); mouse(MOUSE_BUTTON_RIGHT, false)
+	await ticks(25)
+	key(KEY_SHIFT, true); key(KEY_SHIFT, false)
+	await ticks(25)
+	check(p.state.aim_amount == 0.0, "and so does Shift")
+	Settings.toggle_aim = false
+	var had := p.state.ammo
+	ctrl_click(true)
+	await ticks(10)
+	check(p.state.ammo < had and p.state.aim_amount == 0.0, "Ctrl and a left click fires, and does not aim")
+	ctrl_click(false)
+	await ticks(5)
+	had = p.state.ammo
+	await ticks(15)
+	check(p.state.ammo == had, "letting go stops firing")
+	mouse(MOUSE_BUTTON_RIGHT, true)
+	await ticks(25)
+	ctrl_click(true, MOUSE_BUTTON_MASK_RIGHT)
+	await ticks(10)
+	ctrl_click(false, MOUSE_BUTTON_MASK_RIGHT)
+	await ticks(10)
+	check(p.state.ammo < had and p.state.aim_amount == 1.0, "the same while aiming fires and keeps aiming")
+	mouse(MOUSE_BUTTON_RIGHT, false)
+	await ticks(25)
+	check(p.state.aim_amount == 0.0, "letting go of right stops aiming")
+	Settings.toggle_aim = before
+	p.state.ammo = 30

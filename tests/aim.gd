@@ -48,6 +48,7 @@ func sight_off() -> float:
 
 
 func _ready() -> void:
+	Settings.toggle_aim = false
 	process_priority = 1000
 	Profile.path = "user://test_aim.json"
 	Profile.reset()

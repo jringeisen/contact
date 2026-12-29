@@ -588,7 +588,7 @@ func _draw_ammo(st: PlayerState) -> void:
 	if st.specials:
 		var at := p + Vector2(-8 - st.grenades * 26 - 10, -106)
 		_can_icon(at, 8, Color(INK, .9), soldier.special_kind() == "flash")
-		_text(at + Vector2(-16, 7), "F", 15, Color(INK, .7), HORIZONTAL_ALIGNMENT_RIGHT, true)
+		_text(at + Vector2(-16, 7), "Q", 15, Color(INK, .7), HORIZONTAL_ALIGNMENT_RIGHT, true)
 	if st.reloading():
 		var w := 130.0
 		var at := Vector2(size.x / 2 - w / 2, size.y / 2 + 70)

@@ -8,6 +8,7 @@ const QUALITY_NAMES := ["Low", "Medium", "High"]
 const FRAME_RATES := [30, 60, 120]
 
 var sensitivity := 1.0
+var toggle_aim := true  ## a right click aims until the next one, which an Apple mouse needs; otherwise only while it is held
 var fov := 90.0  ## horizontal degrees on a 16:9 screen
 var volume := 0.8
 var quality := 1
@@ -50,5 +51,5 @@ func apply() -> void:
 
 
 func _keys() -> Array:
-	return ["sensitivity", "fov", "volume", "quality", "max_fps", "steady", "side", "level", "mode", "enemies", "teammates", "bot_skill",
+	return ["sensitivity", "toggle_aim", "fov", "volume", "quality", "max_fps", "steady", "side", "level", "mode", "enemies", "teammates", "bot_skill",
 		"player_name", "together", "bots_each"]

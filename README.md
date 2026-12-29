@@ -30,6 +30,13 @@ and `PLACES` in `scripts/view/rifle_model.gd` says where hands, sights and attac
 | `data/credits.json` | The artists shown on the Credits screen. |
 | `scripts/profile.gd` | The player's money, rifles, levels, fittings and whatever else they bought, saved to `user://profile.json`. |
 
+## Controls
+
+`LocalInput` holds every key. They follow the PC defaults of Call of Duty: right click aims, left click fires, C crouches or slides, Ctrl lies down, E throws a grenade, Q smoke or flash, V strikes, R reloads, 3 to 6 call in rewards. Z, G and F, the keys before 0.26.0, still work for lying down and the two grenades.
+
+- "Aim" is set to "Click" at first: one right click aims until the next one, or until Shift. Apple's Magic Mouse cannot hold right while clicking left, so it needs this. "Hold" aims only while right is held, as Call of Duty does at first.
+- macOS turns Ctrl and a left click into a right click. `LocalInput._button` turns it back, so firing works while Ctrl is held.
+
 ## Movement, gunplay and tuning
 
 `scripts/sim/mover.gd` holds sprinting, sliding, thrust jumps, wall runs and mantling. What it remembers between ticks is listed in `PlayerState.MOVEMENT`, so that a tick can be played again online.
@@ -173,7 +180,7 @@ The RPG-7 is carried in the pistol's place. Its numbers are in `data/weapons.jso
 - **Finishes and stars** are part of a gun's build (`finish`, `stars`) and change nothing about how it shoots. `Materials.finished` paints a gun, and leaves sights and attachments as they are. A star costs more each time (`prestige`), and takes the gun back to level 1 without its fittings.
 - **Soldier gear** has no models of its own. `GearView` cuts the helmet and the lower face out of the soldier's own mesh, moves the pieces out a little and colours them. A new soldier model needs its heights there. Look at both sides with `lineup`.
 - **Boosts** last one round and are used up when it starts. They are the one thing for sale that makes someone stronger; Jon chose that knowingly.
-- **Smoke and flash** (F) take the place of one frag, and are paid for as they are thrown. Bots do not throw them.
+- **Smoke and flash** (Q) take the place of one frag, and are paid for as they are thrown. Bots do not throw them.
 - `Smoke` is a ball cut off by the walls round it. It depends only on where and when it began, so only that is sent. `Smoke.hides` decides for bots and the helicopter, and `SmokeView` draws the same shape. Bots fire into it for a moment, then look elsewhere.
 - `PlayerState.blind` is the time left of a flash. The host decides who is blinded. A blinded bot backs off without firing.
 
