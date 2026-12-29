@@ -414,3 +414,36 @@ func _cars() -> void:
 	deaths.clear()
 	game.hurt_car(c, 5000, gunner)
 	check(c.gone and deaths.size() >= 1 and deaths[0][2] == "car_blast" and deaths[0][1] == gunner, "one shot to pieces takes its people with it")
+
+
+## Whether bots can get everywhere: from the town to each named place, and to everything lying about.
+func _nav() -> void:
+	await start(4)
+	var waited := Time.get_ticks_msec()
+	while not level.walkable() and Time.get_ticks_msec() - waited < 20000:
+		await ticks(5)
+	print("#     ready after %d ms" % (Time.get_ticks_msec() - waited))
+	var map := get_world_3d().navigation_map
+	check((load(level.get("WAYS") if level.get("WAYS") else "res://models/island_ways.res") as Ways).stamp == Ways.stamp_of(level), "the ways were worked out for the island as it is; if not, run tools/bake_ways.tscn")
+	check(level.walkable(), "from the town to the harbor")
+	var names := level.names()
+	var from: Vector3 = names[0][1]
+	var slowest := 0.0
+	var all := 0.0
+	var lost := []
+	for n: Array in names.slice(1):
+		var began := Time.get_ticks_usec()
+		var path := NavigationServer3D.map_get_path(map, from, n[1], true)
+		var took := (Time.get_ticks_usec() - began) / 1000.0
+		slowest = maxf(slowest, took)
+		all += took
+		var end: Vector3 = path[-1] if path else Vector3.INF
+		if Vector2(end.x - n[1].x, end.z - n[1].z).length() > 6.0:
+			lost.append([n[0], end.snappedf(.1), n[1]])
+	check(lost.is_empty(), "every place can be walked to from the town; a way takes %.1f ms, %.1f at most %s" % [all / (names.size() - 1), slowest, lost])
+	lost = []
+	for p: Vector3 in level.loot_spots:
+		var path := NavigationServer3D.map_get_path(map, from, p, true)
+		if path.is_empty() or path[-1].distance_to(p) > 1.6:
+			lost.append([p.snappedf(.1), path[-1].snappedf(.1) if path else Vector3.INF])
+	check(lost.size() < level.loot_spots.size() * .04, "%d of %d places where things lie cannot be walked to %s" % [lost.size(), level.loot_spots.size(), lost.slice(0, 80)])

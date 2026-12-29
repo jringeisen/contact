@@ -157,6 +157,11 @@ func homeward(at: Vector3) -> Vector3:
 	return (Vector3(-at.x, 0, -at.z)).normalized()
 
 
+## The names on the map: [name, where].
+func names() -> Array:
+	return []
+
+
 func on_road(_at: Vector3) -> bool:
 	return true
 

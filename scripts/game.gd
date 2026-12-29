@@ -252,6 +252,10 @@ func _begin(info: Dictionary) -> void:
 		field = RoyaleView.new()
 		field.setup(current, player, view, effects)
 		_round.add_child(field)
+		var own := SoldierView.new()  # seen from behind while driving
+		own.own = true
+		own.setup(player, effects, current.sides[player.state.team])
+		_round.add_child(own)
 		current.royale.armed.connect(func(s: Soldier, slot: int) -> void:
 			if s == player:
 				input.want_slot(slot)
@@ -306,7 +310,7 @@ func _begin(info: Dictionary) -> void:
 	_round.add_child(ground)
 	current.point_changed.connect(_on_point_changed)
 	hud = Hud.new()
-	hud.setup(current, player, view.camera, input)
+	hud.setup(current, player, view, input)
 	frame_info.watch(current, player, input, view)
 	_ui.add_child(hud)
 	_ui.move_child(hud, 0)

@@ -1,6 +1,7 @@
 shader_type spatial;
 // The sea round Gannet Island. Two layers of ripples cross each other.
 
+uniform vec4 haze : source_color = vec4(0.68, 0.75, 0.82, 1.0); // of the sky at the horizon, which the far sea fades into
 uniform sampler2D ripples : hint_normal, filter_linear_mipmap, repeat_enable;
 
 #include "res://scripts/view/colours.gdshaderinc"
@@ -20,5 +21,11 @@ void fragment() {
 	NORMAL_MAP_DEPTH = 0.7;
 	ALBEDO = from_linear(vec3(0.035, 0.115, 0.135));
 	ROUGHNESS = 0.12;
-	SPECULAR = 0.6;
+	SPECULAR = 0.45;
+	float far = length(VERTEX);
+	vec3 air = haze.rgb;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	air *= 0.80; // OpenGL draws the same colour brighter here than in the sky
+#endif
+	FOG = vec4(air, max(1.0 - exp(-far * 0.0007), smoothstep(250.0, 980.0, far)));
 }

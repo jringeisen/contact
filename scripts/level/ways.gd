@@ -1,0 +1,35 @@
+class_name Ways
+extends Resource
+## Where bots can walk on a level too large to work that out when it is built: a navigation mesh for each
+## square of it, made by tools/bake_ways.tscn. Make them again whenever something solid on the level changes;
+## `stamp` tells tests/royale whether that was forgotten.
+
+const SQUARE := 80.0
+
+@export var sections: Array[NavigationMesh] = []
+@export var stamp := 0
+
+
+## A number that follows from everything solid on the level that people walk against.
+static func stamp_of(level: Level) -> int:
+	var all := []
+	for body in level.find_children("*", "StaticBody3D", true, false):
+		if not body.collision_layer & Soldier.LAYER_WORLD:
+			continue
+		for c in body.get_children():
+			if c is CollisionShape3D:
+				var at: Transform3D = level.global_transform.affine_inverse() * c.global_transform
+				var size: Variant = c.shape.size if c.shape is BoxShape3D else c.shape.get_class()
+				all.append(hash([at.origin.snappedf(.05), at.basis.z.snappedf(.05), size]))
+	all.sort()
+	return hash(all)
+
+
+## One region for each square, to be put under the level.
+func regions() -> Array[NavigationRegion3D]:
+	var out: Array[NavigationRegion3D] = []
+	for mesh in sections:
+		var r := NavigationRegion3D.new()
+		r.navigation_mesh = mesh
+		out.append(r)
+	return out

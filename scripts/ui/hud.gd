@@ -46,10 +46,14 @@ var _time := 0.0
 var _font: Font
 var _bold: FontVariation = FontVariation.new()
 var _cramped := 0.0  ## how long they have been trying to lie down where there is no room
+var _view: FirstPersonView
+var _map: Control  ## of the whole level, in Closing Ground
 var _down := 0.0  ## how much lower the messages start, to clear the points
 
 
-func setup(p_match: Match, s: Soldier, cam: Camera3D, p_input: LocalInput) -> void:
+func setup(p_match: Match, s: Soldier, view: FirstPersonView, p_input: LocalInput) -> void:
+	_view = view
+	var cam := view.camera
 	game = p_match
 	soldier = s
 	camera = cam
@@ -71,8 +75,10 @@ func setup(p_match: Match, s: Soldier, cam: Camera3D, p_input: LocalInput) -> vo
 		if victim == soldier:
 			_killer_card = Ranks.card_of(killer) if killer != soldier else {}
 			_killer_stars = _stars_of(killer) if how == "shot" else 0
-			var cause: String = {"airstrike": "airstrike", "helicopter": "helicopter", "barrage": "barrage", "rocket": "rocket", "minigun": "minigun"}.get(how, "")
-			if killer == soldier:
+			var cause: String = {"airstrike": "airstrike", "helicopter": "helicopter", "barrage": "barrage", "rocket": "rocket", "minigun": "minigun", "car": "car", "car_blast": "car"}.get(how, "")
+			if how == "area":
+				_killer = "being outside the area"
+			elif killer == soldier:
 				_killer = "your own %s" % (cause if cause else "grenade")
 			else:
 				_killer = "%s's %s" % [killer.state.name, cause] if cause else killer.state.name)
@@ -101,6 +107,14 @@ func setup(p_match: Match, s: Soldier, cam: Camera3D, p_input: LocalInput) -> vo
 	map.setup(p_match, s, p_input)
 	map.position = Vector2(48, 44)
 	add_child(map)
+	if game.royale:
+		var field := RoyaleHud.new()
+		field.setup(self, view, map)
+		add_child(field)
+		map.watch(view)
+		_map = BigMap.new()
+		_map.setup(map, soldier)
+		add_child(_map)
 	if game.points:
 		_down = 44.0
 		var points := PointsHud.new()
@@ -169,6 +183,10 @@ func _picture(p: Texture2D, at: Vector2, px: float, alpha := 1.0) -> void:
 	draw_texture_rect(p, Rect2(at - Vector2.ONE * px / 2, Vector2.ONE * px), false, Color(1, 1, 1, alpha))
 
 
+func _board_shown() -> bool:
+	return _board != null and _board.visible
+
+
 ## The scores of everyone, while their key is held.
 func _show_board(delta: float) -> void:
 	var on := input.wants_scores()
@@ -192,7 +210,7 @@ func _show_board(delta: float) -> void:
 	_board_age += delta
 	if on and _board_age > .25:
 		_board_age = 0.0
-		_board.get_child(0).fill(Scoreboard.rows(game, soldier))
+		_board.get_child(0).fill(Scoreboard.squads(game, soldier) if game.royale else Scoreboard.rows(game, soldier))
 		_board.reset_size()
 	_board.position = ((size - _board.size) / 2).round()
 
@@ -213,6 +231,8 @@ func _process(delta: float) -> void:
 		notice("No room to lie down here")
 	_time += delta
 	_show_board(delta)
+	if _map:
+		_map.visible = input.map_open and not _board_shown()
 	var aboard := soldier.ride() != null
 	if aboard != _aboard:
 		_aboard = aboard
@@ -313,12 +333,15 @@ func _draw() -> void:
 	var st := soldier.state
 	var c := size / 2
 	_draw_blind(st)
-	_draw_health(st)  # early, so that its red never covers anything
+	if _view.watched == null:
+		_draw_health(st)  # early, so that its red never covers anything
 	_draw_tags()
 	if _aboard:
 		_draw_gunner(c, st)
 		if input.choosing_strike:
 			_text(c + Vector2(0, 104), "Let go to call in the airstrike.  Right click cancels" if input.strike_ok else "Point at the ground", 20, INK if input.strike_ok else ENEMY, HORIZONTAL_ALIGNMENT_CENTER)
+	elif st.on_foot() and (st.flying() or st.move == PlayerState.Move.DRIVE):
+		_draw_grenades(c)
 	elif st.on_foot():
 		if soldier.looks_through_scope():
 			_draw_scope(c)
@@ -332,7 +355,7 @@ func _draw() -> void:
 		_draw_falling(c)
 		if input.choosing_strike:
 			_text(c + Vector2(0, 104), "Let go to call in the airstrike.  Right click cancels" if input.strike_ok else "Point at the ground", 20, INK if input.strike_ok else ENEMY, HORIZONTAL_ALIGNMENT_CENTER)
-	elif not st.alive:
+	elif not st.alive and _view.watched == null:
 		_text(c + Vector2(0, -30), "Killed by %s" % _killer, 34, INK, HORIZONTAL_ALIGNMENT_CENTER, true)
 		if _killer_stars:
 			_stars(c + Vector2(0, -78 if _killer_card.is_empty() else -168), _killer_stars, 11, GOLD)
@@ -342,7 +365,8 @@ func _draw() -> void:
 			for i: int in _killer_card.badges.size():
 				var b: Array = _killer_card.badges[i]
 				_picture(Insignia.badge(b[0], b[1]), c + Vector2((i - (_killer_card.badges.size() - 1) / 2.0) * 52, 78), 46)
-		_text(c + Vector2(0, 8 if _killer_card.is_empty() else 36), "Back in %d" % ceili(st.respawn_in), 22, INK, HORIZONTAL_ALIGNMENT_CENTER)
+		if game.royale == null:
+			_text(c + Vector2(0, 8 if _killer_card.is_empty() else 36), "Back in %d" % ceili(st.respawn_in), 22, INK, HORIZONTAL_ALIGNMENT_CENTER)
 	_draw_awards(c)
 	if _hit > 0:
 		_draw_hit(c)
@@ -355,8 +379,9 @@ func _draw() -> void:
 		var out := Vector2.UP.rotated(-a)
 		var side := out.orthogonal() * 9
 		draw_colored_polygon(PackedVector2Array([c + out * 138, c + out * 124 + side, c + out * 124 - side]), Color(.90, .18, .12, fade))
-	_draw_rewards(st)
-	_draw_score()
+	if game.royale == null:
+		_draw_rewards(st)
+		_draw_score()
 	_draw_feed()
 	var line := 262.0 + _down
 	for a: Array in _alerts:
@@ -624,6 +649,10 @@ func _draw_awards(c: Vector2) -> void:
 	for a: Array in _awards:
 		var fade := clampf((Tuning.feedback().popup_s - a[2]) * 2, 0, 1)
 		var pop := roundi(10 * (1 - smoothstep(0, .12, a[2])))
+		if a[1] == 0:  # found, not earned
+			_text(Vector2(c.x + 90, y), "+ " + a[0], 20, Color(INK, fade))
+			y += 30
+			continue
 		_text(Vector2(c.x + 90, y), ("+%s" if a[1] >= 0 else "−%s") % Money.text(absi(a[1])), 24 + pop, Color(GOLD if a[1] >= 0 else INK, fade), HORIZONTAL_ALIGNMENT_LEFT, true)
 		_text(Vector2(c.x + 180, y), a[0], 20, Color(INK, fade))
 		y += 30
@@ -639,25 +668,34 @@ func _draw_awards(c: Vector2) -> void:
 
 func _draw_ammo(st: PlayerState) -> void:
 	var p := size - Vector2(56, 58)
+	if soldier.weapon.unarmed():
+		_text(p, "Unarmed", 30, Color(INK, .75), HORIZONTAL_ALIGNMENT_RIGHT, true)
+		_draw_grenade_row(st, p)
+		return
 	var low := st.ammo <= soldier.weapon.magazine / 4
 	_text(p - Vector2(74, 0), str(st.ammo), 60, ENEMY if low else INK, HORIZONTAL_ALIGNMENT_RIGHT, true)
 	_text(p, "/ %d" % st.reserve, 26, Color(INK, .75), HORIZONTAL_ALIGNMENT_RIGHT)
 	_text(p + Vector2(0, 28), soldier.weapon.display_name + ("   Bipod set" if st.mount == 1.0 else ""), 18, Color(INK, .75), HORIZONTAL_ALIGNMENT_RIGHT)
 	var other := soldier.guns[1 - st.slot]
-	_text(p + Vector2(0, -74), "%d   %s   %d" % [2 - st.slot, other.display_name, st.stowed_ammo], 17, Color(INK, .7), HORIZONTAL_ALIGNMENT_RIGHT)
-	for i in st.grenades:
-		_grenade_icon(p + Vector2(-8 - i * 26, -106), 8, Color(INK, .9))
-	if st.specials:
-		var at := p + Vector2(-8 - st.grenades * 26 - 10, -106)
-		_can_icon(at, 8, Color(INK, .9), soldier.special_kind() == "flash")
-		_text(at + Vector2(-16, 7), "Q", 15, Color(INK, .7), HORIZONTAL_ALIGNMENT_RIGHT, true)
+	if not other.unarmed():
+		_text(p + Vector2(0, -74), "%d   %s   %d" % [2 - st.slot, other.display_name, st.stowed_ammo], 17, Color(INK, .7), HORIZONTAL_ALIGNMENT_RIGHT)
+	_draw_grenade_row(st, p)
 	if st.reloading():
 		var w := 130.0
 		var at := Vector2(size.x / 2 - w / 2, size.y / 2 + 70)
 		draw_rect(Rect2(at, Vector2(w, 4)), SHADE)
 		draw_rect(Rect2(at, Vector2(w * (1 - st.reload_left / st.reload_total), 4)), INK)
 	elif low:
-		_text(size / 2 + Vector2(0, 80), "Reload  R" if st.reserve > 0 else "No ammo.  %d for %s" % [2 - st.slot, other.display_name], 20, INK, HORIZONTAL_ALIGNMENT_CENTER)
+		_text(size / 2 + Vector2(0, 80), "Reload  R" if st.reserve > 0 else "No ammo" if other.unarmed() else "No ammo.  %d for %s" % [2 - st.slot, other.display_name], 20, INK, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+func _draw_grenade_row(st: PlayerState, p: Vector2) -> void:
+	for i in st.grenades:
+		_grenade_icon(p + Vector2(-8 - i * 26, -106), 8, Color(INK, .9))
+	if st.specials:
+		var at := p + Vector2(-8 - st.grenades * 26 - 10, -106)
+		_can_icon(at, 8, Color(INK, .9), soldier.special_kind() == "flash")
+		_text(at + Vector2(-16, 7), "Q", 15, Color(INK, .7), HORIZONTAL_ALIGNMENT_RIGHT, true)
 
 
 ## Energy left for thrusting; hidden while it is full.

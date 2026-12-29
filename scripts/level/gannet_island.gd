@@ -18,6 +18,8 @@ const STOPS := [
 	["Quarry", Vector2(-262, -20), Vector2(-310, -10)], ["Radar hill", Vector2(-112, -147), Vector2(60, 60)], ["Airfield", Vector2(35, -245), Vector2(20, -320)],
 	["Fuel depot", Vector2(182, -128), Vector2(195, -90)], ["Lighthouse", Vector2(310, -44), Vector2(340, -50)], ["Holiday camp", Vector2(140, 122), Vector2(125, 80)]]
 
+const WAYS := "res://models/island_ways.res"
+
 var land: IslandGround
 var _shells := {}  ## square -> LevelBuilder for what is seen from any distance
 var _details := {}  ## square -> LevelBuilder for small things
@@ -713,6 +715,10 @@ func homeward(at: Vector3) -> Vector3:
 	return Vector3(up.x, 0, up.y).normalized() if up.length() > .5 and p.length() < half.x else super(at)
 
 
+func names() -> Array:
+	return STOPS.map(func(s: Array) -> Array: return [s[0], land.on(s[1])])
+
+
 func on_road(at: Vector3) -> bool:
 	return land.road(Vector2(at.x, at.z)) < 1.0
 
@@ -727,13 +733,25 @@ func has_room(at: Vector3) -> bool:
 	return absf(at.x) < half.x + 1 and absf(at.z) < half.y + 1 and at.y > -4.0 and at.y < lid + 10
 
 
-## No bots yet, so no ways for them. They will be worked out beforehand and kept in a file.
+## Worked out beforehand, by tools/bake_ways.tscn.
 func _navigation() -> void:
-	pass
+	if not ResourceLoader.exists(WAYS):
+		return
+	for r in (load(WAYS) as Ways).regions():
+		add_child(r)
+
+
+func _patrol() -> void:
+	patrol_points = PackedVector3Array(loot_spots)
 
 
 func walkable() -> bool:
-	return false
+	var map := get_world_3d().navigation_map
+	if NavigationServer3D.map_get_iteration_id(map) == 0 or NavigationServer3D.map_get_regions(map).size() < 50:
+		return false
+	var to := land.on(STOPS[2][1])
+	var path := NavigationServer3D.map_get_path(map, land.on(STOPS[0][1]), to, true)
+	return path.size() > 0 and path[-1].distance_to(to) < 6.0
 
 
 func _light() -> void:
@@ -745,6 +763,7 @@ func _light() -> void:
 	environment.fog_light_color = Color(.68, .75, .82)
 	environment.fog_sky_affect = .05
 	_photo_sky(48, 1.0, .12)
+	(environment.sky.sky_material as ShaderMaterial).set_shader_parameter("sea", 1.0)
 
 
 func menu_view(time: float) -> Transform3D:
