@@ -306,7 +306,7 @@ func _show_others() -> void:
 			continue
 		var p: Dictionary = a.soldiers[i]
 		var q: Dictionary = b.soldiers[i]
-		if p.alive != q.alive or p.position.distance_to(q.position) > 3.0:
+		if p.alive != q.alive or p.position.distance_to(q.position) > 3.0 + p.velocity.length() * .15:
 			p = q if k >= .5 else p
 			q = p
 		var st := s.state
