@@ -136,6 +136,13 @@ static func _lit(mat: Material) -> Material:
 	return s
 
 
+## For something that stands in a level for good: drawn with the light baked for that level.
+static func placed(m: StandardMaterial3D, where: ScannedArea) -> ShaderMaterial:
+	var s := _stand_in(m, false, not where.known())
+	where.light(s)
+	return s
+
+
 static func _stand_in(m: StandardMaterial3D, file_colours: bool, plain_light := false) -> ShaderMaterial:
 	var kind := ""
 	var finish: String = m.get_meta("finish", "")

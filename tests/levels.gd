@@ -39,7 +39,7 @@ func _ready() -> void:
 			await wait(randi() % 40)
 	while g.level.survey == null: await get_tree().process_frame
 	var spots: int = g.level.survey.spots.size()
-	check(g.level.id == "kestrel" and spots == 737, "Kestrel Yard measured as when alone: %d" % spots)
+	check(g.level.id == "kestrel" and spots == 752, "Kestrel Yard measured as when alone: %d" % spots)
 	var links := NavigationServer3D.map_get_links(get_world_3d().navigation_map).size()
 	check(links == g.level.survey.ways.size() and NavigationServer3D.map_get_regions(get_world_3d().navigation_map).size() == 1, "no ways left over (%d links, %d ways)" % [links, g.level.survey.ways.size()])
 	print("%d failures" % fails)

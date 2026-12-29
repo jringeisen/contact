@@ -21,24 +21,34 @@ func _dump(folder: String) -> void:
 	await get_tree().process_frame
 	var points := PackedVector3Array()
 	var colours := PackedColorArray()  # one for each triangle
-	for node: Node in level.find_children("*", "MeshInstance3D", true, false):
-		var mi := node as MeshInstance3D
-		if mi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
+	for node: Node in level.find_children("*", "GeometryInstance3D", true, false):
+		if node.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
 			continue
-		for i in mi.mesh.get_surface_count():
-			var mat := mi.get_active_material(i)
-			if mat is ShaderMaterial and mat.shader != ScannedArea.SHADER:
+		var mesh: Mesh
+		var places := [Transform3D.IDENTITY]
+		if node is MeshInstance3D:
+			mesh = node.mesh
+		elif node is MultiMeshInstance3D and node.multimesh.mesh and node.multimesh.mesh.surface_get_material(0) is ShaderMaterial:  # Props
+			mesh = node.multimesh.mesh
+			places = range(node.multimesh.instance_count).map(func(i: int) -> Transform3D: return node.multimesh.get_instance_transform(i))
+		if mesh == null:
+			continue
+		for i in mesh.get_surface_count():
+			var mat: Material = node.get_active_material(i) if node is MeshInstance3D else mesh.surface_get_material(i)
+			if mat is ShaderMaterial and mat.shader != ScannedArea.SHADER and not node is MultiMeshInstance3D:
 				continue  # fire and smoke
 			var colour := _colour(mat)
-			var arrays := mi.mesh.surface_get_arrays(i)
+			var arrays := mesh.surface_get_arrays(i)
 			var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 			var order = arrays[Mesh.ARRAY_INDEX]
 			if order == null or order.is_empty():
 				order = PackedInt32Array(range(verts.size()))
-			for k in order.size():
-				points.append(mi.global_transform * verts[order[k]])
-				if k % 3 == 0:
-					colours.append(colour)
+			for place: Transform3D in places:
+				var xf: Transform3D = node.global_transform * place
+				for k in order.size():
+					points.append(xf * verts[order[k]])
+					if k % 3 == 0:
+						colours.append(colour)
 	FileAccess.open(folder + "/points.bin", FileAccess.WRITE).store_buffer(points.to_byte_array())
 	FileAccess.open(folder + "/colours.bin", FileAccess.WRITE).store_buffer(colours.to_byte_array())
 	FileAccess.open(folder + "/sky.bin", FileAccess.WRITE).store_buffer(await _sky(level))
@@ -99,8 +109,9 @@ func _colour(mat: Material) -> Color:
 	var coated := 0.0
 	if mat is ShaderMaterial:
 		tex = mat.get_shader_parameter("colour_map")
-		tint = mat.get_shader_parameter("tint")
-		coated = mat.get_shader_parameter("coated")
+		if mat.shader == ScannedArea.SHADER:
+			tint = mat.get_shader_parameter("tint")
+			coated = mat.get_shader_parameter("coated")
 	elif mat is StandardMaterial3D:
 		tex = mat.albedo_texture
 		tint = mat.albedo_color

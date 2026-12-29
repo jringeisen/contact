@@ -34,6 +34,7 @@ var survey: LevelSurvey  ## null for the first second
 
 var scanned: ScannedArea
 var b: LevelBuilder
+var props: Props
 var concrete: Material
 var dark_concrete: Material
 var asphalt: Material
@@ -72,8 +73,10 @@ func _ready() -> void:
 	scanned = ScannedArea.make(id, half)
 	_surfaces()
 	b = LevelBuilder.new(self)
+	props = Props.new(self, scanned)
 	_build()
 	b.finish()
+	props.finish()
 	_bounds()
 	_backdrop()
 	_light()

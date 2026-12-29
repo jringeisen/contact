@@ -21,6 +21,7 @@ func _build() -> void:
 		_office(side)
 		_spawn_end(side)
 	_midfield()
+	_clutter()
 
 
 # --- Ground and edges -------------------------------------------------------
@@ -166,8 +167,7 @@ func _rack(x: float, z: float) -> void:
 		for k in 4:
 			if _rng.randf() < .8:
 				var s := Vector3(_rng.randf_range(.7, 1.05), _rng.randf_range(.5, 1.1), .85)
-				b.block([wood, dark_paint, Materials.get_material("wood", Color(.7, .62, .5), .9)][_rng.randi() % 3],
-						x - 1.8 + k * 1.2, y + .1, z, s)
+				_stack(["crate_small", "crate_green", "carton"][_rng.randi() % 3], Transform3D(Basis.IDENTITY, Vector3(x - 1.8 + k * 1.2, y + .1, z)), s)
 
 
 # --- North: rail sidings ----------------------------------------------------
@@ -291,8 +291,9 @@ func _office(side: float) -> void:
 	b.block(dark_concrete, cx, 0, zc, Vector3(HX * 2, .015, HZ * 2), 0, false)
 	b.block(roof, cx + 1.5, H + .18, zc - 2, Vector3(1.4, .9, 1.2))
 	# Desk, filing cabinets and a half partition.
-	b.block(wood, cx - side * .3, .72, zc - 2.8, Vector3(1.9, .06, .85))
-	b.block(dark_paint, cx - side * .3, 0, zc - 2.8, Vector3(1.7, .72, .7))
+	var desk := Transform3D(Basis.IDENTITY, Vector3(cx - side * .3, 0, zc - 2.8))
+	props.put("desk", desk.scaled_local(Vector3(.95, .99, .9)))
+	b.solid("metal", desk.translated(Vector3.UP * .39), Vector3(1.9, .78, .85))
 	b.block(dark_paint, cx + side * 2.9, 0, zc + 3.6, Vector3(1.2, 1.35, .6))
 	b.block(plaster, cx, 0, zc + .6, Vector3(.2, 2.6, 3.0))
 
@@ -333,6 +334,129 @@ func _midfield() -> void:
 			b.cylinder(steel, Transform3D(Basis.IDENTITY, Vector3(side * 24.2, 3.6, z)), .09, 7.2, true, 10)
 			b.block(steel, side * 23.6, 7.15, z, Vector3(1.4, .08, .08), 0, false)
 			b.block(dark_paint, side * 22.9, 7.05, z, Vector3(.6, .12, .3), 0, false)
+
+
+# --- Photographed objects ----------------------------------------------------
+# What they replace had the same solid parts, so the cover is as it was.
+
+## A box full of `name`, as solid and as large as the box.
+func _stack(name: String, at: Transform3D, size: Vector3) -> void:
+	props.fill(name, at, size)
+	var middle := at.translated_local(Vector3.UP * size.y / 2)
+	b.solid("wood", middle, size)
+	b.shade(wood, middle, size * .94)
+
+
+func _crate(x: float, y: float, z: float, s: float, yaw: float) -> void:
+	_stack("crate_small" if s < 1.05 else "crate", Transform3D(Basis(Vector3.UP, yaw), Vector3(x, y, z)), Vector3.ONE * s)
+
+
+func _barrier(x: float, z: float, yaw: float) -> void:
+	var base := Transform3D(Basis(Vector3.UP, yaw), Vector3(x, 0, z))
+	var name := "barrier_striped" if (roundi(absf(x)) + roundi(absf(z))) % 3 == 0 else "barrier"
+	var by := Vector3(1.49, 1.0, .62) / Props.size(name)
+	for end: float in [-1.0, 1.0]:
+		props.put(name, base * Transform3D(Basis(Vector3.UP, PI if end < 0 else 0.0) * Basis.from_scale(by), Vector3(end * .75, 0, 0)), false)
+	for part: Array in [[.12, .24, .62], [.32, .2, .42], [.7, .6, .24]]:
+		var at := base * Transform3D(Basis.IDENTITY, Vector3(0, part[0], 0))
+		b.solid("hard", at, Vector3(3.0, part[1], part[2]))
+		b.shade(concrete, at, Vector3(2.9, part[1], part[2] * .9))
+
+
+func _drum(x: float, z: float, mat: Material) -> void:
+	var name: String = "drum_red" if mat == yellow else ["drum_blue", "drum"][roundi(absf(x) * 10) % 2]
+	var xf := Transform3D(Basis(Vector3.UP, x + z), Vector3(x, 0, z))
+	props.put(name, xf.scaled_local(Vector3(.59, .89, .59) / Props.size(name)))
+	var s := CylinderShape3D.new()
+	s.radius = .29
+	s.height = .88
+	b.shape("metal", Transform3D(Basis.IDENTITY, Vector3(x, .44, z)), s)
+
+
+## One thing, or a pile of `count`, with a box round it that is solid. `yaw` in degrees; at 0 its front is towards +z.
+func _thing(name: String, x: float, y: float, z: float, yaw: float, kind: String, count := 1, casts := true) -> void:
+	var size := Props.size(name)
+	var turn := Basis(Vector3.UP, deg_to_rad(yaw))
+	for i in count:
+		var askew := Basis(Vector3.UP, sin(i * 2.4 + x) * .12 if i else 0.0)
+		props.put(name, Transform3D(turn * askew, Vector3(x, y + i * size.y * .97, z)), casts)
+	var tall := size.y * (1 + (count - 1) * .97)
+	b.solid(kind, Transform3D(turn, Vector3(x, y + tall / 2, z)), Vector3(size.x * .94, tall, size.z * .94))
+
+
+## Tyres lying on each other.
+func _tyres(x: float, z: float, count: int) -> void:
+	for i in count:
+		var lying := Basis(Vector3.UP, i * 1.3 + z) * Basis(Vector3.RIGHT, PI / 2)
+		# Its foot is at the rim: once it lies down, half its width is below the middle.
+		props.put("tyre", Transform3D(lying, Vector3(x, .083 + i * .16, z) - lying * Vector3(0, .3, 0)))
+	var s := CylinderShape3D.new()
+	s.radius = .29
+	s.height = .16 * count
+	b.shape("dirt", Transform3D(Basis.IDENTITY, Vector3(x, s.height / 2, z)), s)
+
+
+## Things standing about. They keep to nooks and the ends of things: the lanes, windows, doors and
+## the long walls to run along stay clear. The same on both sides, so neither team gains by it.
+func _clutter() -> void:
+	for side: float in [-1.0, 1.0]:
+		var put := func(name: String, x: float, z: float, yaw: float, kind: String, count := 1, y := 0.0) -> void:
+			_thing(name, side * x, y, z, side * yaw, kind, count)
+		# Round the office.
+		put.call("cabinet", 23.6, -1.4, -90, "metal")
+		put.call("aircon", 23.66, -5.5, -90, "metal")
+		put.call("aircon", 32.34, -2.7, 90, "metal")
+		put.call("fuse_box", 23.68, 1.7, -90, "metal", 1, 1.25)
+		put.call("gas", 27.8, -6.6, 20, "metal")
+		put.call("gas", 28.2, -6.55, 130, "metal")
+		put.call("rubbish", 32.5, 1.5, 40, "dirt")
+		put.call("rubbish", 32.45, 2.05, 200, "dirt")
+		_tyres(side * 28.0, 2.7, 3)
+		put.call("chair", 28.4, -5.6, 15, "wood")
+		put.call("carton", 31.4, 1.5, 80, "wood", 2)
+		# Container yard.
+		put.call("crate_military", 25.7, 15.5, 0, "wood", 2)
+		put.call("jerrycan", 24.75, 15.35, 25, "metal")
+		put.call("jerrycan", 24.45, 21.05, 60, "metal")
+		put.call("jerrycan", 24.3, 21.3, 100, "metal")
+		put.call("crate_green", 25.9, 21.75, 35, "wood")
+		put.call("generator", 23.9, 28.3, -80, "metal")
+		put.call("cement", 33.7, 24.3, 80, "dirt", 4)
+		put.call("rubbish", 19.4, 31.2, 0, "dirt")
+		put.call("carton", 20.0, 31.3, 30, "wood")
+		# Rail lane.
+		put.call("crate_green", 10.7, -28.9, 5, "wood", 2)
+		put.call("crate_green_open", 10.6, -27.9, -25, "wood")
+		_tyres(side * 14.8, -28.8, 4)
+		put.call("cement", 25.8, -16.1, 10, "dirt", 5)
+		put.call("jerrycan", 20.1, -12.8, 100, "metal")
+		put.call("jerrycan", 20.15, -12.45, 80, "metal")
+		# In the warehouse, out of the way.
+		put.call("crate_military", 11.8, 8.35, 0, "wood", 2)
+		put.call("hand_truck", 12.4, 7.0, -90, "metal")
+		put.call("fuse_box", 5.0, -8.62, 0, "metal", 1, 1.3)
+		put.call("carton", 6.4, -8.4, 0, "wood", 2)
+		put.call("carton", 6.9, -8.45, 20, "wood")
+		put.call("tool_chest", .95, -6.75, 0, "metal", 1, 1.13)
+		# Between the lanes.
+		_tyres(side * 22.25, 8.5, 3)
+		_drum(side * 20.1, -9.9, dark_paint)
+		# Against the depot behind each spawn, and a car under its cover.
+		var car := Transform3D(Basis(Vector3.UP, side * .04), Vector3(side * 45.9, 0, 10.4))
+		props.put("car", car)
+		b.solid("metal", car.translated(Vector3.UP * .42), Vector3(1.7, .84, 4.25))
+		b.solid("metal", car.translated(Vector3.UP * 1.05), Vector3(1.4, .62, 2.1))
+		put.call("cabinet", 46.9, .6, -90, "metal")
+		put.call("cabinet", 46.9, -.5, -90, "metal")
+		put.call("aircon", 46.95, -1.9, -90, "metal")
+		put.call("crate_military", 46.8, -16.2, -90, "wood", 3)
+		put.call("crate_green", 46.0, -17.0, 60, "wood")
+		put.call("rubbish", 46.9, 30.9, 0, "dirt")
+		put.call("rubbish", 46.3, 31.2, 90, "dirt")
+		put.call("generator", 46.8, 20.0, -90, "metal")
+		_tyres(side * 46.9, 18.9, 4)
+		_drum(side * 46.8, -29.0, dark_paint)
+		_drum(side * 46.9, -28.3, yellow)
 
 
 # --- Out of reach -----------------------------------------------------------
