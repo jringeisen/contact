@@ -194,13 +194,15 @@ func _landing(near: Vector3, reach := 55.0) -> Vector3:
 	var level := game.level
 	var spots := Array(level.loot_spots).filter(func(p: Vector3) -> bool: return Vector2(p.x - near.x, p.z - near.z).length() < reach and p.y < level.ground(p) + 6.0)
 	var map := me.get_world_3d().navigation_map
+	var asked := 0
 	for i in 24:
 		var by: Vector3 = spots[_rng.randi() % spots.size()] if spots else near
 		var p := by + Vector3.FORWARD.rotated(Vector3.UP, _rng.randf() * TAU) * _rng.randf_range(4.0, 12.0 + i * .5)
 		p.y = level.ground(p)
-		var walk := NavigationServer3D.map_get_closest_point(map, p)
-		if level.inland(p) > 4.0 and walk.distance_to(p) < 1.0 and game.open_sky(p + Vector3.UP):
-			return p
+		if level.inland(p) > 4.0 and game.open_sky(p + Vector3.UP):
+			asked += 1
+			if NavigationServer3D.map_get_closest_point(map, p).distance_to(p) < 1.0 or asked > 3:
+				return p
 	return Vector3(near.x, level.ground(near), near.z)
 
 
@@ -298,27 +300,25 @@ func _find_cover() -> void:
 	var threat := _target.eye() if _visible else _last_known + Vector3.UP * 1.5
 	var space := me.get_world_3d().direct_space_state
 	var map := me.get_world_3d().navigation_map
-	var best: LevelSurvey.Spot
-	var least := INF
 	var turn := _rng.randf() * TAU
-	for i in 14:
-		var at := here + Vector3.FORWARD.rotated(Vector3.UP, turn + i * 2.4) * (2.0 + i * .9)
-		at = NavigationServer3D.map_get_closest_point(map, at)
-		var cost := at.distance_to(here)
-		if cost >= least or cost > 20.0 or absf(at.y - here.y) > 2.0:
+	var asked := 0
+	for i in 14:  # nearest first
+		var p := here + Vector3.FORWARD.rotated(Vector3.UP, turn + i * 2.4) * (2.0 + i * .9)
+		if space.intersect_ray(PhysicsRayQueryParameters3D.create(threat, p + Vector3.UP * .95, Soldier.LAYER_WORLD)).is_empty():
 			continue
-		if space.intersect_ray(PhysicsRayQueryParameters3D.create(threat, at + Vector3.UP * .95, Soldier.LAYER_WORLD)).is_empty():
-			continue
-		best = LevelSurvey.Spot.new()
-		best.at = at
-		if not space.intersect_ray(PhysicsRayQueryParameters3D.create(threat, at + Vector3.UP * 1.6, Soldier.LAYER_WORLD)).is_empty():
-			best.tall = 255
-		least = cost
-	if best:
-		_cover = best
-		_cover_time = 0.0
-		_exposed = 0.0
-		_go_to(best.at)
+		var at := NavigationServer3D.map_get_closest_point(map, p)  # takes most of a millisecond here
+		asked += 1
+		if at.distance_to(p) < 1.5 and not space.intersect_ray(PhysicsRayQueryParameters3D.create(threat, at + Vector3.UP * .95, Soldier.LAYER_WORLD)).is_empty():
+			_cover = LevelSurvey.Spot.new()
+			_cover.at = at
+			if not space.intersect_ray(PhysicsRayQueryParameters3D.create(threat, at + Vector3.UP * 1.6, Soldier.LAYER_WORLD)).is_empty():
+				_cover.tall = 255
+			_cover_time = 0.0
+			_exposed = 0.0
+			_go_to(at)
+			return
+		if asked >= 3:
+			return
 
 
 func _fight(c: PlayerCommand, delta: float) -> void:
@@ -490,13 +490,9 @@ func _get_in(driver: Soldier) -> bool:
 
 
 func _around(at: Vector3, least: float, most: float) -> Vector3:
-	var map := me.get_world_3d().navigation_map
-	for i in 6:
-		var p := at + Vector3.FORWARD.rotated(Vector3.UP, _rng.randf() * TAU) * _rng.randf_range(least, most)
-		var walk := NavigationServer3D.map_get_closest_point(map, p)
-		if Vector2(walk.x - p.x, walk.z - p.z).length() < 1.5 and absf(walk.y - at.y) < 3.0:
-			return walk
-	return at
+	var p := at + Vector3.FORWARD.rotated(Vector3.UP, _rng.randf() * TAU) * _rng.randf_range(least, most)
+	var walk := NavigationServer3D.map_get_closest_point(me.get_world_3d().navigation_map, p)
+	return walk if absf(walk.y - at.y) < 3.0 else at
 
 
 ## Somewhere in the next area, no further in than needed at first.
@@ -509,7 +505,7 @@ func _safe_place() -> Vector3:
 		var p: Vector3 = middle + line.normalized().rotated(Vector3.UP, _rng.randf_range(-.5, .5)) * next[1] * _rng.randf_range(.35, .75)
 		if game.level.inland(p) > 6.0:
 			p.y = game.level.ground(p)
-			return NavigationServer3D.map_get_closest_point(me.get_world_3d().navigation_map, p)
+			return p
 	return Vector3(middle.x, game.level.ground(middle), middle.z)
 
 

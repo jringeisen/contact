@@ -30,14 +30,67 @@ func _ready() -> void:
 				todo.append(m)
 	var job := WorkerThreadPool.add_group_task(func(i: int) -> void: NavigationServer3D.bake_from_source_geometry_data(todo[i], source), todo.size())
 	WorkerThreadPool.wait_for_group_task_completion(job)
+	var cut := await _only_joined(todo, level)
 	var polygons := 0
 	for m in todo:
 		if m.get_polygon_count():
 			polygons += m.get_polygon_count()
 			ways.sections.append(m)
 	ResourceSaver.save(ways, OUT, ResourceSaver.FLAG_COMPRESS)
+	print("cut %d polygons nobody can walk to" % cut)
 	print("built %d squares, %d polygons, %d kB, %.1f s" % [ways.sections.size(), polygons, FileAccess.get_file_as_bytes(OUT).size() / 1024, (Time.get_ticks_msec() - began) / 1000.0])
 	get_tree().quit()
+
+
+## Takes away roofs and the like. Looking for a way to them would mean trying the whole island first.
+func _only_joined(all: Array[NavigationMesh], level: Level) -> int:
+	var map := get_viewport().world_3d.navigation_map
+	NavigationServer3D.map_set_cell_size(map, .1)
+	for m in all:
+		var r := NavigationRegion3D.new()
+		r.navigation_mesh = m
+		add_child(r)
+	for i in 400:
+		await get_tree().physics_frame
+	var town: Vector3 = level.names()[0][1]
+	var ask := NavigationPathQueryParameters3D.new()
+	ask.map = map
+	ask.start_position = town
+	ask.path_search_max_polygons = 0  # all of them
+	var answer := NavigationPathQueryResult3D.new()
+	var cut := 0
+	for m in all:
+		var at := m.vertices
+		var part := range(m.get_polygon_count())  # each polygon's piece, named after one of its polygons
+		var find := func(i: int) -> int:
+			while part[i] != i:
+				i = part[i]
+			return i
+		var first := {}
+		for i in part.size():
+			for v in m.get_polygon(i):
+				if first.has(v):
+					part[find.call(i)] = find.call(first[v])
+				first[v] = i
+		var joined := {}
+		var keep: Array[PackedInt32Array] = []
+		for i in part.size():
+			var piece: int = find.call(i)
+			if not joined.has(piece):
+				var middle := Vector3.ZERO
+				for v in m.get_polygon(i):
+					middle += at[v] / m.get_polygon(i).size()
+				ask.target_position = middle
+				NavigationServer3D.query_path(ask, answer)
+				var path := answer.path
+				joined[piece] = path.size() > 0 and path[-1].distance_to(middle) < .3
+			if joined[piece]:
+				keep.append(m.get_polygon(i))
+		cut += part.size() - keep.size()
+		m.clear_polygons()
+		for p in keep:
+			m.add_polygon(p)
+	return cut
 
 
 func _plan() -> NavigationMesh:
