@@ -126,7 +126,7 @@ Every level is drawn with photographed surfaces and light that was worked out be
 
 - `LevelBuilder.box` tells it of every box. After `_build`, `spread` picks the places: leaks start at upper edges and sills, stains sit at the foot of walls, and road damage is spread over the ground. `WALLS` and `FLOORS` say how much of each, and a level's `worn` turns all of it up or down (0 for none). The places depend only on the level's id and what is built in it, so they are the same on every computer.
 - Each piece is cut to the faces it lies on, so none hangs over a window or an edge. It lies 3 mm off the surface with render priority -2, under bullet marks. The meshes are in the group `overlay`, for code that looks for the wall itself.
-- `wear.gdshader` multiplies them over the finished picture instead of lighting them again. It costs 4 to 13% of a frame on the software renderer, so Low graphics go without. The baked light need not be worked out again. OpenGL cannot do it that way, so there they are blended as partly clear black.
+- `wear.gdshader` multiplies them over the finished picture instead of lighting them again. It costs 4 to 13% of a frame on the software renderer, so Low graphics go without, and Medium too on Intel Macs. The baked light need not be worked out again. OpenGL cannot do it that way, so there they are blended as partly clear black.
 - `tools/make_wear.py` cuts the cracks and growth out of photographs (Poly Haven, CC0) and works out the rest, into one picture, `textures/wear/wear.png`. It needs `numpy`, `scipy` and `pillow`. `CELLS` there and in `Wear` must agree.
 
 ## Explosions, fire and smoke
@@ -157,7 +157,7 @@ Each level has a photographed sky from Poly Haven (CC0), `textures/skies/<level 
 The crates, barrels, barriers, furniture, market goods and clutter in the levels are photographed objects from Poly Haven (CC0).
 
 - `tools/make_props.py` lists them. It downloads each one, thins it out (a concrete barrier goes from 61,000 triangles to 900) and writes `models/props/`. It needs `pillow`, Node, and a folder with `@gltf-transform/core` and `meshoptimizer` in `NODE_MODULES`. Run `godot --headless --import` afterwards.
-- A level draws them with `props` (`scripts/level/props.gd`): `put` for one, `fill` for a box full of them. Equal ones that stand near each other are drawn in one go. They take the baked light like everything else.
+- A level draws them with `props` (`scripts/level/props.gd`): `put` for one, `fill` for a box full of them. Equal ones that stand near each other are drawn in one go. They take the baked light like everything else. From further off they have fewer triangles (`COARSE`), and wrecks out of reach always the fewest (`COARSEST`).
 - `Props` only draws. The level adds what is solid with `b.solid`, and for a `fill` also `b.shade`, a box that casts the shadow. `Level._thing` does both for a single object or a pile, `_place` for one stretched to a size, and `_stack` for a box full.
 - What replaces an older object has the same solid parts, so cover is as it was. New things keep to nooks: lanes, windows, doors and walls to run along stay clear, and both halves are the same. Run `map` after moving any.
 
@@ -355,6 +355,10 @@ What a frame costs, for each graphics level (run it before and after any visual 
     godot --path . res://tests/bench.tscn -- 0 1 2
 
 `BENCH_AT=corner,wall` before it tries only those viewpoints.
+
+Which kind of thing it goes to: the same view without the props, the wear and so on, drawn small and at full size. What costs as much at both sizes is not paid for each pixel, so it counts for less on a real screen. Places are x, z and the way one looks:
+
+    LEVEL=crash godot --path . --resolution 480x270 res://tests/parts.tscn -- 1 -34,5,-1.57
 
 Many bodies falling at once, checked for how they end up, and strips of pictures of a throw, a death or a way of moving (`go_run`, `go_left`, `reload` and so on, listed in `tests/motion.gd`; `gun=<id>` before them changes the gun):
 

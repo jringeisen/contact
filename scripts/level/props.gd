@@ -6,6 +6,9 @@ extends RefCounted
 
 const PATH := "res://models/props/%s"
 const REGION := 32.0  ## metres; things further apart than this are drawn, or left out of view, on their own
+## How soon a thing is drawn with fewer triangles as it gets further away: 1 is Godot's own choice.
+const COARSE := .5
+const COARSEST := .05  ## for the wrecks out of reach: always the fewest
 const STRETCH := 1.45  ## `fill` makes a thing this much larger at most before it takes one more
 
 static var _meshes := {}  ## name -> Mesh, without materials
@@ -86,6 +89,8 @@ func finish() -> void:
 		var node := MultiMeshInstance3D.new()
 		node.multimesh = many
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if key[1] else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.set_meta("prop", key[0])  # for tests/parts
+		node.lod_bias = COARSEST if key[0].begins_with("wreck") and not key[1] else COARSE
 		_root.add_child(node)
 	_groups.clear()
 

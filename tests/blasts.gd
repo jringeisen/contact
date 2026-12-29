@@ -70,7 +70,8 @@ func _ready() -> void:
 		game.current.smokes.clear()
 		game.effects.clear()
 		for c in game.effects.get_children():
-			c.queue_free()
+			if c != game.effects.marks:
+				c.queue_free()
 		await skip(4)
 	get_tree().quit()
 

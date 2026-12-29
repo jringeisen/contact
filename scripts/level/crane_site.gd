@@ -34,6 +34,7 @@ func _init() -> void:
 
 
 func _build() -> void:
+	_rng.seed = 5  # the same on every computer, or cover would differ between two who play together
 	_ply = Materials.get_material("wood", Color(.86, .74, .56), 1.6)
 	_pale = Materials.get_material("concrete", Color(1.12, 1.1, 1.05), 3.2)
 	_dirt = Materials.get_material("gravel", Color(.86, .74, .60), 3.4)
