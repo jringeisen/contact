@@ -34,10 +34,13 @@ and `PLACES` in `scripts/view/rifle_model.gd` says where hands, sights and attac
 
 ## Controls
 
-`LocalInput` holds every key. They follow the PC defaults of Call of Duty: right click aims, left click fires, C crouches or slides, Ctrl lies down, E throws a grenade, Q smoke or flash, V strikes, R reloads, 3 to 6 call in rewards, Tab held shows the scores. Z, G and F, the keys before 0.26.0, still work for lying down and the two grenades.
+`KeyBindings.ACTIONS` lists everything there is to press, with its keys. Something new belongs there and asks `LocalInput._held` or `_press`, never for a key itself; texts on the screen get the key's name from `KeyBindings.key`. The player changes them under Settings, "Change keys": up to two keys or mouse buttons each, kept in `Settings.keys`. A key does one thing only, so giving it to something takes it from what had it.
+
+The keys at first follow the PC defaults of Call of Duty: right click aims, left click fires, C crouches or slides, Ctrl lies down, E throws a grenade, Q smoke or flash, V strikes, R reloads, 3 to 6 call in rewards, Tab held shows the scores. Z, G and F, the keys before 0.26.0, still work for lying down and the two grenades.
 
 - "Aim" is set to "Click" at first: one right click aims until the next one, or until Shift. Apple's Magic Mouse cannot hold right while clicking left, so it needs this. "Hold" aims only while right is held, as Call of Duty does at first.
-- macOS turns Ctrl and a left click into a right click. `LocalInput._button` turns it back, so firing works while Ctrl is held.
+- macOS turns Ctrl and a left click into a right click. `LocalInput._button` turns it back, so firing works while Ctrl is held. Once the player takes Ctrl off everything, it is left as a right click.
+- So on a trackpad, Ctrl and a click does not aim. A click with two fingers does, and so does X, for which no button is needed at all.
 
 ## Movement, gunplay and tuning
 
