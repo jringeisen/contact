@@ -5,7 +5,7 @@ extends RefCounted
 ## A card for something not bought yet only shows it; the button under the picture pays.
 
 const SECTIONS := {"guns": "Guns", "soldier": "Soldier", "supplies": "Supplies"}
-const SUPPLIES := {"throw": "Second grenade", "boosts": "Round boosts"}
+const SUPPLIES := {"throw": "Second grenade"}
 ## How the soldier is shown for each kind of gear: size, height in the middle, and which way he is turned.
 const VIEWS := {"helmet": [2.0, 1.66, -1.2], "face": [2.1, 1.60, -1.35], "gloves": [1.15, .98, -1.1], "patch": [1.7, 1.42, -2.75]}
 
@@ -44,7 +44,7 @@ func clear_stage() -> void:
 func gun_note() -> String:
 	if _a._slot == "finish":
 		return "Only changes how your %s looks. Others see it too." % Armory.weapon(_a._gun).name
-	return "At level %d you can pay to start a gun over. You lose its level, attachments and upgrades, and keep a star that other players see." % Armory.max_level()
+	return "At level %d you can start a gun over. It goes back to level 1 without attachments or upgrades. You keep a star that others see, and it opens a saved setup without paying." % Armory.max_level()
 
 
 ## The button under the picture. False leaves the usual one there.
@@ -80,21 +80,24 @@ func _with_finish(finish: String) -> Callable:
 func _prestige() -> void:
 	var gun := _a._gun
 	var n := Profile.stars(gun)
-	var price := Shop.star_price(n)
+	var most := int(Shop.table().most_stars)
 	var level := Profile.level(gun)
-	var rows := [[["Stars on this gun", 19, _a.INK], [str(n), 22, _a.GOLD, true]],
+	var rows := [[["Stars on this gun", 19, _a.INK], ["%d of %d" % [n, maxi(n, most)], 22, _a.GOLD, true]],
 			[["Its level", 19, _a.INK], ["%d of %d" % [level, Armory.max_level()], 19, _a.INK, true]],
-			[["Price of the next star", 19, _a.INK], [Money.text(price), 19, _a.GOLD, true]]]
+			[["Saved setups", 19, _a.INK], ["%d of 3" % Profile.setup_count(gun), 19, _a.INK, true]]]
 	for row: Array in rows:
 		_a._options.add_child(_a._card([row], false, func() -> void: pass, false))
 	if not Profile.owns(gun):
 		return
 	var why := ""
-	if level < Armory.max_level():
+	if n >= most:
+		why = "This gun has every star there is."
+	elif level < Armory.max_level():
 		why = "Reach level %d first." % Armory.max_level()
-	elif Profile.money < price:
-		why = "Earn %s more first." % Money.text(price - Profile.money)
-	var b := _a._button("Yes, go back to level 1 for %s" % Money.text(price) if _sure else "Start over for a star", _a.ORANGE if why == "" else _a.PANEL, func() -> void:
+	var gain := "This cannot be undone. Finishes stay, and you get setup %d." % (Profile.setup_count(gun) + 1)
+	if Profile.setup_price(gun) < 0:
+		gain = "This cannot be undone. All setups are open, so this star is only for show."
+	var b := _a._button("Yes, go back to level 1" if _sure else "Start over for a star", _a.ORANGE if why == "" else _a.PANEL, func() -> void:
 		if not _sure:
 			_sure = true
 		else:
@@ -108,7 +111,7 @@ func _prestige() -> void:
 	if why:
 		_a._options.add_child(_a._label(why, 18, _a.DIM))
 	elif _sure:
-		_a._options.add_child(_a._label("This cannot be undone. Finishes stay.", 18, _a.BAD))
+		_a._options.add_child(_a._label(gain, 16, _a.BAD))
 
 
 # --- Soldier and supplies ---------------------------------------------------------
@@ -126,18 +129,14 @@ func show_page(section: String) -> void:
 	_a._name.text = kinds[_kind[section]]
 	if section == "soldier":
 		_gear(_kind.soldier)
-	elif _kind.supplies == "throw":
-		_throws()
 	else:
-		_boosts()
+		_throws()
 
 
 func _state(section: String, kind: String) -> String:
 	if section == "soldier":
 		return Shop.gear(Profile.worn[kind]).name if Profile.worn.has(kind) else "Standard issue"
-	if kind == "throw":
-		return Shop.grenade(Profile.throws).get("name", "Frag grenade")
-	return "Nothing for the next round" if Profile.boosts.is_empty() else ", ".join(Profile.boosts.map(func(b: String) -> String: return Shop.boost(b).name))
+	return Shop.grenade(Profile.throws).get("name", "Frag grenade")
 
 
 func _gear(kind: String) -> void:
@@ -228,19 +227,6 @@ func _show_grenade(kind: String) -> void:
 	_shown_as = "can" + kind
 	_shown.scale = Vector3.ONE * 4.2
 	_a._turntable.add_child(_shown)
-
-
-func _boosts() -> void:
-	_show_soldier("gloves", Profile.worn)
-	_a._about.text = "These make you stronger for one round. They are used up when the next round starts, even if you leave it early."
-	_a._note.text = "Bots and other players do not get them unless they buy their own."
-	for b: Dictionary in Shop.table().boosts:
-		var bought: bool = b.id in Profile.boosts
-		var can: bool = Profile.money >= int(b.price)
-		_a._options.add_child(_a._card([[[b.name, 19, _a.INK], ["Ready" if bought else "Buy for %s" % Money.text(int(b.price)), 17, _a.GOOD if bought else (_a.GOLD if can else _a.DIM), true]], [[b.blurb, 16, _a.INK]]], bought, func() -> void:
-			if Profile.buy_boost(b.id):
-				Sfx.play_ui("level_up", -8)
-			_a._refresh(), can and not bought))
 
 
 ## A card for a finish or a piece of gear. `look` gives what to show on the stage while the

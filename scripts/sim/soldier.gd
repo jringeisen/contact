@@ -51,7 +51,7 @@ var guns: Array[WeaponStats] = []  ## rifle, then pistol or rocket launcher
 var next_weapon: WeaponStats  ## rifle to swap in at the next spawn
 var next_sidearm: WeaponStats
 var kit := {}  ## what goes with the guns, see Shop
-var next_kit := {}  ## the same, from the next spawn on; its boosts are not used
+var next_kit := {}  ## the same, from the next spawn on
 var game: Node  ## the Match, which owns scoring
 var born := 0  ## the tick of the last spawn
 var life := 0  ## counts spawns, so late messages about an earlier life can be told apart
@@ -180,7 +180,7 @@ func view_basis() -> Basis:
 
 
 func max_health() -> float:
-	return PlayerState.MAX_HEALTH + Shop.boosted(kit, "health")
+	return PlayerState.MAX_HEALTH
 
 
 ## Whether they brought this from a resupply stop, see Operation.
@@ -241,7 +241,6 @@ func spawn(at: Vector3, yaw: float) -> void:
 		guns[1] = next_sidearm
 		next_sidearm = null
 	if next_kit:
-		next_kit["boosts"] = kit.get("boosts", [])
 		next_kit["tools"] = kit.get("tools", [])
 		next_kit["specialties"] = kit.get("specialties", [])
 		kit = next_kit
@@ -262,7 +261,7 @@ func spawn(at: Vector3, yaw: float) -> void:
 	state.plates = Match.PLATES if has_tool("plates") else 0
 	state.armor = kit.get("fitted", 0) * Royale.PLATE
 	state.blind = 0.0
-	state.grenades = maxi(0, int(Armory.equipment("frag").carried) - (0 if has_tool("pouch") else state.specials) - _frags_given()) + Shop.boosted(kit, "frags")
+	state.grenades = maxi(0, int(Armory.equipment("frag").carried) - (0 if has_tool("pouch") else state.specials) - _frags_given())
 	state.action = PlayerState.Act.NONE
 	state.action_left = 0.0
 	_melee_ask = 0.0

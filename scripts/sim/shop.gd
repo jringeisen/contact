@@ -1,11 +1,11 @@
 class_name Shop
 extends RefCounted
-## What money buys besides guns: smoke and flash grenades, gun finishes, starting a gun over
-## for a star, soldier gear, and boosts for one round. The numbers are in data/supplies.json.
-## A kit is {"throw": "frag", "gear": {kind: id}, "boosts": [id], "card": see Ranks}, and goes with the guns.
+## What money buys besides guns: smoke and flash grenades, gun finishes, more saved setups
+## for a gun, and soldier gear. The numbers are in data/supplies.json.
+## A kit is {"throw": "frag", "gear": {kind: id}, "card": see Ranks}, and goes with the guns.
 
 const PATH := "res://data/supplies.json"
-const MOST_STARS := 999
+const MOST_STARS := 999  ## that a gun can show; no more than `most_stars` can be had now
 
 static var _table := {}
 
@@ -24,10 +24,6 @@ static func gear(id: Variant) -> Dictionary:
 	return _find("gear", id)
 
 
-static func boost(id: Variant) -> Dictionary:
-	return _find("boosts", id)
-
-
 static func _find(group: String, id: Variant) -> Dictionary:
 	if id is String:
 		for row: Dictionary in table()[group]:
@@ -40,9 +36,9 @@ static func gear_of(kind: String) -> Array:
 	return table().gear.filter(func(g: Dictionary) -> bool: return g.kind == kind)
 
 
-## What starting a gun over costs someone who has this many stars on it.
-static func star_price(stars: int) -> int:
-	return int(table().prestige.price) + int(table().prestige.more_each_time) * stars
+## What one more setup costs for a gun that has this many, or -1 if it has all.
+static func setup_price(have: int) -> int:
+	return int(table().setups[have - 1]) if have <= table().setups.size() else -1
 
 
 ## The rule of a "smoke" or "flash" grenade; empty for a frag.
@@ -62,7 +58,7 @@ static func fuse(kind: String) -> float:
 
 ## A kit from another computer with everything left out that does not exist.
 static func allowed_kit(kit: Variant) -> Dictionary:
-	var out := {"throw": "frag", "gear": {}, "boosts": []}
+	var out := {"throw": "frag", "gear": {}}
 	if not kit is Dictionary:
 		return out
 	var throws: Variant = kit.get("throw")
@@ -73,19 +69,6 @@ static func allowed_kit(kit: Variant) -> Dictionary:
 		for id: Variant in worn.values():
 			if gear(id):
 				out.gear[gear(id).kind] = id
-	var boosts: Variant = kit.get("boosts")
-	if boosts is Array:
-		for id: Variant in boosts:
-			if boost(id) and id not in out.boosts:
-				out.boosts.append(id)
 	if kit.get("card") is Dictionary:
 		out["card"] = Ranks.allowed_card(kit.card)
 	return out
-
-
-## The sum of one number over the boosts in a kit.
-static func boosted(kit: Dictionary, key: String) -> int:
-	var sum := 0
-	for id: String in kit.get("boosts", []):
-		sum += int(boost(id).get(key, 0))
-	return sum

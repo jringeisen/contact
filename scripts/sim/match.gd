@@ -80,14 +80,10 @@ func add_soldier(p_name: String, team: int, bot: bool, weapon: WeaponStats = nul
 	return s
 
 
-## Gives someone what they brought to this round, boosts included.
+## Gives someone what they brought to this round.
 func outfit(s: Soldier, kit: Dictionary) -> void:
 	kit = fair(kit)
 	s.kit = kit
-	for id: String in kit.get("boosts", []):
-		var extra: Dictionary = Shop.boost(id).get("rewards", {})
-		for kind: String in extra:
-			s.state.rewards[int(kind)] += int(extra[kind])
 	if s.has_tool("airstrike"):
 		s.state.rewards[Support.Kind.AIRSTRIKE] += 1
 
@@ -98,7 +94,6 @@ func fair(kit: Dictionary) -> Dictionary:
 		return kit
 	kit = kit.duplicate()
 	kit["throw"] = "frag"
-	kit["boosts"] = []
 	return kit
 
 

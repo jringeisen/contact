@@ -226,6 +226,13 @@ func show_stop(o: Operation, lost := false) -> void:
 	_m._gap(4)
 	var foot := _m._row()
 	_m._armory_button(foot)
+	for gun: String in [Profile.equipped]:
+		var many := Profile.setup_count(gun)
+		if many > 1:
+			_m._button("%s: setup %d of %d" % [Armory.weapon(gun).name, Profile.setup_at(gun) + 1, many], func() -> void:
+				Profile.use_setup(gun, (Profile.setup_at(gun) + 1) % many)
+				Sfx.play_ui("mag_in", -10)
+				show_stop(o, lost), false, foot).name = "setup"
 	_m._button("Main menu, go on later", closed.emit, false, foot)
 	_m._button("Sure? You lose what you hold" if _sure else "Give up", func() -> void:
 		if not _sure:

@@ -85,7 +85,6 @@ func _ready() -> void:
 	DirAccess.remove_absolute(Profile.path)
 	Profile.load_from_disk()
 	Profile.money = 0
-	Profile.boosts = ["armor"]
 	RenderingServer.render_loop_enabled = folder.is_empty()
 	Settings.quality = 0 if folder.is_empty() else 1
 	Settings.level = "kestrel"
@@ -102,7 +101,6 @@ func _ready() -> void:
 	await round_up()
 	check(game.level.id == "kestrel" and game.current.soldiers.size() == 12 and game.current.score_limit == 40, "round 1 is six against six on its own level")
 	check(game.current.brains[game.current.soldiers[8]].skill == .4, "bots have at least the usual skill")
-	check(Profile.boosts == ["armor"] and game.player.max_health() == 100.0, "boosts bought with money stay for other rounds")
 	await play(true, 12)
 	check(Profile.operation.supply == 180 and Profile.operation.held == 1, "12 kills and a win bring 180 Supply and hold 1 commendation")
 	check(button("Play again") == null, "there is no playing it again")
@@ -223,7 +221,7 @@ func _ready() -> void:
 			await ticks(3)
 			check(game.player.state.rewards == [0, 1, 0, 0], "7 trades up")
 			var foe: Soldier = game.current.soldiers[7]
-			game.current.outfit(foe, {"throw": "frag", "gear": {}, "boosts": [], "fitted": 2})
+			game.current.outfit(foe, {"throw": "frag", "gear": {}, "fitted": 2})
 			foe.spawn(game.player.global_position + Vector3(0, .1, 0) + Basis(Vector3.UP, game.player.state.yaw) * Vector3(0, 0, -1.2), 0)
 			game.current.apply_damage(foe, game.player, 500, false)
 			await ticks(20)

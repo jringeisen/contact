@@ -45,6 +45,7 @@ var _guns := VBoxContainer.new()
 var _gun_list := ScrollContainer.new()
 var _name: Label
 var _about: Label
+var _setups := HBoxContainer.new()
 var _stats := GridContainer.new()
 var _action := HBoxContainer.new()
 var _tabs := GridContainer.new()
@@ -114,6 +115,8 @@ func _ready() -> void:
 	_about.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_about.custom_minimum_size.y = 52
 	middle.add_child(_about)
+	_setups.add_theme_constant_override("separation", 8)
+	middle.add_child(_setups)
 	_stats.columns = 6
 	_stats.add_theme_constant_override("h_separation", 12)
 	_stats.add_theme_constant_override("v_separation", 9)
@@ -215,6 +218,7 @@ func _refresh() -> void:
 	_hover = {}
 	_show_sections()
 	_stats.visible = _section == "guns"
+	_setups.visible = _section == "guns"
 	if _section != "guns":
 		_shop.show_page(_section)
 		return
@@ -350,6 +354,7 @@ func _show_gun() -> void:
 	if _gun != Profile.carried(_gun):
 		_about.text += "\nGreen and red show how it compares with your %s." % Armory.weapon(Profile.carried(_gun)).name
 	_show_model(Profile.build(_gun))
+	_show_setups()
 	_clear(_action)
 	if Profile.owns(_gun) and _slot in ["finish", "prestige"] and _shop.gun_action():
 		return
@@ -383,6 +388,38 @@ func _show_gun() -> void:
 	progress.size_flags_horizontal = SIZE_EXPAND_FILL
 	progress.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_action.add_child(progress)
+
+
+## The saved setups of a gun to turn to, and one more to open.
+func _show_setups() -> void:
+	_clear(_setups)
+	if not Profile.owns(_gun) or _kind() == "launcher":
+		return
+	var have := Profile.setup_count(_gun)
+	for n in have:
+		var on := n == Profile.setup_at(_gun)
+		var b := _button("Setup %d" % (n + 1), PICKED if on else PANEL, func() -> void:
+			if Profile.use_setup(_gun, n):
+				Sfx.play_ui("mag_in", -10)
+			_refresh(), 17)
+		if on:
+			b.add_theme_color_override("font_color", GOOD)
+		b.name = "setup_%d" % (n + 1)
+		b.custom_minimum_size.y = 38
+		_setups.add_child(b)
+	var price := Profile.setup_price(_gun)
+	if price < 0:
+		return
+	var more := _button("Open setup %d for %s" % [have + 1, Money.text(price)], PANEL, func() -> void:
+		if Profile.buy_setup(_gun):
+			Sfx.play_ui("level_up", -8)
+		_refresh(), 17)
+	more.name = "open_setup"
+	more.custom_minimum_size.y = 38
+	more.add_theme_color_override("font_color", GOLD)
+	more.disabled = Profile.money < price
+	_setups.add_child(more)
+	_setups.add_child(_label("Keeps other attachments and upgrades ready.", 16, DIM))
 
 
 func _show_model(build: Dictionary) -> void:

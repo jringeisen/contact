@@ -57,7 +57,7 @@ func stage(specialties := [], tools := [], throws := "frag") -> Array:
 	var out := [game.add_soldier("A", 0, false), game.add_soldier("E", 1, false)]
 	for s: Soldier in out:
 		game.brains[s] = Hand.new()
-	game.outfit(out[0], {"throw": throws, "gear": {}, "boosts": [], "tools": tools, "specialties": specialties})
+	game.outfit(out[0], {"throw": throws, "gear": {}, "tools": tools, "specialties": specialties})
 	out[0].spawn(OPEN, PI)
 	out[1].spawn(OPEN + Vector3(0, 0, 12), 0)
 	game.brains[out[0]].cmd.yaw = PI

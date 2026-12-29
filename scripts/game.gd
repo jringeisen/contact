@@ -208,12 +208,10 @@ func start_round() -> void:
 	_begin({"salt": randi(), "level": Settings.level, "mode": mode, "sides": sides, "limit": Modes.limit(mode), "roster": roster, "you": 0})
 
 
-## Always six against six and bots of some skill, or an easy win would be worth as much. What is
-## bought with money for one round stays for other rounds; here Supply takes its place.
+## Always six against six and bots of some skill, or an easy win would be worth as much.
 func _operation_round() -> Dictionary:
 	var sides := [Settings.side, Sides.other(Settings.side)]
 	var guns := Profile.loadout()
-	guns[2].boosts = []
 	guns[2].tools = operation.tools.duplicate()
 	guns[2].specialties = operation.along()
 	var foes := Sides.squad(sides[1], 1, Session.TEAM_SIZE)
@@ -387,8 +385,6 @@ func _begin(info: Dictionary) -> void:
 	if operation and operation.responses:
 		hud.alert("The enemy: %s" % " and ".join(operation.responses.map(func(id: String) -> String: return Operation.row("responses", id).name)), false)
 	_rehearse()
-	# What was paid for this round is used up, and must not be brought to the next one too.
-	Profile.use_boosts(player.kit.get("boosts", []))
 	if following:
 		session.send_loadout()
 

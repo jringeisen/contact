@@ -4,7 +4,7 @@ extends Node
 
 signal changed
 
-const FORMAT := 3  ## of the saved file; 1 had no operations, 2 no specialties
+const FORMAT := 4  ## of the saved file; 1 had no operations, 2 no specialties, 3 no setups
 const SETTLED_KEPT := 60
 const START_GUN := "m4"
 const START_SIDEARM := "glock"
@@ -16,11 +16,11 @@ var equipped := START_GUN
 var sidearm := START_SIDEARM  ## the pistol or launcher carried
 var xp := {}  ## gun id -> total XP
 var builds := {}  ## gun id -> {"attachments": {slot: id}, "marks": {"1": id}}, and "finish": id and "stars": number if it has any
+var setups := {}  ## gun id -> {"at": the one in `builds` now, "bought": how many, "kept": [{"attachments", "marks"}]}; none for a gun with one
 var painted := {}  ## gun id -> finishes bought for it
 var gear: Array = []  ## bought
 var worn := {}  ## kind of gear -> id
 var throws := "frag"  ## what takes the place of one frag grenade
-var boosts: Array = []  ## paid for, waiting for the next round
 var rank_xp := 0  ## towards the player's own rank, not a gun's
 var feats := {}  ## badge id -> how often, or the most at once
 var shown: Array = []  ## badges others see, by id
@@ -51,11 +51,11 @@ func reset() -> void:
 	sidearm = START_SIDEARM
 	xp = start.xp.duplicate()
 	builds = {}
+	setups = {}
 	painted = {}
 	gear = []
 	worn = {}
 	throws = "frag"
-	boosts = []
 	rank_xp = 0
 	feats = {}
 	shown = []
@@ -101,6 +101,7 @@ func load_from_disk() -> void:
 		var stars := int(d.builds[id].get("stars", 0))
 		if stars > 0:
 			builds[id].stars = stars
+	_load_setups(d.get("setups"))
 	for id: String in d.get("painted", {}):
 		painted[id] = d.painted[id].filter(func(f: String) -> bool: return not Shop.finish(f).is_empty())
 		if id in owned and d.get("builds", {}).get(id, {}).get("finish", "") in painted[id]:
@@ -111,7 +112,9 @@ func load_from_disk() -> void:
 			worn[Shop.gear(g).kind] = g
 	if Shop.grenade(d.get("throws", "")):
 		throws = d.throws
-	boosts = d.get("boosts", []).filter(func(b: String) -> bool: return not Shop.boost(b).is_empty())
+	if d.get("boosts") is Array:  # paid for and never used, before they left the shop
+		for b: Variant in d.boosts:
+			money += int(Shop.table().refunds.get(b, 0))
 	rank_xp = maxi(0, int(d.get("rank_xp", 0)))
 	for id: String in d.get("feats", {}):
 		if Ranks.badge(id):
@@ -154,7 +157,7 @@ func save() -> void:
 		push_error("Cannot save progress: %s" % error_string(FileAccess.get_open_error()))
 		return
 	f.store_string(JSON.stringify({"format": FORMAT, "money": money, "owned": owned, "equipped": equipped, "sidearm": sidearm, "xp": xp, "builds": builds,
-			"painted": painted, "gear": gear, "worn": worn, "throws": throws, "boosts": boosts,
+			"setups": setups, "painted": painted, "gear": gear, "worn": worn, "throws": throws,
 			"rank_xp": rank_xp, "feats": feats, "shown": shown,
 			"commendations": commendations, "specialties": specialties, "specialty": specialty, "seasoned": seasoned, "offers": offers, "operation": operation.save() if operation else {}, "settled": settled}, " "))
 	f.close()
@@ -187,7 +190,7 @@ func loadout() -> Array:
 
 ## What goes with the guns, see Shop. Without the money for a smoke or flash grenade it is a frag.
 func kit() -> Dictionary:
-	return {"throw": throws if money >= Shop.throw_price(throws) else "frag", "gear": worn.duplicate(), "boosts": boosts.duplicate(), "card": card()}
+	return {"throw": throws if money >= Shop.throw_price(throws) else "frag", "gear": worn.duplicate(), "card": card()}
 
 
 func rank() -> int:
@@ -258,18 +261,90 @@ func paint(id: String, finish: String) -> bool:
 	return true
 
 
+## How many setups a gun has: one, and more by money or by its stars.
+func setup_count(id: String) -> int:
+	return mini(1 + int(setups.get(id, {}).get("bought", 0)) + stars(id), 1 + Shop.table().setups.size())
+
+
+func setup_at(id: String) -> int:
+	return int(setups.get(id, {}).get("at", 0))
+
+
+func setup_price(id: String) -> int:
+	return Shop.setup_price(setup_count(id))
+
+
+## Opens one more setup for a gun and turns to it. It starts as a copy.
+func buy_setup(id: String) -> bool:
+	var price := setup_price(id)
+	if price < 0 or not owns(id) or not _pay(price):
+		return false
+	var row := _setups_of(id)
+	row.bought = int(row.bought) + 1
+	return use_setup(id, setup_count(id) - 1)
+
+
+## Puts one setup of a gun away and takes out another.
+func use_setup(id: String, n: int) -> bool:
+	if n < 0 or n >= setup_count(id):
+		return false
+	var row := _setups_of(id)
+	var b := build(id)
+	var now := {"attachments": b.attachments.duplicate(), "marks": b.marks.duplicate()}
+	while row.kept.size() < setup_count(id):
+		row.kept.append(now.duplicate(true))
+	row.kept[int(row.at)] = now
+	row.at = n
+	b.attachments = row.kept[n].attachments.duplicate()
+	b.marks = row.kept[n].marks.duplicate()
+	save()
+	return true
+
+
+func _setups_of(id: String) -> Dictionary:
+	return setups.get_or_add(id, {"at": 0, "bought": 0, "kept": []})
+
+
+## After the builds, through the same checks.
+func _load_setups(d: Variant) -> void:
+	if not d is Dictionary:
+		return
+	for id: Variant in d:
+		if id not in owned or not d[id] is Dictionary:
+			continue
+		var row := _setups_of(id)
+		row.bought = clampi(int(d[id].get("bought", 0)), 0, Shop.table().setups.size())
+		var out := build(id).duplicate(true)
+		var rows: Variant = d[id].get("kept")
+		for one: Variant in rows if rows is Array else []:
+			if row.kept.size() >= setup_count(id) or not one is Dictionary:
+				continue
+			builds[id].attachments = {}
+			builds[id].marks = {}
+			for a: Variant in one.get("attachments", {}).values():
+				_fit(id, a)
+			for m: Variant in one.get("marks", {}).values():
+				_pick(id, m)
+			row.kept.append({"attachments": builds[id].attachments, "marks": builds[id].marks})
+		builds[id] = out
+		row.at = clampi(int(d[id].get("at", 0)), 0, setup_count(id) - 1)
+
+
 func stars(id: String) -> int:
 	return int(build(id).get("stars", 0))
 
 
 func can_start_over(id: String) -> bool:
-	return owns(id) and level(id) >= Armory.max_level() and stars(id) < Shop.MOST_STARS and money >= Shop.star_price(stars(id))
+	return owns(id) and level(id) >= Armory.max_level() and stars(id) < int(Shop.table().most_stars)
 
 
-## Takes a gun of the highest level back to level 1, with nothing fitted, for a star.
+## Takes a gun of the highest level back to level 1, with nothing fitted, for a star. That opens a setup.
 func start_over(id: String) -> bool:
-	if not can_start_over(id) or not _pay(Shop.star_price(stars(id))):
+	if not can_start_over(id):
 		return false
+	if setups.has(id):
+		setups[id].at = 0
+		setups[id].kept = []
 	var b := build(id)
 	b.stars = stars(id) + 1
 	b.attachments = {}
@@ -311,22 +386,6 @@ func pay_throw(kind: String) -> int:
 	money -= price
 	save()
 	return price
-
-
-func buy_boost(id: String) -> bool:
-	var row := Shop.boost(id)
-	if row.is_empty() or id in boosts or not _pay(int(row.price)):
-		return false
-	boosts.append(id)
-	save()
-	return true
-
-
-## A round has begun with these.
-func use_boosts(used: Array) -> void:
-	if used:
-		boosts = boosts.filter(func(b: String) -> bool: return b not in used)
-		save()
 
 
 func buy(id: String) -> bool:

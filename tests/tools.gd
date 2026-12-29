@@ -52,7 +52,7 @@ func stage(tools := []) -> Array:
 	var out := [game.add_soldier("A", 0, false), game.add_soldier("E", 1, false)]
 	for s: Soldier in out:
 		game.brains[s] = Hand.new()
-	game.outfit(out[0], {"throw": "frag", "gear": {}, "boosts": [], "tools": tools})
+	game.outfit(out[0], {"throw": "frag", "gear": {}, "tools": tools})
 	place(out)
 	await ticks(5)
 	return out
@@ -88,7 +88,7 @@ func pouch() -> void:
 		cmd.set(key, false)
 		await ticks(60)
 	check(thrown == ["smoke", "flash", "frag", "frag"], "each key throws its own, while there are any: %s" % [thrown])
-	all[0].carry_next([["m4", {}], ["glock", {}], {"throw": "flash", "gear": {}, "boosts": []}])
+	all[0].carry_next([["m4", {}], ["glock", {}], {"throw": "flash", "gear": {}}])
 	all[0].spawn(OPEN, PI)
 	check([st.grenades, st.specials, st.flashes, all[0].special_kind()] == [2, 1, 1, "smoke"], "the next life has it again, whatever the armory did meanwhile")
 
@@ -179,7 +179,7 @@ func trade() -> void:
 
 func heavies() -> void:
 	var all := await stage()
-	game.outfit(all[1], {"throw": "frag", "gear": {}, "boosts": [], "fitted": 2})
+	game.outfit(all[1], {"throw": "frag", "gear": {}, "fitted": 2})
 	place(all)
 	await ticks(3)
 	check(all[1].state.armor == 100.0 and all[1].state.plates == 0, "a heavy comes with two plates fitted")
