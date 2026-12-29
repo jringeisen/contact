@@ -52,7 +52,7 @@ func show_offers() -> void:
 	for id: String in Profile.offers:
 		_offer(id, row)
 	_m._gap(6)
-	_m._note("Commendations: %d.  Winning rounds brings them, and they stay yours once an operation ends." % Profile.commendations, GOLD)
+	_m._note("Commendations: %d.  Winning rounds brings them. A later version gives you something to spend them on, so they are worth keeping." % Profile.commendations, GOLD)
 	var last := _m._row()
 	_m._button("Side: %s" % Sides.ALL[Settings.side].name, func() -> void:
 		Settings.side = Sides.other(Settings.side)
