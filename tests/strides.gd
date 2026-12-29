@@ -90,6 +90,9 @@ func _ready() -> void:
 		a.spawn(Vector3(0, .02, 0), 0)
 		a.state.reserve = 9000
 		p.cmd = PlayerCommand.new()
+		for i in 30:  # let him get over being put somewhere else
+			await get_tree().physics_frame
+			v._process(1 / 60.0)
 		var most := {}
 		var was := {}
 		var off := 0.0

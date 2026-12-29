@@ -1,8 +1,8 @@
 class_name Ragdoll
 extends Node3D
 ## A body that has just died: thirteen weights joined where a person bends, no further than
-## a person bends. Someone shot on their feet first staggers and drops as in a recording (Motions), where
-## there is one, and goes limp on the way down. Otherwise the muscles hold for a moment; then the knees go
+## a person bends. Someone shot on their feet or lying still first staggers and drops as in a recording (Motions),
+## where there is one, and goes limp on the way down. Otherwise the muscles hold for a moment; then the knees go
 ## and it falls the way it was moving and was pushed. Only for show: it touches the level and other fallen
 ## bodies, never anyone alive, and each computer works out its own.
 
@@ -33,6 +33,7 @@ var _at := 0.0  ## seconds into that
 var _stand := Transform3D.IDENTITY  ## where they stood
 var _stood := false
 var _crouched := false
+var _lay := false
 var _drift := Vector3.ZERO  ## how fast they still go
 var _began := {}  ## part -> where it was at death
 var _speeds := {}  ## part -> [speed, spin] in the recording
@@ -96,8 +97,9 @@ func start(from: Dictionary, speed: Vector3) -> void:
 		bodies[pair[0]].add_collision_exception_with(bodies[pair[1]])
 
 
-## They were on their feet, there, when they died: there may be a recording to show.
-func stood(there: Transform3D, crouched: bool) -> void:
+## They were on their feet, or lying down with their eye above there, when they died: there may be a recording.
+func stood(there: Transform3D, crouched: bool, lay := false) -> void:
+	_lay = lay
 	_stood = true
 	_stand = there
 	_crouched = crouched
@@ -184,7 +186,7 @@ func _act(push: Vector3, how: String) -> bool:
 	var speed: Vector3 = bodies.torso.linear_velocity
 	if not _stood or time > .1 or how == "grenade" or _way == Vector3.ZERO or speed.length() > TOO_FAST or not Motions.on():
 		return false
-	acting = Motions.death(_stand.basis.inverse() * push, how == "head", _crouched)
+	acting = Motions.death(_stand.basis.inverse() * push, how == "head", _crouched, _lay)
 	if acting == "":
 		return false
 	_drift = speed * Vector3(1, 0, 1)

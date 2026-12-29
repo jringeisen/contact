@@ -3,7 +3,8 @@ extends Node
 ## Run: godot --headless --path . res://tools/make_motions.tscn -- <folder with the packs>
 ##
 ## The folder holds Mixamo's packs "Pro Rifle Pack", "Basic Shooter Pack" and "Pistol_Handgun Locomotion
-## Pack", downloaded as FBX with 30 frames a second. Mixamo allows its recordings in a finished game but not
+## Pack", and a folder "more" with the single recordings listed under MORE, which has their names there; all
+## downloaded as FBX, without skin, with 30 frames a second. Mixamo allows its recordings in a finished game but not
 ## passing them on, so neither the packs nor motions.res may be put in this public repository.
 ##
 ## Every recording becomes thirty poses a second, in the game's axes (-z ahead, x right): the places in
@@ -21,6 +22,14 @@ const RIFLE := ["idle", "idle aiming", "idle crouching", "idle crouching aiming"
 		"crouching turn 90 left", "crouching turn 90 right", "jump up", "jump loop", "jump down"]
 const BASIC := ["reloading", "hit reaction"]
 const THROW := "toss grenade"
+## Our name -> the description Mixamo has for it, as several there share a name.
+const MORE := {"prone idle": "Lying Down Prone With Rifle", "prone forward": "Moving Forward While In Prone Position",
+		"prone reloading": "Reloading Rifle In Prone", "prone death": "Dying From A Prone Position",
+		"rifle kneel to prone": "Rifle Kneeling To Prone", "rifle prone to kneel": "Rifle Prone To Kneeling",
+		"running slide": "Running To Slide And Back To Running", "gun reload walking": "Gun Reload While Walking",
+		"run and throw grenade": "Throw Grenade While Running", "prone throw grenade": "Throw Grenade While In Prone Position"}
+const THROWS := [THROW, "run and throw grenade", "prone throw grenade"]
+const OWN_START := ["gun reload walking", "run and throw grenade"]  ## these begin with a gun held straight ahead
 const FALLS := ["death from the front", "death from front headshot", "death from the back", "death from back headshot",
 		"death from right", "death crouching headshot front"]  ## these keep the way covered
 const PISTOL := ["pistol idle", "pistol run"]
@@ -62,6 +71,23 @@ func _ready() -> void:
 				get_tree().quit(1)
 				return
 			out[THROW] = _mirrored(d)
+	var lying := _read("%s/more/prone idle.fbx" % root, Quaternion.IDENTITY)
+	for name: String in MORE:
+		var path := "%s/more/%s.fbx" % [root, name]
+		var straight := _read(path, Quaternion.IDENTITY) if name in OWN_START else lying
+		if straight.is_empty():
+			get_tree().quit(1)
+			return
+		var first: Vector4 = straight.turns[5][0]
+		var d := _read(path, Quaternion(first.x, first.y, first.z, first.w).inverse())
+		if d.is_empty():
+			get_tree().quit(1)
+			return
+		if name in THROWS:
+			d = _mirrored(d)
+		else:
+			d.turns.resize(Motions.TURNS)
+		out[name] = d
 	out["death from left"] = _mirrored(out["death from right"])
 	var res := Resource.new()
 	res.set_meta("motions", out)
@@ -121,7 +147,7 @@ func _read(path: String, back: Quaternion) -> Dictionary:
 		turns[6][k] = Vector4(turn.x, turn.y, turn.z, turn.w)
 
 	var way := (places[0][-1] - places[0][0]) * Vector3(1, 0, 1)
-	if way.length() < .5 or path.get_file().get_basename() in FALLS + [THROW]:  # stays where it is, or its way is wanted
+	if way.length() < .5 or path.get_file().get_basename() in FALLS + THROWS + ["prone death"]:  # stays where it is, or its way is wanted
 		way = Vector3.ZERO
 	for k in n:
 		var hips := places[0][k]
