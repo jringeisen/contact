@@ -34,6 +34,15 @@ func press(starts: String) -> void:
 	await ticks(5)
 
 
+func key(code: Key, down: bool) -> void:
+	var e := InputEventKey.new()
+	e.physical_keycode = code
+	e.keycode = code
+	e.pressed = down
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+
+
 func says(words: String) -> bool:
 	return game.menu._box.find_children("*", "Label", true, false).any(func(l: Label) -> bool: return words in l.text)
 
@@ -115,9 +124,16 @@ func _ready() -> void:
 	await picture("round")
 	if folder:
 		game.current.apply_damage(game.current.soldiers[7], game.player, 500, false)
-		game.input._plate_queued = true
-		await ticks(40)
+		key(KEY_T, true)
+		key(KEY_T, false)
+		await ticks(10)
 		await picture("plate")
+		await ticks(60)
+	else:
+		key(KEY_T, true)
+		key(KEY_T, false)
+		await ticks(75)
+	check(game.player.state.armor == 50.0 and game.player.state.plates == 1, "T fits one")
 	game.set_paused(true)
 	await ticks(3)
 	await press("Leave round, which loses it")
@@ -125,9 +141,23 @@ func _ready() -> void:
 	check(says("You left round 2"), "and it says so")
 	await picture("resupply_2")
 	check(button("Withdraw and keep 1 commendation") != null, "one can withdraw")
+	Profile.operation.supply = 100
+	game.menu.refresh()
+	await press("pouch")
 	await press("final")
 	await round_up()
 	check(game.level.id == "silo" and Profile.operation.stage == "final", "the final is on the third level")
+	var thrown := []
+	game.current.grenade_thrown.connect(func(g: Grenade) -> void: thrown.append(g.kind))
+	for code: Key in [KEY_F, KEY_Q]:
+		if not game.player.state.alive:
+			game.player.spawn(game.level.spawns[0][0].origin, 0)
+		key(code, true)
+		await ticks(35)
+		key(code, false)
+		await ticks(45)
+	check(thrown.has("flash") and thrown.has("smoke"), "F throws the flash of the pouch and Q the smoke: %s" % [thrown])
+	check(Profile.throws == "frag" and not game.hud._awards.any(func(a: Array) -> bool: return a[1] < 0), "which cost no money")
 	await play(true, 3, true)
 	check(Profile.commendations == 3 and Profile.money > 200, "winning it pays all three commendations, and money for Supply")
 	await press("See the report")
