@@ -1,8 +1,8 @@
 extends Node3D
 ## Closing Ground without a picture: the flight and the fall, what lies about, armor, the area, who wins, and cars.
-## Run: godot --headless --fixed-fps 60 --path . res://tests/royale.tscn [-- drop loot area cars nav bots]
+## Run: godot --headless --fixed-fps 60 --path . res://tests/royale.tscn [-- drop loot area cars nav mates bots]
 ## Each part can run by itself, and all but "bots" run when none is named. "bots" plays whole rounds between bots;
-## ROUNDS says how many.
+## SALTS says which.
 
 class Hand extends RefCounted:
 	var c := PlayerCommand.new()
@@ -85,7 +85,7 @@ func land(places: Array) -> void:
 func _ready() -> void:
 	var parts := Array(OS.get_cmdline_user_args())
 	if parts.is_empty():
-		parts = ["drop", "loot", "area", "cars", "nav"]
+		parts = ["drop", "loot", "area", "cars", "nav", "mates"]
 	level = Levels.make("island")
 	add_child(level)
 	await ticks(3)
@@ -505,3 +505,54 @@ func _bots() -> void:
 		check(causes.get("area", 0) <= 6, "how they died: %s" % causes)
 		check(idle.size() <= 2, "stood still for 25 s: %s" % [idle])
 		print("#     %.2f ms a tick, %.0f at most; over 12 ms: %s" % [spent / 1000.0 / game.tick, worst / 1000.0, slow.slice(0, 40)])
+
+
+## Two bots in a squad with a person: they jump and land with them, keep close, and ride along.
+func _mates() -> void:
+	while not level.walkable():
+		await ticks(5)
+	await start(12)
+	var r := game.royale
+	var s := game.soldiers[0]
+	var mates := game.soldiers.slice(1, 3)
+	for o in game.soldiers:
+		if o != s and o.state.team != s.state.team:
+			o.state.move = PlayerState.Move.NORMAL
+			o.state.alive = false  # nobody to fight with
+			o.global_position = Vector3(0, -50, 0)
+	for m: Soldier in mates:
+		game.brains[m] = RoyaleBrain.new(m, game, .5)
+	var jumper := Jumper.new()
+	jumper.me = s
+	jumper.at = (r.over_land + 4.0) * 60
+	game.brains[s] = jumper
+	while s.state.flying() and game.tick < 6000:
+		await ticks(1)
+	var waited := 0
+	while mates.any(func(m: Soldier) -> bool: return m.state.flying()) and waited < 1200:
+		await ticks(1)
+		waited += 1
+	var far := mates.map(func(m: Soldier) -> int: return roundi(m.global_position.distance_to(s.global_position)))
+	check(waited < 900 and far.max() < 45, "they land %s m from the person, %.0f s after" % [far, waited / 60.0])
+	var hand := Hand.new()
+	game.brains[s] = hand
+	await ticks(60 * 25)
+	far = mates.map(func(m: Soldier) -> int: return roundi(m.global_position.distance_to(s.global_position)))
+	check(far.max() < 60, "25 s later they are %s m away, with %s" % [far, mates.map(func(m: Soldier) -> String: return m.weapon.id)])
+	# To a car somewhere else, which they should come to.
+	var c: Car = r.cars[0]
+	for m: Soldier in mates:
+		m.spawn(NavigationServer3D.map_get_closest_point(get_world_3d().navigation_map, c.at + Vector3(12, 0, 4 + mates.find(m) * 3)), 0)
+	s.spawn(c.place() * Vector3(-2, .3, 0), 0)
+	await ticks(8)
+	hand.c.use = true
+	await ticks(60 * 9)
+	check(c.riders().size() == 3 and c.driver() == s, "both get in beside whoever drives: %d in the car" % c.riders().size())
+	hand.c.move = Vector2(0, 1)
+	await ticks(90)
+	hand.c.move = Vector2.ZERO
+	await ticks(90)
+	check(c.riders().size() == 3, "and stay in on the way")
+	hand.c.use = true
+	await ticks(90)
+	check(c.riders().is_empty(), "and get out when the person does")

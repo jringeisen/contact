@@ -21,6 +21,7 @@ var _fleeing := false  ## from outside the area
 var _margin := 10.0  ## seconds it leaves itself for getting to the next area
 var _want_time := 0.0
 var _use_wait := 0.0
+var _board := 0.0  ## until looking again whether a person is waiting in a car
 var _was_at := Vector3.ZERO
 var _held_up := 0.0  ## time without getting anywhere
 var _stray := 0.0  ## time left walking off in any direction, to get free
@@ -66,6 +67,14 @@ func command(delta: float) -> PlayerCommand:
 		_leave_things()
 		_repath = 0.0
 		_choose_destination()
+	_board -= delta
+	if _board <= 0.0 and not _visible:
+		_board = .4
+		var person := _person()
+		if person and person.state.move == PlayerState.Move.DRIVE and _get_in(person):
+			_leave_things()
+			if me.state.in_car():
+				return _ride(delta)
 	var c := super(delta)
 	_get_free(c, delta)
 	return c
@@ -413,8 +422,6 @@ func _choose_destination() -> void:
 	var lead := _leader()
 	var person := not lead.state.is_bot
 	if lead != me and not lead.state.flying():
-		if person and lead.state.move == PlayerState.Move.DRIVE and _get_in(lead):
-			return
 		var brain = game.brains.get(lead)
 		var to := lead.global_position
 		if brain is RoyaleBrain and brain.heading != Vector3.INF:
@@ -479,13 +486,14 @@ func _get_in(driver: Soldier) -> bool:
 	if car.free_seat(me) < 1:
 		return false
 	var to := car.place().origin
-	if me.global_position.distance_to(to) > 25.0:
+	if me.global_position.distance_to(to) > 40.0:
 		return false
 	if car.beside(me.global_position):
 		car.enter(me)
 		return true
-	_go_to(to)
-	_repath = .5
+	if _path.is_empty() or _path[-1].distance_to(to) > 3.5:
+		_go_to(to)
+	_repath = 1.0
 	return true
 
 
