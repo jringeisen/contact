@@ -101,8 +101,8 @@ def select(*things):
     bpy.context.view_layer.objects.active = things[-1]
 
 
-def lighter(spots, tri, part, share):
-    """The same parts with fewer triangles."""
+def lighter(spots, tri, part, share, whole=()):
+    """The same parts with fewer triangles, but for the `whole` ones."""
     out, start = [], 0
     for k in range(part.max() + 1):
         t = tri[part == k]
@@ -114,7 +114,7 @@ def lighter(spots, tri, part, share):
                 g.add([int(v)], float(share[used[v], i]), "REPLACE")
         cut = thing.modifiers.new("cut", "DECIMATE")
         n = t.size // 3
-        cut.ratio = 1 if n <= SMALL else min(1, KEEP * n ** -.25)
+        cut.ratio = 1 if n <= SMALL or k in whole else min(1, KEEP * n ** -.25)
         cut.use_collapse_triangulate = True
         select(thing)
         bpy.ops.object.modifier_apply(modifier="cut")

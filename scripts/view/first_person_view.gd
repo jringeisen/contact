@@ -253,7 +253,8 @@ func _wear_gloves() -> void:
 ## A sleeve and the glove's cuff, from the wrist back along +z.
 func _arm() -> Node3D:
 	var arm := Node3D.new()
-	var sleeve := RifleModel.near(Materials.get_material("fabric", Sides.ALL[_side].sleeve, .55, 0, false))
+	var sleeve := RifleModel.near(Materials.get_material("fabric", Color.WHITE, Sides.ALL[_side].sleeve_m, 0, false))
+	sleeve.albedo_texture = load("res://textures/sleeve_%s.png" % _side)
 	Parts.add(arm, Parts.turned([[-.0300, .0020], [-.0290, .0100], [-.0240, .0190], [-.0150, .0265], [-.0060, .0300], [.004, .0315], [.030, .0325], [.036, .0310]], 24), HandModel.glove(_side, true), Vector3.ZERO)
 	Parts.add(arm, Parts.turned([[.026, .0320], [.029, .0365], [.050, .0380], [.054, .0370], [.110, .0410], [.420, .0540]], 24), sleeve, Vector3.ZERO)
 	return arm

@@ -11,6 +11,7 @@ Open this folder in Godot 4.7.2 and press Play (F5). Nothing is downloaded when 
 `tools/make_textures.py` and `tools/make_audio.py` (Python with numpy and Pillow) generate the textures, apart from the photographed ones in `textures/scanned/` and the paint patterns and patches, which are from `tools/make_finishes.py`, and a few of the sounds; the other sounds are recordings (see Sound).
 `tools/make_soldiers.py` (also needs scipy) turns Jon's "82nd Airborne paratrooper" 3D model into the soldier in `models/`.
 `tools/make_baked_soldier.py` (also needs Blender's `bpy`) does it from a Blender version, as for the "Spetsnaz soldier": a lighter mesh, with the detail baked into two pictures. His `.glb` is too large to keep here. `SoldierBody` uses the pictures when `models/<name>_color.png` exists.
+The soldiers now in the game are by SpatialNeglect. `tools/make_operator.py` fits them to the same skeleton: it turns and stretches each limb onto the game's joints, rounds the elbows and knees, and swings the goggles up out of the way of the sights. `tools/make_sleeves.py` cuts the player's own sleeves from the same cloth. The downloads are too large to keep here. `model` in `scripts/sides.gd` picks the soldier: `paratrooper` and `spetsnaz`, Jon's, still work.
 The gun models are by other artists (see `CREDITS.md`, which must stay with the game). `tools/make_guns.py` turns their downloads into `models/guns/`,
 and `PLACES` in `scripts/view/rifle_model.gd` says where hands, sights and attachments go on each.
 `scripts/sides.gd` lists the two sides. The player picks one, and the enemy is the other.
@@ -187,7 +188,7 @@ The RPG-7 is carried in the pistol's place. Its numbers are in `data/weapons.jso
 `Shop` reads `data/supplies.json`. What someone carries besides guns is a kit: `{"throw", "gear", "boosts"}`. It goes with the two guns wherever they go, and `Shop.allowed_kit` drops whatever does not exist, as it may come from another computer.
 
 - **Finishes and stars** are part of a gun's build (`finish`, `stars`) and change nothing about how it shoots. `Materials.finished` paints a gun, and leaves sights and attachments as they are. A star costs more each time (`prestige`), and takes the gun back to level 1 without its fittings.
-- **Soldier gear** has no models of its own. `GearView` cuts the helmet and the lower face out of the soldier's own mesh, moves the pieces out a little and colours them. A new soldier model needs its heights there. Look at both sides with `lineup`.
+- **Soldier gear** has no models of its own. `GearView` cuts the helmet and the lower face out of the soldier's own mesh, moves the pieces out a little and colours them. A new soldier model needs its heights there, and in `PATCH_AT` the place of a patch on the sleeve. Look at both sides with `lineup`.
 - **Boosts** last one round and are used up when it starts. They are the one thing for sale that makes someone stronger; Jon chose that knowingly.
 - **Smoke and flash** (Q) take the place of one frag, and are paid for as they are thrown. Bots do not throw them.
 - `Smoke` is a ball cut off by the walls round it. It depends only on where and when it began, so only that is sent. `Smoke.hides` decides for bots and the helicopter, and `SmokeView` draws the same shape. Bots fire into it for a moment, then look elsewhere.
