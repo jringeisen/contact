@@ -2,14 +2,11 @@ class_name Effects
 extends Node3D
 ## Short-lived visuals: tracers, flashes, impact dust, bullet marks, shell cases.
 
-const MAX_MARKS := 80
 const SHELL_LIFE := 2.5
 const TRAIL_PUFFS := 420
 const TRAIL_LIFE := 1.7
 
-var _marks: Array[Node3D] = []
-var _mark_texture: Texture2D
-var _mark_flat: StandardMaterial3D  ## for marks without decals
+var marks := HitMarks.new()  ## bullet holes and scorches
 var _tracer_mesh := BoxMesh.new()
 var _tracer_mat := StandardMaterial3D.new()
 var _flash_mat := StandardMaterial3D.new()
@@ -49,11 +46,7 @@ func _ready() -> void:
 	_flame_mat = _blast_mat.duplicate()
 	_flame_mat.albedo_color = Color(2.4, 1.7, 1.0)
 	_flame_mat.albedo_texture = _spot([0, .08, .2, .4, .65, 1], [Color(1, 1, 1, 1), Color(1, .9, .7, .7), Color(1, .75, .45, .22), Color(1, .6, .3, .06), Color(1, .5, .2, .012), Color(1, .5, .2, 0)])
-	_mark_texture = _spot([0, .28, .42, 1], [Color(.02, .02, .02, 1), Color(.04, .04, .04, .95), Color(.25, .24, .22, .5), Color(.3, .3, .3, 0)])
-	_mark_flat = StandardMaterial3D.new()
-	_mark_flat.albedo_texture = _mark_texture
-	_mark_flat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_mark_flat.roughness = 1
+	add_child(marks)
 	_shell_mesh.top_radius = .0035
 	_shell_mesh.bottom_radius = .0045
 	_shell_mesh.height = .036
@@ -73,6 +66,7 @@ func rehearse(at: Vector3, right: Vector3) -> void:
 	tracer(at - right * 3, at + right * 3)
 	for kind: String in ["metal", "wood", "dirt", "hard", "body"]:
 		impact(at, Vector3.UP, kind, true, false)
+	marks.rehearse(at)
 	explode(at)
 	eject_shell(Transform3D(Basis.IDENTITY, at))
 	for kind: String in ["frag", "smoke", "flash"]:
@@ -93,9 +87,9 @@ func rehearse(at: Vector3, right: Vector3) -> void:
 ## Takes away everything there is, but for smoke that is really there.
 func clear() -> void:
 	for c in get_children():
-		if not c is SmokeView:
+		if not c is SmokeView and c != marks:
 			c.queue_free()
-	_marks.clear()
+	marks.clear()
 	_shells.clear()
 	_trail = null
 	_trail_puffs.clear()
@@ -162,22 +156,27 @@ func impact(point: Vector3, normal: Vector3, kind: String, bullet := true, heard
 		if heard:
 			Sfx.play_at("impact_metal", point, -6, 45)
 		return
-	var tint: Color = {"body": Color(.35, .04, .03, .8), "wood": Color(.45, .34, .22, .7), "metal": Color(.35, .35, .35, .4),
-			"dirt": Color(.42, .37, .30, .8)}.get(kind, Color(.62, .60, .56, .75))
-	_puff(point, normal, tint, 5 if kind == "body" else 12, .5 if kind == "body" else .9)
+	if kind == "body":
+		_puff(point, normal, Color(.35, .04, .03, .8), 5, .5)
+	else:
+		var what := marks.hole(point, normal, kind) if bullet else HitMarks.BY_KIND.get(kind, "concrete") as String
+		var look: Array = HitMarks.LOOKS[what]
+		_puff(point, normal, look[3], 12, .9)
+		if not bullet:
+			return
+		match what:
+			"metal":
+				_sparks(point, normal)
+			"gravel", "sand":  # clods thrown up
+				_puff(point, normal, Color(look[3].darkened(.2), .9), 6, .5, 4.5, .45)
+			"wood":  # splinters
+				_chips(point, normal, Color(.62, .47, .30))
+			"fabric":
+				pass
+			_:
+				_chips(point, normal, look[2])
 	if not bullet:
 		return
-	match kind:
-		"metal":
-			_sparks(point, normal)
-		"dirt":  # clods thrown up
-			_puff(point, normal, Color(.34, .29, .22, .9), 6, .5, 4.5, .45)
-		"wood":  # splinters
-			_chips(point, normal, Color(.62, .47, .30))
-		"hard":
-			_chips(point, normal, Color(.60, .58, .54))
-	if kind != "body":
-		_mark(point, normal)
 	if heard:
 		Sfx.play_at("impact_" + (kind if kind in ["body", "metal", "wood", "dirt"] else "hard"), point, -9, 32)
 
@@ -307,9 +306,7 @@ func explode(at: Vector3, size := 1.0, ground := true) -> void:
 	if ground:
 		_puff(at, Vector3.UP, Color(.55, .48, .38, .95), 18, 5.0 * size, 11.0 * size, .8)  # dirt thrown up
 	_sparks(at + Vector3.UP * .1, Vector3.UP, 26, 16.0)
-	var down := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(at + Vector3.UP * .1, at + Vector3.DOWN * .6, Soldier.LAYER_WORLD))
-	if down:
-		_mark(down.position, down.normal, 2.4 * size)
+	marks.scorch(at, size)
 
 
 ## A flash grenade going off: white light, sparks and a little smoke.
@@ -441,27 +438,6 @@ func _sparks(point: Vector3, normal: Vector3, amount := 9, speed := 8.0) -> void
 	get_tree().create_timer(.6).timeout.connect(p.queue_free)
 
 
-func _mark(point: Vector3, normal: Vector3, width := .11) -> void:
-	var flat := Materials.simple()
-	var d: Node3D
-	if _marks.size() >= MAX_MARKS:
-		d = _marks.pop_front()
-	else:
-		d = _flat_mark() if flat else _decal()
-		add_child(d)
-	_marks.append(d)
-	var seen_to := 28.0 if width < 1 else 70.0
-	if flat:
-		((d as MeshInstance3D).mesh as PlaneMesh).size = Vector2(width, width)
-		d.visibility_range_end = seen_to + 10
-		point += normal * .004  # clear of the wall, or the two flicker
-	else:
-		d.size = Vector3(width, .12, width)
-		d.distance_fade_begin = seen_to
-	var side := normal.cross(Vector3.UP if absf(normal.y) < .9 else Vector3.RIGHT).normalized()
-	d.global_transform = Transform3D(Basis(side, normal, side.cross(normal)), point).rotated_local(Vector3.UP, randf() * TAU)
-
-
 ## The lever springs off as the grenade leaves the hand.
 func _spring_lever(g: Grenade) -> void:
 	eject_shell(Transform3D(Basis.IDENTITY, g.global_position))
@@ -469,22 +445,6 @@ func _spring_lever(g: Grenade) -> void:
 	s[0].mesh = _lever_mesh
 	s[0].material_override = _lever_mat
 	s[1] = g.velocity * .35 + Vector3(randf_range(-1, 1), randf_range(1, 2), randf_range(-1, 1))
-
-
-func _decal() -> Decal:
-	var d := Decal.new()
-	d.texture_albedo = _mark_texture
-	d.distance_fade_enabled = true
-	return d
-
-
-## Lies on the surface, where a decal is painted onto it.
-func _flat_mark() -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	mi.mesh = PlaneMesh.new()
-	mi.material_override = _mark_flat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	return mi
 
 
 func eject_shell(at: Transform3D) -> void:

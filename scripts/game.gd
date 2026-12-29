@@ -205,6 +205,7 @@ func _begin(info: Dictionary) -> void:
 	_round.add_child(current)
 	effects = Effects.new()
 	_round.add_child(effects)
+	effects.marks.use(level)
 
 	_earned = 0
 	for r: Dictionary in info.roster:

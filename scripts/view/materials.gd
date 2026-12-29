@@ -38,7 +38,7 @@ static var _cache := {}
 static var _lit_shaders := {}  ## the defines -> a shader
 
 
-## True with the OpenGL renderer, which Intel Macs use (see README). It has no decals.
+## True with the OpenGL renderer, which Intel Macs use (see README).
 static func simple() -> bool:
 	return RenderingServer.get_current_rendering_method() == "gl_compatibility"
 
