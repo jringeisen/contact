@@ -30,6 +30,7 @@ var specialty := ""  ## taken along on the next operation, or none
 var seasoned := false  ## has played an operation to its end, which brings the first specialty for free
 var offers: Array = []  ## operations to choose from, by id
 var operation: Operation  ## under way, or null
+var joined: Operation  ## the player's part in a friend's, or null
 var settled: Array = []  ## keys of what has been paid out, so that nothing is paid twice
 
 
@@ -65,6 +66,7 @@ func reset() -> void:
 	seasoned = false
 	offers = Operation.offers([])
 	operation = null
+	joined = null
 	settled = []
 	for id: String in start.attachments:
 		builds[id] = {"attachments": start.attachments[id].duplicate(), "marks": {}}
@@ -126,6 +128,7 @@ func load_from_disk() -> void:
 	if d.get("offers") is Array:
 		offers = Operation.offers(d.offers)
 	operation = Operation.from(d.get("operation"))
+	joined = Operation.from(d.get("joined"))
 	if d.get("settled") is Array:
 		settled = d.settled.filter(func(key: Variant) -> bool: return key is String)
 	if d.get("specialties") is Array:
@@ -159,7 +162,7 @@ func save() -> void:
 	f.store_string(JSON.stringify({"format": FORMAT, "money": money, "owned": owned, "equipped": equipped, "sidearm": sidearm, "xp": xp, "builds": builds,
 			"setups": setups, "painted": painted, "gear": gear, "worn": worn, "throws": throws,
 			"rank_xp": rank_xp, "feats": feats, "shown": shown,
-			"commendations": commendations, "specialties": specialties, "specialty": specialty, "seasoned": seasoned, "offers": offers, "operation": operation.save() if operation else {}, "settled": settled}, " "))
+			"commendations": commendations, "specialties": specialties, "specialty": specialty, "seasoned": seasoned, "offers": offers, "operation": operation.save() if operation else {}, "joined": joined.save() if joined else {}, "settled": settled}, " "))
 	f.close()
 	DirAccess.rename_absolute(path + ".new", path)
 	changed.emit()
@@ -486,14 +489,55 @@ func settle(key: String, cash: int, praise: int) -> bool:
 	return true
 
 
-## Saves how the operation stands, and pays once it has come to its end.
-func keep_operation() -> void:
-	if operation.stage == "report":
-		var pay := operation.payout()
-		if settle(operation.key, pay.money, pay.commendations):
-			offers = Operation.offers(offers, operation.id)
-			seasoned = seasoned or operation.played_out()
+## Saves how an operation stands, and pays once it has come to its end.
+func keep_operation(o := operation) -> void:
+	if o.stage == "report":
+		var pay := o.payout()
+		if settle(o.key, pay.money, pay.commendations):
+			if o == operation:
+				offers = Operation.offers(offers, o.id)
+			seasoned = seasoned or o.played_out()
 	save()
+
+
+## Takes part in a friend's operation, as far as it has come; see Operation.follow. Null if it is over for this player.
+func follow_operation(d: Dictionary) -> Operation:
+	if d.is_empty():
+		return null
+	if joined == null or joined.key != d.key:
+		if d.key in settled or d.stage == "report":
+			return null
+		joined = Operation.begin(d.id, d.key, specialty)
+	joined.follow(d)
+	keep_operation(joined)
+	return joined
+
+
+## The friend who hosts is gone. What is held is paid at once, as going on is not in this player's hands.
+func host_gone() -> int:
+	if joined == null or joined.stage == "report":
+		return 0
+	var due := joined.held
+	joined.held = 0
+	if due and not settle("%s:%d" % [joined.key, joined.results.size()], 0, due):
+		due = 0
+	save()
+	return due
+
+
+## What the host needs to know for a round of an operation, see Operation.allowed_brought.
+func brought() -> Dictionary:
+	return joined.brought() if joined and joined.stage != "report" else {"key": "", "tools": [], "specialties": [specialty] if specialty else []}
+
+
+## Pays commendations for a high place in Closing Ground. Returns how many.
+func pay_place(round_key: String, place: int) -> int:
+	var table: Array = Operation.table().places
+	var due := int(table[place - 1]) if place >= 1 and place <= table.size() else 0
+	if due == 0 or not settle("place:" + round_key, 0, due):
+		return 0
+	save()
+	return due
 
 
 ## What a specialty costs now: the first one is free after a whole operation.
@@ -543,4 +587,6 @@ func pick_up_operation() -> bool:
 func close_operation() -> void:
 	if operation and operation.stage == "report":
 		operation = null
-		save()
+	if joined and joined.stage == "report":
+		joined = null
+	save()

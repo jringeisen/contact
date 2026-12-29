@@ -2,6 +2,7 @@
  "supply": {"kill": 10, "assist": 5, "point": 20, "won": 60, "lost": 90, "cash_each": 2, "pack": 20},
  "stakes": {"first": [1, 0], "safe": [1, 0], "hard": [2, -1], "final": [2, -2]},
  "limits": {"kills": 40},
+ "places": [2, 1, 1],
  "skill_at_least": 0.4,
  "far_m": 25,
  "far_from": 0.5,

@@ -26,7 +26,7 @@ var given_up := false
 var tools: Array = []  ## bought, and not used up
 var road := "first"  ## taken to the round now played or played last; a key of the table's stakes
 var responses: Array = []  ## what the enemy does differently
-var results: Array = []  ## of each round: {won, quit, kills, supply, stake, way, tools, responses}
+var results: Array = []  ## of each round: {won, quit, missed, kills, supply, stake, way, tools, responses}; `way` is how the squad won it, or ""
 
 
 static func table() -> Dictionary:
@@ -95,11 +95,16 @@ static func from(d: Variant) -> Operation:
 	if d.get("results") is Array:
 		for r: Variant in d.results:
 			if r is Dictionary and o.results.size() < ROUNDS.size():
-				o.results.append({"won": r.get("won") == true, "quit": r.get("quit") == true, "kills": _whole(r.get("kills")), "supply": _whole(r.get("supply")),
-						"stake": _whole(r.get("stake")), "way": str(r.get("way", "")), "tools": _known("tools", r.get("tools")), "responses": _known("responses", r.get("responses"))})
+				o.results.append({"won": r.get("won") == true, "quit": r.get("quit") == true, "missed": r.get("missed") == true, "kills": _whole(r.get("kills")), "supply": _whole(r.get("supply")),
+						"stake": _whole(r.get("stake")), "way": _way(r), "tools": _known("tools", r.get("tools")), "responses": _known("responses", r.get("responses"))})
 	if o.results.size() < o._played():
 		return null
 	return o
+
+
+## Saved before friends could come along, a lost round had one too.
+static func _way(r: Dictionary) -> String:
+	return str(r.get("way", "")) if r.get("won") == true or r.has("missed") else ""
 
 
 static func _whole(n: Variant) -> int:
@@ -152,16 +157,15 @@ func along() -> Array:
 	return [specialty, second].filter(func(s: String) -> bool: return s != "")
 
 
-## How the player won the last round: "far", "near", "air", "mixed", or "" if they did not win it.
+## How the squad won the last round: "far", "near", "air", "mixed", or "" if it did not.
 func way() -> String:
-	return results[-1].way if results and results[-1].won else ""
+	return results[-1].way if results else ""
 
 
 ## What the enemy adds if the next round is reached by this road: one thing on the safe road and in the
 ## final, two on the hard one, and one fewer after a lost round, so that losing does not pile up.
 func answers(by: String) -> Array:
-	var last_won: bool = not results.is_empty() and results[-1].won
-	var most := (2 if by == "hard" else 1) - (0 if last_won else 1)
+	var most := (2 if by == "hard" else 1) - (0 if way() else 1)
 	var known: String = row("operations", id).known_for
 	var new: Array = table().responses.map(func(r: Dictionary) -> String: return r.id).filter(func(r: String) -> bool: return r not in responses)
 	var fits := func(r: String) -> int: return 2 * int(row("responses", r).answers == way()) + int(r == known)
@@ -218,7 +222,8 @@ static func worth(won: bool, did: Dictionary) -> int:
 
 
 ## The round is over. One that was left counts as lost and brings no Supply, or leaving would pay.
-func finish(won: bool, did := {}, quit := false) -> bool:
+## `squad` is what all its people did, if there were more than this one; the enemy answers to that.
+func finish(won: bool, did := {}, quit := false, squad := did) -> bool:
 	if not in_round():
 		return false
 	won = won and not quit
@@ -227,14 +232,74 @@ func finish(won: bool, did := {}, quit := false) -> bool:
 	var got := 0 if quit else worth(won, did)
 	supply += got
 	var kills := int(did.get("kills", 0))
-	var share := float(did.get("far", 0)) / maxi(1, kills)
+	var all := int(squad.get("kills", 0))
+	var share := float(squad.get("far", 0)) / maxi(1, all)
 	var how := "far" if share >= table().far_from else ("near" if share <= table().near_to else "mixed")
-	if float(did.get("air", 0)) / maxi(1, kills) >= table().air_from:
+	if float(squad.get("air", 0)) / maxi(1, all) >= table().air_from:
 		how = "air"
-	results.append({"won": won, "quit": quit, "kills": kills, "supply": got, "stake": held - before, "way": how if kills else "mixed", "tools": tools.duplicate(), "responses": responses.duplicate()})
-	tools = tools.filter(func(t: String) -> bool: return row("tools", t).lasts)
+	results.append({"won": won, "quit": quit, "missed": false, "kills": kills, "supply": got, "stake": held - before, "way": "" if not won else how if all else "mixed", "tools": tools.duplicate(), "responses": responses.duplicate()})
+	_use_up()
 	stage = {"round_1": "resupply_1", "round_2": "resupply_2", "final": "report"}[stage]
 	return true
+
+
+func _use_up() -> void:
+	tools = tools.filter(func(t: String) -> bool: return row("tools", t).lasts)
+
+
+# --- With friends -------------------------------------------------------------
+# The host's operation leads. Everyone else has one of their own with the same key, which goes where the host's goes
+# and keeps what is theirs: Supply, tools, commendations and specialty.
+
+## What the others need to know of the host's.
+func shared() -> Dictionary:
+	return {"key": key, "id": id, "stage": stage, "road": road, "responses": responses.duplicate(), "ways": results.map(func(r: Dictionary) -> String: return r.way)}
+
+
+## Whether this can have come from `shared`.
+static func is_shared(d: Variant) -> bool:
+	return d is Dictionary and d.get("key") is String and d.key != "" and d.key.length() < 40 and not row("operations", d.get("id")).is_empty() \
+			and d.get("stage") is String and d.stage in ROUNDS + STOPS + ["report"] and d.get("road") is String and table().stakes.has(d.road) \
+			and d.get("responses") is Array and d.get("ways") is Array and d.ways.size() <= ROUNDS.size() and d.ways.all(func(w: Variant) -> bool: return w is String)
+
+
+## Goes where the host's stands now. Rounds that this player was not there for bring nothing and cost nothing.
+func follow(d: Dictionary) -> void:
+	if stage == "report":
+		return
+	while results.size() > d.ways.size():  # they left a round that is still going on, and are back
+		var undone: Dictionary = results.pop_back()
+		held -= undone.stake
+		supply -= undone.supply
+	while results.size() < d.ways.size():
+		results.append({"won": d.ways[results.size()] != "", "quit": false, "missed": true, "kills": 0, "supply": 0, "stake": 0, "way": "", "tools": [], "responses": []})
+		_use_up()
+	for i in results.size():
+		results[i].way = d.ways[i]
+	responses = _known("responses", d.responses)
+	road = d.road
+	stage = d.stage
+
+
+## What someone brings to a round of the operation with this key, for the host: {key, tools, specialties}.
+func brought() -> Dictionary:
+	return {"key": key, "tools": tools.duplicate(), "specialties": along()}
+
+
+## The same from another computer, so checked: things that exist, each once, and a second specialty only with the tool for it.
+static func allowed_brought(d: Variant) -> Dictionary:
+	var out := {"key": "", "tools": [], "specialties": []}
+	if not d is Dictionary:
+		return out
+	if d.get("key") is String:
+		out.key = d.key
+	for t: String in _known("tools", d.get("tools")):
+		if t not in out.tools:
+			out.tools.append(t)
+	for s: String in _known("specialties", d.get("specialties")):
+		if s not in out.specialties and out.specialties.size() < (2 if "second" in out.tools else 1):
+			out.specialties.append(s)
+	return out
 
 
 ## Ends it before the final, with what is held.
@@ -258,7 +323,7 @@ func give_up() -> bool:
 
 ## Whether it was played to an end: not given up, and with a round that was not left.
 func played_out() -> bool:
-	return stage == "report" and not given_up and results.any(func(r: Dictionary) -> bool: return not r.quit)
+	return stage == "report" and not given_up and results.any(func(r: Dictionary) -> bool: return not r.quit and not r.missed)
 
 
 ## What the end pays: the commendations held, and money for the Supply left.

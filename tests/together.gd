@@ -790,7 +790,7 @@ func join(args: PackedStringArray) -> void:
 	say("returned")
 	var purse := Profile.money
 	check(await until(func() -> bool: return r.over, 10), "sees the round end")
-	check(Profile.money == purse + 250, "is paid for finishing")
+	check(Profile.money == purse + 250, "is paid for finishing (%d)" % (Profile.money - purse))
 	check(await until(func() -> bool: return game.current == null, 10) and game.menu._screen == game.menu.show_lobby, "goes back to the lobby")
 	Profile.money = 5000
 	Profile.buy_setup("m4")

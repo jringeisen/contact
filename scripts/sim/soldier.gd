@@ -1129,13 +1129,17 @@ func save() -> Array:
 		st.stowed_ammo, st.stowed_reserve, st.grenades, st.action, st.action_left, st.action_total, st.fuse,
 		st.aim_amount, st.reload_left, st.reload_total, st.fire_cooldown, st.sprint_lock, st.bloom, st.shots_fired,
 		_was_firing, _click, _burst_left, _melee_ask, _had_grenade_down,
-		_had_sprint_down, st.reload_loaded, st.spray, st.since_shot, Vector3.ZERO if seated else st.eye_before, st.sprint_wait, st.specials, st.special_held] + st.movement()
+		_had_sprint_down, st.reload_loaded, st.spray, st.since_shot, Vector3.ZERO if seated else st.eye_before, st.sprint_wait, st.specials, st.special_held,
+		st.flashes, st.flash_held, st.decoy_held, st.devices.duplicate(), st.laying, st.plates] + st.movement()
+
+
+const MOVES_AT := 41  ## where the movement begins in what `save` gives
 
 
 func load_save(d: Array) -> void:
 	var st := state
 	var before := global_position
-	var seated: bool = d[35 + PlayerState.MOVEMENT.find("move")] == PlayerState.Move.SEAT
+	var seated: bool = d[MOVES_AT + PlayerState.MOVEMENT.find("move")] == PlayerState.Move.SEAT
 	if not seated:
 		velocity = d[1]
 		st.velocity = d[1]
@@ -1172,8 +1176,14 @@ func load_save(d: Array) -> void:
 	st.sprint_wait = d[32]
 	st.specials = d[33]
 	st.special_held = d[34]
+	st.flashes = d[35]
+	st.flash_held = d[36]
+	st.decoy_held = d[37]
+	st.devices = d[38].duplicate()
+	st.laying = d[39]
+	st.plates = d[40]
 	var rode := st.rides
-	st.load_movement(d.slice(35))
+	st.load_movement(d.slice(MOVES_AT))
 	var rides := st.rides if st.rides >= 0 and st.rides <= game.level.carriers.size() else 0
 	st.rides = rode
 	_ride_with(rides)

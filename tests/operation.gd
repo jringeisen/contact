@@ -25,6 +25,8 @@ func _ready() -> void:
 	coming_back()
 	damaged()
 	offers()
+	friends()
+	places()
 	if "income" in OS.get_cmdline_user_args():
 		income()
 	print("%d failures" % failures)
@@ -305,3 +307,52 @@ func income() -> void:
 				praise += o.payout().commendations
 				cash += o.payout().money
 			print("%d%% won, %s road: %.2f commendations and $%d for Supply an operation; bought %s" % [share * 100, by, praise / 5000.0, cash / 5000, tools])
+
+
+## A friend's operation, which the player goes along with.
+func friends() -> void:
+	Profile.reset()
+	Profile.specialties = ["sapper", "decoy"]
+	Profile.specialty = "sapper"
+	var host := Operation.begin("cold_iron")
+	check(Profile.follow_operation({}) == null and Profile.brought() == {"key": "", "tools": [], "specialties": ["sapper"]}, "without one, only the specialty comes along")
+	var o := Profile.follow_operation(host.shared())
+	check(o == Profile.joined and o.key == host.key and o.specialty == "sapper" and Profile.operation == null, "someone who joins has one of their own")
+	host.finish(true, {"kills": 20}, false, {"kills": 25, "far": 20})
+	o.finish(true, {"kills": 5})
+	Profile.follow_operation(host.shared())
+	check(o.supply == 110 and host.supply == 260 and o.held == 1, "each with their own Supply")
+	check(host.way() == "far" and o.way() == "far" and o.answers("safe") == ["rush"], "the enemy answers what the whole squad did")
+	o.buy("pouch")
+	check(host.go("hard"), "the host takes the hard road")
+	Profile.follow_operation(host.shared())
+	check(o.stage == "round_2" and o.road == "hard" and o.responses == host.responses and o.tools == ["pouch"], "and the others go along")
+	o.finish(false, {}, true)
+	check(o.held == 0 and o.stage == "resupply_2", "leaving loses the round")
+	Profile.follow_operation(host.shared())
+	check(o.held == 1 and o.stage == "round_2" and o.results.size() == 1, "coming back into it undoes that")
+	Profile.load_from_disk()
+	o = Profile.joined
+	check(o and o.stage == "round_2" and o.tools == ["pouch"], "it is saved")
+	host.finish(true, {"kills": 9})
+	Profile.follow_operation(host.shared())
+	check(o.results[1].missed and o.held == 1 and o.supply == 10 and o.way() == "near", "a round they were not there for brings nothing")
+	check(Profile.host_gone() == 1 and Profile.commendations == 1 and Profile.host_gone() == 0, "when the host goes away, what is held is paid once")
+	host.withdraw()
+	Profile.follow_operation(host.shared())
+	check(o.stage == "report" and Profile.commendations == 1 and Profile.money == 20, "at its end only what came since")
+	Profile.close_operation()
+	check(Profile.joined == null and Profile.follow_operation(host.shared()) == null, "and it does not begin again")
+	check(Operation.is_shared(host.shared()), "what the host sends is taken")
+	for bad: Array in [["key", 4], ["id", "nowhere"], ["stage", "x"], ["road", null], ["ways", [1]], ["ways", ["", "", "", ""]], ["responses", 2]]:
+		var d := host.shared()
+		d[bad[0]] = bad[1]
+		check(not Operation.is_shared(d), "but not with %s %s" % bad)
+	check(Operation.allowed_brought({"key": "a", "tools": ["plates", "plates", "tank", 3], "specialties": ["decoy", "sapper", "x"]}) == {"key": "a", "tools": ["plates"], "specialties": ["decoy"]}, "tools and specialties from elsewhere are checked")
+
+
+func places() -> void:
+	Profile.reset()
+	var got := [1, 2, 3, 4, 8, 0].map(func(n: int) -> int: return Profile.pay_place("round%d" % n, n))
+	check(got == [2, 1, 1, 0, 0, 0] and Profile.commendations == 4, "the top three in Closing Ground bring 2, 1 and 1")
+	check(Profile.pay_place("round1", 1) == 0 and Profile.commendations == 4, "once for each round")

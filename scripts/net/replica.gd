@@ -31,9 +31,14 @@ func go_off(_kind: String, _at: Vector3, _by: Soldier) -> void: pass
 func explode(_at: Vector3, _by: Soldier, _rule := {}, _how := "grenade", _spare := false) -> void: pass
 func use_reward(_s: Soldier, _kind: int) -> void: pass
 func use(_s: Soldier) -> void: pass
+func trade(_s: Soldier) -> void: pass
 func hurt_car(_c: Car, _amount: float, _by: Soldier) -> void: pass
 func hurt_support(_sup: Support, _amount: float, _by: Soldier) -> void: pass
 func apply_damage(_victim: Soldier, _attacker: Soldier, _amount: float, _headshot: bool, _how := "shot", _from := Vector3.INF) -> void: pass
+
+
+func _init() -> void:
+	devices.following = true
 
 
 func hear_state(data: PackedByteArray) -> void:
@@ -224,6 +229,25 @@ func show_flash(at: Vector3) -> void:
 	flash_burst.emit(at)
 
 
+func show_decoy(at: Vector3, by: Soldier) -> void:
+	_take_grenade("decoy", at)
+	devices.start_decoy(at, by)
+
+
+## What a fallen enemy leaves for this player.
+func show_plate(at: Vector3, pack: bool) -> void:
+	plates.append([at, 0, me, pack])
+	plate_dropped.emit(plates[-1])
+
+
+func take_plate(at: Vector3, taken: bool) -> void:
+	for p: Array in plates:
+		if p[0].distance_to(at) < .05:
+			plates.erase(p)
+			plate_taken.emit(p, me if taken else null)
+			return
+
+
 ## The one that has just gone off here.
 func _take_grenade(kind: String, at: Vector3) -> void:
 	for g in grenades:
@@ -265,6 +289,7 @@ func _physics_process(delta: float) -> void:
 			r.met = true
 			r.behind = 0.0
 	_clear_eyes(delta)
+	devices.step(delta)
 	if royale:
 		for c in royale.cars:
 			c.follow()

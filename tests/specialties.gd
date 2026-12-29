@@ -93,12 +93,12 @@ func spotter() -> void:
 	check(news.is_empty(), "looking without aiming marks nobody")
 	cmd.aim = true
 	await ticks(45)
-	check(news.is_empty() and game.devices.aimed_for > .2, "nor does aiming for less than a second")
+	check(news.is_empty() and game.devices.spotting(all[0]) > .2, "nor does aiming for less than a second")
 	await ticks(50)
 	check(news == [[all[1], all[0]]] and game.devices.marked(all[1], 0) and not game.devices.marked(all[1], 1), "after a second the enemy is marked, for their own team only")
 	cmd.yaw = PI + .5
 	await ticks(60)
-	check(game.devices.marked(all[1], 0) and game.devices.aimed_at == null, "and stays marked when they look away")
+	check(game.devices.marked(all[1], 0) and game.devices.spotting(all[0]) == 0.0, "and stays marked when they look away")
 	await ticks(8 * 60)
 	check(not game.devices.marked(all[1], 0), "for eight seconds")
 	game.start_smoke(OPEN + Vector3(0, 1, 6), game.tick)

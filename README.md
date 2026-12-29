@@ -197,6 +197,7 @@ Eight squads of three fly over the island, jump, look for guns, and fight inside
       godot --headless --fixed-fps 60 --path . res://tests/royale.tscn
       SALTS=1,2 godot --headless --fixed-fps 60 --path . res://tests/royale.tscn -- bots
       SCENE=together_royale python3 tests/together.py 40 10 0.01
+      SCENE=together_operation python3 tests/together.py 40 10 0.01
       godot --path . --fixed-fps 60 --resolution 960x540 res://tests/royale_shots.tscn -- <folder> [fly fall chute ground loot car edge watch map end]
 
 ## Realistic surfaces
@@ -334,12 +335,14 @@ Five minutes against the usual bots with nothing to earn, to judge whether the s
 
 ## Operations
 
-Three linked rounds, played alone. What is earned in one round buys tools for the next, winning brings commendations, and an enemy who lost does something different. All numbers and lists are in `data/operations.json`.
+Three linked rounds, alone or with friends against bots. What is earned in one round buys tools for the next, winning brings commendations, and an enemy who lost does something different. All numbers and lists are in `data/operations.json`.
 
 - `Operation` holds the rules and nothing else: `round_1 → resupply_1 → round_2 → resupply_2 → final → report`, with withdrawing from `resupply_2` straight to the report. Leaving a round, or closing the game during one, loses it and brings no Supply.
-- **Supply** lasts one operation and buys tools: a full pouch (smoke on Q and a flash on F as well as both frags), plates (T fits one, and enemies you drop leave more) an airstrike for the next round, trading up (7 swaps two unused rewards of one kind for the next one up) and a second specialty (on Y, if both have something to throw or lay). They are `tools` in the player's kit. `Shop.allowed_kit` drops them from other computers.
+- **Supply** lasts one operation and buys tools: a full pouch (smoke on Q and a flash on F as well as both frags), plates (T fits one, and enemies you drop leave more) an airstrike for the next round, trading up (7 swaps two unused rewards of one kind for the next one up) and a second specialty (on Y, if both have something to throw or lay). They are `tools` in the player's kit.
 - **Commendations** are held until the operation ends. The hard road and the final can take back held ones, never those from before.
-- **Specialties** are what commendations buy, for good: Spotter, Decoy and Sapper. Playing one operation to its end makes the first one free. One goes along on an operation, chosen before round 1, and each gives something up. `Devices` holds what they do in a round (marks, decoys, mines) and `DevicesView` shows it; B throws a decoy or lays a mine. They are `specialties` in the kit, which other computers cannot send either.
+- **Specialties** are what commendations buy, for good: Spotter, Decoy and Sapper. Playing one operation to its end makes the first one free. One goes along on an operation, chosen before round 1, and each gives something up. `Devices` holds what they do in a round (marks, decoys, mines) and `DevicesView` shows it; B throws a decoy or lays a mine. They are `specialties` in the kit.
+- **With friends**, the host's operation leads: they choose it and the road, and `Operation.shared` goes to everyone with the lobby. Each of the others has an operation of their own with the same key in `Profile.joined`, which `follow`s it and keeps their Supply, tools, specialty and commendations. What they bring travels as `brought` beside their guns; the host checks it in `Operation.allowed_brought` and `Session._guns_of` adds it to the kit, never `Shop.allowed_kit`. The enemy answers what the whole squad did. If the host goes away, what someone holds is paid at once.
+- A place in the top three of **Closing Ground** pays commendations too: 2, 1 and 1 (`places`).
 - **What the enemy changes** depends on how you won: mostly from far off brings `rush`, mostly up close `marksmen`, some of both `heavies`, and a quarter of the kills by called-in support `air_defense`. A second change is what that operation's enemy is known for. `Responses` turns it into guns and into `BotBrain.orders`. Aim and damage never change. Heavies are the one exception on health: they wear two plates, and whoever drops one finds a plate and a pack of Supply there. A lost round brings one change fewer.
 - `Profile` saves the operation under way. Everything it pays goes through `Profile.settle`, which counts each key once. A build with "test" in its version works on `profile-test.json`, a copy, so that it cannot spoil real progress.
 

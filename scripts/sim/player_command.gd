@@ -18,7 +18,7 @@ var reload := false
 var slot := 0  ## which gun to hold: 0 rifle, 1 pistol
 var grenade := false  ## held down: pin out. Let go: thrown
 var special := false  ## the same for the smoke or flash grenade
-# The next five are for the tools and specialties of an operation, which is played alone, so they are not sent to others.
+# The next five are for the tools and specialties of an operation.
 var flash := false  ## the same for the flash of a full pouch
 var plate := false  ## pressed just now: fit an armor plate
 var device := false  ## held down: like a grenade for a decoy, or lays a mine

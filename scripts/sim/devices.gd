@@ -1,9 +1,10 @@
 class_name Devices
 extends RefCounted
 ## What the specialties of an operation do in a round (see Operation): enemies marked by a spotter, decoys
-## that sound like gunfire, and mines. Operations are played alone, so none of this is sent to others.
+## that sound like gunfire, and mines. The host decides; for someone who joined (see Replica) this only shows it.
 
 signal spotted(victim: Soldier, by: Soldier)  ## newly marked
+signal marking(victim: Soldier, by: Soldier)  ## marked, or for longer
 signal decoy_began(d: Decoy)
 signal decoy_shot(d: Decoy)
 signal decoy_ended(d: Decoy)
@@ -32,8 +33,8 @@ class Mine:
 var decoys: Array[Decoy] = []
 var mines: Array[Mine] = []  ## oldest first
 var marks := {}  ## enemy -> [the tick it wears off, the team that sees it]
-var aimed_at: Soldier  ## the enemy a spotter has in the sights, and for how long
-var aimed_for := 0.0
+var aims := {}  ## spotter -> [the enemy they have in the sights or null, for how long]
+var following := false  ## the host does it all
 var _game: Match
 
 
@@ -47,7 +48,7 @@ static func rule(id: String) -> Dictionary:
 
 func step(delta: float) -> void:
 	for s in _game.soldiers:
-		if s.has_specialty("spotter"):
+		if s.has_specialty("spotter") and (not following or _game.brains.has(s)):
 			_spot(s, delta)
 	for foe: Soldier in marks.keys():
 		if not foe.state.alive or _game.tick >= marks[foe][0]:
@@ -56,7 +57,7 @@ func step(delta: float) -> void:
 			_tell(foe)
 	for d: Decoy in decoys.duplicate():
 		_sound(d)
-	for m: Mine in mines.duplicate():
+	for m: Mine in mines.duplicate() if not following else []:
 		if m in mines and (m.hit or _game.tick >= m.armed and _stepped_on(m)):
 			mines.erase(m)
 			mine_gone.emit(m)
@@ -69,15 +70,28 @@ func step(delta: float) -> void:
 
 func _spot(s: Soldier, delta: float) -> void:
 	var foe := _in_sights(s) if s.state.on_foot() and s.state.aim_amount > .8 else null
-	aimed_for = aimed_for + delta if foe and foe == aimed_at else 0.0
-	aimed_at = foe
-	if foe and aimed_for >= float(rule("spotter").hold_s):
-		aimed_for = 0.0
-		var new := not marks.has(foe)
-		marks[foe] = [_game.tick + int(rule("spotter").marked_s * TICKS), s.state.team]
-		if new:
-			_tell(foe)
-			spotted.emit(foe, s)
+	var aim: Array = aims.get_or_add(s, [null, 0.0])
+	aim[1] = aim[1] + delta if foe and foe == aim[0] else 0.0
+	aim[0] = foe
+	if foe and aim[1] >= float(rule("spotter").hold_s):
+		aim[1] = 0.0
+		if not following:
+			mark(foe, s)
+
+
+func mark(foe: Soldier, by: Soldier) -> void:
+	var new := not marks.has(foe)
+	marks[foe] = [_game.tick + int(rule("spotter").marked_s * TICKS), by.state.team]
+	marking.emit(foe, by)
+	if new:
+		_tell(foe)
+		spotted.emit(foe, by)
+
+
+## How near someone is to marking the enemy in their sights, 0 to 1.
+func spotting(s: Soldier) -> float:
+	var aim: Array = aims.get(s, [null, 0.0])
+	return clampf(aim[1] / rule("spotter").hold_s, 0, 1) if aim[0] and not marked(aim[0], s.state.team) else 0.0
 
 
 ## The enemy nearest to the middle of the sights, if it is close enough to that and in plain view.
@@ -164,18 +178,32 @@ func lay(s: Soldier) -> bool:
 	var spot := place_for(s)
 	if spot.is_empty():
 		return false
+	if following:
+		return true
 	var own := mines.filter(func(m: Mine) -> bool: return m.by == s)
 	if own.size() >= int(rule("sapper").most):
 		mines.erase(own[0])
 		mine_gone.emit(own[0])
+	put_mine(spot[0], spot[1], s)
+	return true
+
+
+func put_mine(at: Vector3, normal: Vector3, by: Soldier) -> void:
 	var m := Mine.new()
-	m.at = spot[0]
-	m.normal = spot[1]
-	m.by = s
+	m.at = at
+	m.normal = normal
+	m.by = by
 	m.armed = _game.tick + int(rule("sapper").arms_s * TICKS)
 	mines.append(m)
 	mine_laid.emit(m)
-	return true
+
+
+func take_mine(at: Vector3) -> void:
+	for m in mines:
+		if m.at.distance_to(at) < .05:
+			mines.erase(m)
+			mine_gone.emit(m)
+			return
 
 
 func _stepped_on(m: Mine) -> bool:

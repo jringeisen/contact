@@ -11,7 +11,7 @@ signal card_changed  ## what others see of the player, see Ranks
 
 var session: Session
 var operations := OperationScreens.new(self)
-var operation_on := Callable()  ## says whether an operation is being played
+var operation_on := Callable()  ## gives the operation being played, or null
 var _shade := TextureRect.new()  ## darkens the level behind the menu
 var _margin := MarginContainer.new()
 var _box: VBoxContainer
@@ -503,15 +503,17 @@ func show_pause() -> void:
 	_gap(10)
 	_armory_button()
 	_button("Settings and controls", show_settings.bind(show_pause))
-	_button("Back to lobby, for everyone" if session.hosting else "Leave round, which loses it" if _in_operation() else "Leave round", quit_round_pressed.emit)
+	_button("Back to %s, for everyone" % ("resupply, which loses the round" if _in_operation() else "lobby") if session.hosting else "Leave round, which loses it" if _in_operation() else "Leave round", quit_round_pressed.emit)
 	show()
 
 
 ## After Closing Ground: where the player's squad finished.
-func show_placed(place: int, kills: int, earned: int, report := {}, squads := [], fresh := true) -> void:
-	_screen = show_placed.bind(place, kills, earned, report, squads, false)
+func show_placed(place: int, kills: int, earned: int, report := {}, squads := [], praise := 0, fresh := true) -> void:
+	_screen = show_placed.bind(place, kills, earned, report, squads, praise, false)
 	_clear()
 	var how := "%s of %d squads. You had %d kill%s." % [_nth(place), Royale.SQUADS, kills, "" if kills == 1 else "s"]
+	if praise:
+		how += "  +%s." % OperationScreens.praise(praise)
 	_title("Last squad standing" if place == 1 else "Your squad is out", how)
 	_after_round(earned, report, squads, fresh)
 
@@ -560,13 +562,13 @@ func show_practice(kills: int, deaths: int, went: Dictionary) -> void:
 
 ## Whether the round going on, or just over, is part of one.
 func _in_operation() -> bool:
-	return operation_on.is_valid() and operation_on.call()
+	return operation_on.is_valid() and operation_on.call() != null
 
 
 ## The way on from the end of a round.
 func _what_next(left: Container) -> void:
 	if _in_operation():
-		_button(OperationScreens.next_step(Profile.operation), quit_round_pressed.emit, true, left)
+		_button(OperationScreens.next_step(operation_on.call()), quit_round_pressed.emit, true, left)
 		return
 	if session.active() and not session.hosting:
 		left.add_child(_label("Waiting for the host to start the next round.", 20))
@@ -854,23 +856,32 @@ func show_lobby() -> void:
 			_slider("Bots on each team", "bots_each", 0, 5, 1, func(v: float) -> String: return str(int(v)))
 		_slider("Bot skill", "bot_skill", 0, 1, .1, func(v: float) -> String: return "%d%%" % roundi(v * 100))
 		_gap(6)
-		_button("Start", play_pressed.emit, true)
+		var start := _row()
+		_button("Start", play_pressed.emit, true, start)
+		if l.together:
+			_button("Play an operation" if Profile.operation == null else "Go on with %s" % Profile.operation.title(), operations.opened.emit, false, start)
 	else:
 		_note("You play together against bots." if l.together else "You play against each other.")
 		_note("Level: %s." % Levels.ALL[Levels.known(l.level)].name)
 		_note("%s. %s" % [Modes.ALL[Modes.known(l.mode)].name, Modes.goal(Modes.known(l.mode))])
 		_note("A round is on. You join the next one." if l.playing else "Waiting for the host to start.")
 	var last := _row()
+	if l.together and not host:
+		operations.specialty_button(last, show_lobby)
 	_armory_button(last)
 	_button("Rank and badges", show_record.bind(show_lobby), false, last)
 	_button("Close the game" if host else "Leave", session.leave, false, last)
 	show()
 
 
-## Redraws the lobby if it is showing.
+func at_lobby() -> bool:
+	return visible and _screen == show_lobby
+
+
+## Redraws the lobby if it is showing, or the stop of an operation, which says who is ready.
 func refresh_lobby() -> void:
-	if visible and _screen == show_lobby and session.in_lobby():
-		show_lobby()
+	if session.in_lobby() and (at_lobby() or session.hosting and operations.showing()):
+		_screen.call()
 
 
 func _note(text: String, color := Color(.8, .82, .8)) -> void:

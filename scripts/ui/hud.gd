@@ -508,9 +508,8 @@ func _diamond(at: Vector3, color: Color, r: float) -> void:
 
 ## How long an enemy still has to be kept in the sights to be marked.
 func _draw_spotting(c: Vector2) -> void:
-	var d := game.devices
-	if soldier.has_specialty("spotter") and d.aimed_at and not d.marked(d.aimed_at, soldier.state.team):
-		var share := clampf(d.aimed_for / Devices.rule("spotter").hold_s, 0, 1)
+	var share := game.devices.spotting(soldier)
+	if share > 0.0:
 		draw_arc(c, 34, -PI / 2, -PI / 2 + TAU * share, 40, Color(ENEMY, .9), 3.0, true)
 
 
