@@ -1,0 +1,223 @@
+class_name FieldModels
+extends RefCounted
+## What only Closing Ground has: the transport helicopter and the jeep, which are models by others (see CREDITS.md),
+## and parachutes and the small things lying about, built from shapes here. In metres, pointing along -z.
+
+const DARK := Color(.085, .09, .095)
+const WHEELS := [Vector3(-.665, .421, -1.114), Vector3(.665, .421, -1.114), Vector3(-.665, .421, 1.113), Vector3(.665, .421, 1.113)]
+const WHEEL := .421  ## radius
+const STEER := Vector3(-.336, 1.155, -.048)
+const STEER_TILT := .84  ## how far its axis leans back from straight up
+const STEER_AXIS := Vector3(0, .667, .745)
+const ROTOR := Vector3(0, 2.484, -.235)
+const TAIL_ROTOR := Vector3(.467, 2.38, 10.30)
+const RISERS := 1.62  ## height at which a parachute's lines come together, over the feet
+const SPAN := .80  ## half the angle a canopy covers, radians
+const LINES := 5.6  ## metres
+const VEHICLES := "res://models/vehicles/%s"
+
+static var _paints := {}  ## name of a surface -> its material
+
+
+## A model from models/vehicles (made by tools/make_vehicles.py): each of its parts as a child of that name.
+static func _model(file: String) -> Dictionary:
+	var scene: Node = (load(VEHICLES % file) as PackedScene).instantiate()
+	var out := {}
+	for mi: MeshInstance3D in scene.find_children("*", "MeshInstance3D", true, false):
+		var n := MeshInstance3D.new()
+		n.mesh = mi.mesh
+		for i in mi.mesh.get_surface_count():
+			n.set_surface_override_material(i, _paint(mi.mesh.surface_get_material(i).resource_name))
+		out[str(mi.name)] = n
+	scene.free()
+	return out
+
+
+static func _paint(name: String) -> Material:
+	if _paints.has(name):
+		return _paints[name]
+	var m := StandardMaterial3D.new()
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED  # much of it is a single sheet
+	m.roughness = .7
+	m.metallic_specular = .4
+	match name:
+		"dark":
+			m.albedo_color = Color(.075, .08, .08)
+		"seats":
+			m.albedo_color = Color(.20, .185, .145)
+			m.roughness = .95
+		"glass":
+			m.albedo_color = Color(.035, .045, .05, .72)
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			m.roughness = .06
+			m.metallic_specular = .9
+		_:
+			var pictures := VEHICLES % ("transport" if name == "hull" else name)
+			if name.begins_with("jeep"):
+				m.albedo_color = Color(.68, .68, .62)  # rather pale under our sky
+			m.albedo_texture = load(pictures + "_colour.jpg")
+			m.roughness_texture = load(pictures + "_arm.jpg")
+			m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+			m.roughness = 1.0
+			m.metallic = 1.0
+			m.metallic_texture = m.roughness_texture
+			m.metallic_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_BLUE
+	_paints[name] = m
+	return m
+
+
+## Two open doors with a floor whose edge people sit on, see Royale.DOOR. `rotor` and `tail_rotor` are children to spin.
+static func transport() -> Node3D:
+	var root := Node3D.new()
+	var parts := _model("transport.glb")
+	root.add_child(parts.body)
+	var haze := StandardMaterial3D.new()
+	haze.albedo_color = Color(.08, .08, .08, .15)
+	haze.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	haze.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	haze.cull_mode = BaseMaterial3D.CULL_DISABLED
+	for row: Array in [["rotor", ROTOR, 8.1, Vector3(-PI / 2, 0, 0)], ["tail_rotor", TAIL_ROTOR, 1.5, Vector3(0, PI / 2, 0)]]:
+		var n := Node3D.new()
+		n.name = row[0]
+		n.position = row[1]
+		root.add_child(n)
+		n.add_child(parts[row[0]])
+		Parts.add(n, Parts.disc(row[2], 48), haze, Vector3.ZERO, row[3], false)
+	return root
+
+
+## An open canopy over someone whose feet are at the origin, and its lines. `cloth` and `trim` colour its cells.
+static func canopy(cloth: Color, trim: Color) -> Node3D:
+	var root := Node3D.new()
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(0)
+	const CELLS := 9
+	# From the nose over the top to the tail and back underneath: [z, height].
+	var section := [[-1.40, .02], [-1.25, .22], [-.75, .36], [.0, .30], [.8, .14], [1.45, .0], [.8, .0], [.0, -.02], [-.75, -.02], [-1.28, -.06]]
+	var rib := func(k: float) -> Transform3D:
+		var a := lerpf(-SPAN, SPAN, k / CELLS)
+		return Transform3D(Basis(Vector3.BACK, -a), Vector3(sin(a) * LINES, cos(a) * LINES + RISERS, 0))
+	for c in CELLS:
+		for half in 2:  # cells bulge between their ribs
+			var a: Transform3D = rib.call(c + half * .5)
+			var b: Transform3D = rib.call(c + half * .5 + .5)
+			st.set_color(Materials.vertex(trim if c % 4 == 0 else cloth))
+			for i in section.size():
+				var p: Array = section[i]
+				var q: Array = section[(i + 1) % section.size()]
+				if i == section.size() - 1:
+					continue  # the nose is open
+				var puff := func(at: Array, edge: bool) -> Vector3: return Vector3(0, at[1] * (1.0 if edge else 1.28) + (0.0 if edge else .03), at[0])
+				var v := [a * puff.call(p, half == 0), b * puff.call(p, half == 1), b * puff.call(q, half == 1), a * puff.call(q, half == 0)]
+				for k: int in [0, 1, 2, 0, 2, 3]:
+					st.add_vertex(v[k])
+	st.index()
+	st.generate_normals()
+	var cloth_mat := StandardMaterial3D.new()
+	cloth_mat.vertex_color_use_as_albedo = true
+	cloth_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	cloth_mat.roughness = .95
+	cloth_mat.metallic_specular = .2
+	cloth_mat.backlight_enabled = true
+	cloth_mat.backlight = Color(.06, .06, .055)
+	Parts.add(root, st.commit(), cloth_mat)
+	var cord := StandardMaterial3D.new()
+	cord.albedo_color = Color(.12, .12, .11)
+	cord.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var lines := SurfaceTool.new()
+	lines.begin(Mesh.PRIMITIVE_LINES)
+	for c in range(0, CELLS + 1):
+		var at: Transform3D = rib.call(c)
+		for z: float in [-1.1, -.35, .45, 1.2]:
+			lines.add_vertex(at * Vector3(0, 0, z))
+			lines.add_vertex(Vector3(-.20 if c < CELLS / 2.0 else .20, RISERS + .35, .02 + z * .03))
+	for side: float in [-1.0, 1.0]:
+		lines.add_vertex(Vector3(.20 * side, RISERS + .35, .02))
+		lines.add_vertex(Vector3(.17 * side, RISERS - .20, .02))
+	Parts.add(root, lines.commit(), cord, Vector3.ZERO, Vector3.ZERO, false)
+	return root
+
+
+static func _bar(to: Node3D, mat: Material, points: Array, r := .028) -> void:
+	for i in points.size() - 1:
+		var a: Vector3 = points[i]
+		var b: Vector3 = points[i + 1]
+		var c := CylinderMesh.new()
+		c.top_radius = r
+		c.bottom_radius = r
+		c.height = a.distance_to(b) + r
+		c.radial_segments = 10
+		c.rings = 1
+		var mi := Parts.add(to, c, mat)
+		var y := (b - a).normalized()
+		var x := y.cross(Vector3(.3, .2, .9)).normalized()
+		mi.transform = Transform3D(Basis(x, y, x.cross(y)), (a + b) / 2)
+
+
+## The jeep. `wheel0` to `wheel3` are its wheels, front left first, each with a child `turn` that rolls;
+## `steer` is the steering wheel.
+static func car() -> Node3D:
+	var root := Node3D.new()
+	var parts := _model("jeep.glb")
+	parts.body.name = "body"
+	root.add_child(parts.body)
+	parts.steer.name = "steer"
+	parts.steer.position = STEER
+	root.add_child(parts.steer)
+	for i in 4:
+		var w := Node3D.new()
+		w.name = "wheel%d" % i
+		w.position = WHEELS[i]
+		root.add_child(w)
+		var turn := Node3D.new()
+		turn.name = "turn"
+		w.add_child(turn)
+		var one: MeshInstance3D = parts.wheel.duplicate()
+		one.rotation.y = PI if i % 2 else 0.0  # made for the left side
+		turn.add_child(one)
+	parts.wheel.free()
+	return root
+
+
+## What a car turns into: burnt, on its rims, with nothing left that turns.
+static func burn(n: Node3D) -> void:
+	var soot := AirModels._coat(Color(.035, .032, .03))
+	for mi: MeshInstance3D in n.find_children("*", "MeshInstance3D", true, false):
+		if mi.material_override is StandardMaterial3D and mi.material_override.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+			mi.hide()
+		else:
+			mi.material_override = soot
+	for i in 4:
+		var w: Node3D = n.get_node("wheel%d" % i)
+		w.scale = Vector3(.8, .78, .78)
+		w.position.y -= .09
+		w.rotation = Vector3(0, .3 * (i - 1), .12 * (1 if i % 2 else -1))
+	n.get_node("body").position.y = -.10
+	n.get_node("body").rotation = Vector3(.02, 0, .03)
+
+
+## Something to pick up that is not a gun, lying at the origin.
+static func thing(kind: String) -> Node3D:
+	var root := Node3D.new()
+	var olive := AirModels._coat(Color(.23, .25, .16))
+	var dark := AirModels._coat(DARK)
+	match kind:
+		"ammo":
+			Parts.add(root, Parts.block(Vector3(.16, .17, .28), .008), olive, Vector3(0, .085, 0))
+			Parts.add(root, Parts.block(Vector3(.17, .025, .29), .006), olive, Vector3(0, .182, 0))
+			_bar(root, dark, [Vector3(0, .195, -.07), Vector3(0, .225, -.055), Vector3(0, .225, .055), Vector3(0, .195, .07)], .006)
+			Parts.add(root, Parts.block(Vector3(.168, .035, .12), .002), AirModels._coat(Color(.62, .50, .16)), Vector3(0, .10, 0))
+			for i in 5:
+				var round_ := Parts.add(root, Parts.turned([[-.028, .0055], [.010, .0055], [.016, .004], [.030, .0008]], 10), AirModels._coat(Color(.55, .40, .16)), Vector3(.14, .007, -.08 + i * .035))
+				round_.rotation.y = .5 + i * .7
+		"armor":
+			Parts.add(root, AirModels.wing(PackedVector2Array([Vector2(-.125, .15), Vector2(-.125, -.06), Vector2(-.07, -.15), Vector2(.07, -.15), Vector2(.125, -.06), Vector2(.125, .15)]), .030), AirModels._coat(Color(.16, .17, .17))).transform = Transform3D(Basis(Vector3(0, -1, 0), Vector3(1, 0, 0), Vector3(0, 0, 1)), Vector3(0, .025, 0))
+			Parts.add(root, Parts.block(Vector3(.17, .006, .05), .001), AirModels._coat(Color(.20, .38, .60)), Vector3(0, .043, .03))
+		"frag":
+			for i in 2:
+				var ball := Parts.add(root, AirModels.hull([[-.045, 0, .012, .012, 2], [-.035, 0, .026, .026, 2], [0, 0, .033, .033, 2], [.033, 0, .026, .026, 2], [.05, 0, .014, .014, 2], [.075, 0, .012, .012, 2]], 14), olive, Vector3(-.05 + .11 * i, .034, .02 * i))
+				ball.rotation.y = .6 + i * 1.9
+				ball.scale = Vector3.ONE * 1.1
+	Parts.merge(root)
+	return root

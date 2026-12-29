@@ -43,6 +43,11 @@ func _ready() -> void:
 	apply()
 
 
+## The kind of round to play, which depends on what the level has.
+func kind() -> String:
+	return Modes.on(level, mode)
+
+
 func save() -> void:
 	var f := ConfigFile.new()
 	for key in _keys():

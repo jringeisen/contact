@@ -67,7 +67,7 @@ func refresh() -> void:
 func show_start() -> void:
 	_screen = show_start
 	_clear()
-	_title("Contact", "%s. %s" % [Levels.ALL[Settings.level].name, Modes.goal(Settings.mode)])
+	_title("Contact", "%s. %s" % [Levels.ALL[Settings.level].name, Modes.goal(Settings.kind())])
 	_version_line()
 	var halves := _halves()
 	var left := halves[0]
@@ -79,8 +79,11 @@ func show_start() -> void:
 	var own := _row(left)
 	_armory_button(own)
 	_button("Rank and badges", show_record.bind(show_start), false, own)
-	_slider("Enemies", "enemies", 1, 6, 1, func(v: float) -> String: return str(int(v)), [], left)
-	_slider("Teammates", "teammates", 0, 5, 1, func(v: float) -> String: return str(int(v)), [], left)
+	if Settings.kind() == "royale":
+		left.add_child(_label(_crowd(), 18, Color(.8, .82, .8)))
+	else:
+		_slider("Enemies", "enemies", 1, 6, 1, func(v: float) -> String: return str(int(v)), [], left)
+		_slider("Teammates", "teammates", 0, 5, 1, func(v: float) -> String: return str(int(v)), [], left)
 	_slider("Bot skill", "bot_skill", 0, 1, .1, func(v: float) -> String: return "%d%%" % roundi(v * 100), [], left)
 	_settings(halves[1])
 	_controls()
@@ -207,7 +210,7 @@ func show_credits() -> void:
 	_screen = show_credits
 	_clear()
 	var credits: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/credits.json"))
-	_title("Credits", "Gun and soldier models, changed for this game. License: %s, %s" % [credits.license, credits.license_url])
+	_title("Credits", "Gun, soldier and vehicle models, changed for this game. License: %s, %s" % [credits.license, credits.license_url])
 	var list := VBoxContainer.new()
 	list.add_theme_constant_override("separation", 12)
 	list.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -279,10 +282,14 @@ func _level_button(back: Callable, into: Container = _box) -> void:
 	_button("Level: %s" % Levels.ALL[Settings.level].name, show_levels.bind(back), false, into)
 
 
+func _crowd() -> String:
+	return "%d soldiers in %d squads of %d. Bots fill every place." % [Royale.SQUADS * Royale.SQUAD, Royale.SQUADS, Royale.SQUAD]
+
+
 ## Goes on to the next kind of round. Lobbies hear of it.
 func _mode_button(back: Callable, into: Container = _box) -> void:
-	_button("Mode: %s" % Modes.ALL[Settings.mode].name, func() -> void:
-		Settings.mode = Modes.after(Settings.mode)
+	_button("Mode: %s" % Modes.ALL[Settings.kind()].name, func() -> void:
+		Settings.mode = Modes.after(Settings.kind(), Settings.level)
 		Settings.save()
 		if session.hosting:
 			session.share_lobby()
@@ -349,10 +356,27 @@ func show_pause() -> void:
 	show()
 
 
+## After Closing Ground: where the player's squad finished.
+func show_placed(place: int, kills: int, earned: int, report := {}, squads := [], fresh := true) -> void:
+	_screen = show_placed.bind(place, kills, earned, report, squads, false)
+	_clear()
+	var how := "%s of %d squads. You had %d kill%s." % [_nth(place), Royale.SQUADS, kills, "" if kills == 1 else "s"]
+	_title("Last squad standing" if place == 1 else "Your squad is out", how)
+	_after_round(earned, report, squads, fresh)
+
+
+static func _nth(n: int) -> String:
+	return "%d%s" % [n, {1: "st", 2: "nd", 3: "rd"}.get(n, "th")]
+
+
 func show_end(won: bool, mine: int, theirs: int, kills: int, deaths: int, earned: int, report := {}, teams := [], fresh := true) -> void:
 	_screen = show_end.bind(won, mine, theirs, kills, deaths, earned, report, teams, false)
 	_clear()
 	_title("You won" if won else "You lost", "%d to %d. You had %d kills and %d deaths." % [mine, theirs, kills, deaths])
+	_after_round(earned, report, teams, fresh)
+
+
+func _after_round(earned: int, report: Dictionary, teams: Array, fresh: bool) -> void:
 	var halves := _halves()
 	var left := halves[0]
 	if report:
@@ -640,7 +664,9 @@ func show_lobby() -> void:
 		var what := _row()
 		_level_button(show_lobby, what)
 		_mode_button(show_lobby, what)
-		if l.together:
+		if Settings.kind() == "royale":
+			_note(_crowd())
+		elif l.together:
 			_slider("Enemies", "enemies", 1, 6, 1, func(v: float) -> String: return str(int(v)))
 			_slider("Bot teammates", "teammates", 0, 5, 1, func(v: float) -> String: return str(int(v)))
 		else:

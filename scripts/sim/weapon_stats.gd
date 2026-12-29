@@ -64,6 +64,17 @@ static func from_table(p_id: String, p_build := {}) -> WeaponStats:
 ## Works out every number afresh, so a change to the table reaches a gun already in hand.
 func fill(p_id: String, p_build := {}) -> void:
 	var w := self
+	if p_id == "":  # bare hands
+		w.id = ""
+		w.display_name = "Unarmed"
+		w.fire_mode = "semi"
+		w.magazine = 0
+		w.reserve = 0
+		w.walk_speed = 5.4
+		w.sprint_to_fire = .1
+		w.zoom = 1.0
+		w.ping_radius = 0.0
+		return
 	var row := Tuning.gun(Armory.weapon(p_id))
 	if row.is_empty():
 		push_error("No weapon '%s' in %s" % [p_id, Armory.PATH])
@@ -120,6 +131,11 @@ func fill(p_id: String, p_build := {}) -> void:
 		w.shows_flash = w.shows_flash and special.get("muzzle_flash", true) and not special.has("hidden_on_minimap_when_firing")
 		w.braced_recoil = special.get("braced_recoil_multiplier", w.braced_recoil)
 		w.glint_beyond = special.get("glint_beyond_m", w.glint_beyond)
+
+
+## Nothing in the hands; see Royale.
+func unarmed() -> bool:
+	return id == ""
 
 
 ## [up, side] in degrees for the nth shot held down, from 0.

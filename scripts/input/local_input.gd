@@ -22,6 +22,7 @@ var _rise := Vector2.ZERO  ## recoil on its way into the view
 var _since_kick := 99.0
 var _lag := 1.0
 var _fire_queued := false  ## clicked since the last tick
+var _clicked := false  ## the same, for `take_click`
 var _click_view := Vector2.ZERO  ## where the view pointed at that moment
 var _down := {}  ## mouse buttons held down, as codes of KeyBindings
 var _ctrl_click := false  ## the left button is down, but reported as the right one; see _button
@@ -32,9 +33,11 @@ var _jump_queued := false
 var _slide_queued := false
 var _reload_queued := false
 var _melee_queued := false
+var _use_queued := false
 var _rewards := []  ## to call in, one a tick; see PlayerCommand.reward
 var choosing_strike := false  ## the airstrike key is held, to choose the place
 var strike_ok := false  ## and there is ground there; AirView says so
+var map_open := false  ## the map of the whole level, in Closing Ground
 var _slot := 0
 var _seat: Support  ## the helicopter being ridden in
 var _sight := Vector3.ZERO  ## the place its minigun's sight rests on
@@ -42,6 +45,8 @@ var _sight_tick := 0.0  ## when that was last worked out
 var _rested := Vector2.ZERO  ## and the yaw and pitch that gave
 var followed: Soldier  ## the enemy the minigun's sight goes along with
 var _followed_at := Vector3.ZERO  ## where they were then
+var _since_mouse := 9.0
+var _heading := INF  ## of the car they were in on the last picture
 var _wheel_at := 0  ## when the wheel last switched guns, ms
 
 
@@ -89,6 +94,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		var k: float = BASE_SENSITIVITY * Settings.sensitivity * zoom
 		var dx: float = -event.screen_relative.x * k
 		yaw = wrapf(yaw + dx, -PI, PI)
+		_since_mouse = 0.0
 		var dy: float = -event.screen_relative.y * k
 		pitch = clampf(pitch + dy, -1.5, 1.5)
 		# What the player pulls back themselves must not settle a second time.
@@ -112,6 +118,7 @@ func _press(action: String) -> void:
 	match action:
 		"fire":
 			_fire_queued = true
+			_clicked = not soldier.state.alive
 			_click_view = Vector2(yaw, pitch)
 		"aim":
 			if Settings.toggle_aim and not choosing_strike:
@@ -137,7 +144,9 @@ func _press(action: String) -> void:
 		"melee": _melee_queued = true
 		"gun_1": _slot = 0
 		"gun_2": _slot = 1
-		"recon", "airstrike", "helicopter", "artillery": _ask_reward(KeyBindings.REWARDS.find(action))
+		"use": _use_queued = soldier.game.royale != null
+		"map": map_open = not map_open and soldier.game.royale != null
+		"recon", "airstrike", "helicopter", "artillery" when soldier.game.royale == null: _ask_reward(KeyBindings.REWARDS.find(action))
 
 
 func _release(action: String) -> void:
@@ -197,8 +206,9 @@ func command(_delta: float) -> PlayerCommand:
 		c.slide = _slide_queued
 		c.reload = _reload_queued
 		c.grenade = _held("grenade")
-		c.special = _held("special")
+		c.special = _held("special") or (_held("use") and soldier.game.royale == null)
 		c.melee = _melee_queued
+		c.use = _use_queued
 		c.reward = _rewards.pop_front() if _rewards else 0
 	else:
 		_rewards.clear()
@@ -208,6 +218,7 @@ func command(_delta: float) -> PlayerCommand:
 	_slide_queued = false
 	_reload_queued = false
 	_melee_queued = false
+	_use_queued = false
 	c.yaw = _click_view.x if _fire_queued else yaw
 	c.pitch = _click_view.y if _fire_queued else pitch
 	_fire_queued = false
@@ -226,6 +237,14 @@ func wants_scores() -> bool:
 ## A click the rules have not got to yet.
 func click_waiting() -> bool:
 	return _fire_queued and enabled and not soldier.game.over
+
+
+## Whether there was a click, which is then over. For someone who is out of the round.
+func take_click() -> bool:
+	var was := _fire_queued or _clicked
+	_fire_queued = false
+	_clicked = false
+	return was
 
 
 ## Asked to lie down, and could not for want of room.
@@ -248,6 +267,7 @@ func _process(delta: float) -> void:
 	if soldier == null:
 		return
 	_ride()
+	_drive(delta)
 	var t := Tuning.gunplay()
 	_since_kick += delta
 	if _rise != Vector2.ZERO:
@@ -258,6 +278,27 @@ func _process(delta: float) -> void:
 		var back: Vector2 = _settle * (1 - exp(-delta * t.recoil_settle_rate)) if _settle.length() > .0002 else _settle
 		_settle -= back
 		_turn(-back)
+
+
+## In a car the view turns as the car does. The driver's also comes back round behind it when the mouse rests.
+func _drive(delta: float) -> void:
+	_since_mouse += delta
+	if not soldier.state.in_car() or not soldier.state.alive:
+		_heading = INF
+		return
+	var c: Car = soldier.game.royale.cars[soldier.state.car - 1]
+	var now := c.shown().basis.get_euler().y
+	if _heading == INF:
+		if soldier.state.move == PlayerState.Move.DRIVE:
+			yaw = now
+			pitch = -.10
+	else:
+		yaw = wrapf(yaw + angle_difference(_heading, now), -PI, PI)
+	_heading = now
+	if soldier.state.move == PlayerState.Move.DRIVE and _since_mouse > 1.2 and c.speed() > 4.0:
+		var k := 1 - exp(-delta * 2.2 * clampf(_since_mouse - 1.2, 0, 1))
+		yaw = lerp_angle(yaw, now, k)
+		pitch = lerpf(pitch, -.10, k)
 
 
 ## In the gunner's seat the sight stays on the place it points at while the helicopter flies on,
@@ -367,6 +408,11 @@ func _on_screen() -> float:
 func _turn(by: Vector2) -> void:
 	yaw = wrapf(yaw + by.x, -PI, PI)
 	pitch = clampf(pitch + by.y, -1.5, 1.5)
+
+
+## A gun just picked up is the one wanted in hand.
+func want_slot(slot: int) -> void:
+	_slot = slot
 
 
 func _axis(neg: String, pos: String) -> float:

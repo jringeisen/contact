@@ -10,6 +10,7 @@ const SEES_AGAIN := .5  ## seconds of a flash still to wear off when it can make
 var me: Soldier
 var game: Match
 var skill := 0.5  ## 0 easy .. 1 hard
+var view_range := VIEW_RANGE
 
 var _yaw := 0.0
 var _pitch := 0.0
@@ -327,8 +328,8 @@ func _mind_train(c: PlayerCommand) -> void:
 ## How far off it can make someone out: less at night, unless a shot has just given them away.
 func _sight(s: Soldier) -> float:
 	if game.level.dark >= 1.0 or (s.state.since_shot < 1.5 and s.weapon.heard_from >= WeaponStats.HEARD_FROM):
-		return VIEW_RANGE
-	return VIEW_RANGE * minf(1.0, game.level.dark * (1.4 if s == _target and _visible else 1.0))
+		return view_range
+	return view_range * minf(1.0, game.level.dark * (1.4 if s == _target and _visible else 1.0))
 
 
 func _look_for_enemies() -> void:
@@ -336,10 +337,10 @@ func _look_for_enemies() -> void:
 		_visible = false
 		return
 	var best: Soldier = null
-	var best_d := game.level.sight(game.tick)
+	var best_d := view_range * game.level.sight(game.tick) / VIEW_RANGE
 	var facing := -me.view_basis().z
 	for s in game.soldiers:
-		if s.state.team == me.state.team or not s.state.on_foot():
+		if s.state.team == me.state.team or not s.state.on_foot() or _spares(s):
 			continue
 		var to := s.eye() - me.eye()
 		var d := to.length()
@@ -355,7 +356,7 @@ func _look_for_enemies() -> void:
 		var t := Tuning.rounds()
 		var to := (best.eye() - me.eye()).normalized()
 		_reaction = lerpf(t.bot_reaction_easy, t.bot_reaction_hard, skill) * _rng.randf_range(.8, 1.25)
-		_reaction += .15 * (1 - maxf(0, facing.dot(to))) + .15 * best_d / VIEW_RANGE
+		_reaction += .15 * (1 - maxf(0, facing.dot(to))) + .15 * best_d / view_range
 		if best == _target and _lost_for < 2.0:
 			_reaction *= .6
 		_seen_for = 0.0
@@ -377,6 +378,11 @@ func _listen_for_steps() -> void:
 	for s in game.soldiers:
 		if s.state.team != me.state.team and s.state.on_foot() and s.state.on_floor and s.state.velocity.length() > 3.5 and s.state.crouch_amount < .5:
 			hear(s.global_position, s.state.team, game.level.step_reach * (1.0 if s.state.sprinting else .6))
+
+
+## Whether it leaves someone alone for now.
+func _spares(_s: Soldier) -> bool:
+	return false
 
 
 func can_see(s: Soldier) -> bool:

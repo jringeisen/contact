@@ -314,6 +314,11 @@ func smoke(at: Vector3) -> void:
 	_puff(at, Vector3.UP, Color(.12, .12, .12, .8), 3, 7.0, 1.5, 1.6)
 
 
+## Kicked up by a wheel.
+func dust(at: Vector3) -> void:
+	_puff(at, Vector3.UP, Color(.36, .32, .25, .45), 2, 7.0, 1.2, 1.1)
+
+
 ## Size 1 is a frag grenade. In the air it throws up no dirt.
 func explode(at: Vector3, size := 1.0, ground := true) -> void:
 	var flash := MeshInstance3D.new()

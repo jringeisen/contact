@@ -9,7 +9,7 @@ const MAX_HEALTH := 100.0
 enum Act { NONE, SWITCH, COOK, THROW, MELEE }
 
 ## Ways of getting about that take over from running and jumping.
-enum Move { NORMAL, SLIDE, WALL, MANTLE, LADDER, ABOARD }  ## ABOARD is in the gunner's seat of a helicopter
+enum Move { NORMAL, SLIDE, WALL, MANTLE, LADDER, ABOARD, RIDE, FALL, CHUTE, DRIVE, SEAT }  ## ABOARD is in the gunner's seat of a helicopter; the rest are Royale's: flying in, falling, under a parachute, driving and riding in a car
 
 var id := 0
 var name := ""
@@ -52,13 +52,17 @@ var lie_yaw := 0.0  ## the way the body lies; the legs follow the view when ther
 var lie_rise := 0.0  ## how much higher the ground is at the boots than under the head
 var rides := 0  ## which of the level's carriers takes them along, counted from 1; 0 for none
 var ride_at := Vector3.ZERO  ## where they are in it. Their speed and `eye_before` are within it too.
+var car := 0  ## 1 + the id of the car they are in
+var seat := 0  ## and which of its seats
+var car_speed := 0.0  ## m/s, for the driver, whose `lie_yaw` is the way the car points
 var mount := 0.0  ## 1 while a bipod stands on the ground and carries the gun
 
 const MOVEMENT := ["move", "move_time", "air_time", "coyote", "jump_ask", "slide_ask", "slide_wait", "energy", "energy_wait",
 	"thrusting", "thrust_used", "origin_y", "wall_normal", "wall_place", "wall_runs", "mantle_y", "mantle_go", "low_left", "ladder", "ladder_wait", "spin", "faced",
-	"prone_amount", "lie_yaw", "lie_rise", "mount", "rides", "ride_at"]
+	"prone_amount", "lie_yaw", "lie_rise", "mount", "rides", "ride_at", "car", "seat", "car_speed"]
 
 var health := MAX_HEALTH
+var armor := 0.0  ## takes damage before health does; found in Closing Ground
 var alive := true
 var since_damage := 99.0
 var respawn_in := 0.0
@@ -107,12 +111,21 @@ func load_movement(d: Array) -> void:
 
 
 func reset_movement(floor_y: float) -> void:
-	load_movement([Move.NORMAL, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, false, false, floor_y, Vector3.ZERO, 0.0, 0, 0.0, Vector3.ZERO, 0.0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0, Vector3.ZERO])
+	load_movement([Move.NORMAL, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, false, false, floor_y, Vector3.ZERO, 0.0, 0, 0.0, Vector3.ZERO, 0.0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0, Vector3.ZERO, 0, 0, 0.0])
 
 
 ## Alive and on the ground, where others can see, shoot and bump into them.
 func on_foot() -> bool:
-	return alive and move != Move.ABOARD
+	return alive and move != Move.ABOARD and move != Move.RIDE
+
+
+## On the way down from a helicopter, or still in it.
+func flying() -> bool:
+	return move == Move.RIDE or move == Move.FALL or move == Move.CHUTE
+
+
+func in_car() -> bool:
+	return move == Move.DRIVE or move == Move.SEAT
 
 
 func reloading() -> bool:

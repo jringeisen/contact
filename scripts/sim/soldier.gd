@@ -103,7 +103,14 @@ func eye_height() -> float:
 
 
 func eye() -> Vector3:
-	return global_position + Vector3.UP * eye_height()
+	return feet() + Vector3.UP * eye_height()
+
+
+## Where the feet are. A driver's own place is the middle of the car.
+func feet() -> Vector3:
+	if state.move == PlayerState.Move.DRIVE:
+		return global_position + Basis(Vector3.UP, state.lie_yaw) * Car.SEATS[0]
+	return global_position
 
 
 ## How far they stand in water, from 0 to 1 at the thighs. Jumping up in it, one is no freer until clear of it.
@@ -129,7 +136,7 @@ func along_body(share: float) -> Vector3:
 
 ## What to aim at: the chest, or another share of the height of someone upright.
 func heart(share := .68) -> Vector3:
-	return along_body(.1) if lying() else global_position + Vector3.UP * height() * share
+	return along_body(.1) if lying() else feet() + Vector3.UP * height() * share
 
 
 ## How much higher the ground is at the boots of a body lying there, or INF if there is no room for it.
@@ -233,10 +240,109 @@ func spawn(at: Vector3, yaw: float) -> void:
 	_set_height(STAND_HEIGHT)
 	_collider.disabled = false
 	global_position = at
+	fit_layers()
 	state.position = at
 	state.eye_before = eye()
 	_height_before = eye_height()
 	reset_physics_interpolation()
+
+
+## With nothing in the hands, in a helicopter's door.
+func fly_in() -> void:
+	for i in 2:
+		guns[i] = WeaponStats.from_table("")
+	weapon = guns[state.slot]
+	state.ammo = 0
+	state.reserve = 0
+	state.stowed_ammo = 0
+	state.stowed_reserve = 0
+	state.grenades = 0
+	state.specials = 0
+	state.armor = 0.0
+	state.move = PlayerState.Move.RIDE
+	state.on_floor = false
+	state.yaw = game.royale.door_yaw(self)
+	fit_layers()
+	global_position = game.royale.rider_at(self, game.tick)
+	reset_physics_interpolation()
+
+
+## What a body bumps into depends on whether it falls, drives or walks. Only Closing Ground needs this.
+func fit_layers() -> void:
+	if game.royale == null:
+		return
+	var st := state
+	collision_mask = LAYER_WORLD if st.flying() else LAYER_WORLD | LAYER_BOUNDS | Car.LAYER | (0 if st.in_car() else LAYER_SOLDIER)
+	var driving := st.move == PlayerState.Move.DRIVE
+	_shape.radius = Car.RADIUS if driving else RADIUS
+	floor_snap_length = .6 if driving else .35
+	_collider.disabled = not st.on_foot() or st.move == PlayerState.Move.SEAT
+	for c: Car in game.royale.cars:
+		if st.in_car() and st.car == c.id + 1:
+			add_collision_exception_with(c.body)
+		else:
+			remove_collision_exception_with(c.body)
+	_set_height(height())
+
+
+## Takes a gun into a slot in place of what is there.
+func hold(p_slot: int, gun: WeaponStats, ammo: int, reserve: int) -> void:
+	guns = [gun if p_slot == 0 else guns[0], gun if p_slot == 1 else guns[1]]
+	if p_slot != state.slot:
+		state.stowed_ammo = ammo
+		state.stowed_reserve = reserve
+		return
+	weapon = gun
+	state.ammo = ammo
+	state.reserve = reserve
+	state.reload_left = 0.0
+	state.aim_amount = 0.0
+	state.fire_cooldown = 0.0
+	state.sprint_lock = .45  # while it comes up
+	_burst_left = 0
+	_click = 0.0
+
+
+## Into a car: the driver's body becomes the middle of it, anyone else's rides along.
+func sit(car: int, seat: int, at: Vector3, yaw: float) -> void:
+	state.action = PlayerState.Act.NONE
+	state.action_left = 0.0
+	state.reload_left = 0.0
+	state.aim_amount = 0.0
+	state.sprinting = false
+	state.crouch_amount = 1.0
+	state.reset_movement(at.y)
+	state.car = car
+	state.seat = seat
+	state.lie_yaw = yaw
+	state.move = PlayerState.Move.DRIVE if seat == 0 else PlayerState.Move.SEAT
+	state.on_floor = true
+	velocity = Vector3.ZERO
+	global_position = at
+	state.position = at
+	fit_layers()
+	reset_physics_interpolation()
+
+
+func climb_out(at: Vector3) -> void:
+	var yaw := state.yaw
+	var pitch := state.pitch
+	alight(at, yaw)
+	state.pitch = pitch
+	state.crouch_amount = 0.0
+	fit_layers()
+
+
+## Riding in a car, with the hands free. The place follows from the car, on every computer.
+func _step_seat(cmd: PlayerCommand, delta: float) -> void:
+	var c: Car = game.royale.cars[state.car - 1]
+	var was := global_position
+	global_position = c.place() * Car.SEATS[state.seat]
+	velocity = (global_position - was) / delta if was.distance_to(global_position) < 3.0 else Vector3.ZERO
+	state.on_floor = true
+	_step_action(cmd, delta)
+	if state.alive:
+		_step_weapon(cmd, delta)
 
 
 func step(cmd: PlayerCommand, delta: float) -> void:
@@ -270,6 +376,14 @@ func step(cmd: PlayerCommand, delta: float) -> void:
 		train.place(game.sky_tick(cmd.seen))
 	if state.move == PlayerState.Move.ABOARD:
 		_step_aboard(cmd, delta)
+	elif state.move == PlayerState.Move.RIDE:
+		game.royale.carry(self, cmd)
+	elif state.move == PlayerState.Move.FALL or state.move == PlayerState.Move.CHUTE:
+		Drop.step(self, cmd, delta)
+	elif state.move == PlayerState.Move.DRIVE:
+		Car.drive(self, cmd, delta)
+	elif state.move == PlayerState.Move.SEAT:
+		_step_seat(cmd, delta)
 	else:
 		game.level.mind(self, delta)
 		Mover.step(self, cmd, delta)
@@ -284,6 +398,8 @@ func step(cmd: PlayerCommand, delta: float) -> void:
 			_go_along(now)
 			return
 		_step_weapon(cmd, delta)
+	if cmd.use:
+		game.use(self)
 	if cmd.reward > 0:
 		game.use_reward(self, cmd.reward - 1)
 	state.eye_before = eye_now
@@ -438,7 +554,7 @@ func _shoot_minigun(sup: Support, from: Vector3) -> void:
 
 ## Switching guns, grenades and melee. Starting one drops any reload under way.
 func _step_action(cmd: PlayerCommand, delta: float) -> void:
-	_melee_ask = MELEE_MEMORY if cmd.melee else maxf(0.0, _melee_ask - delta)
+	_melee_ask = MELEE_MEMORY if cmd.melee or (weapon.unarmed() and cmd.fire and not _was_firing) else maxf(0.0, _melee_ask - delta)
 	var special := cmd.special and state.specials > 0
 	var pull := (cmd.grenade or special) and not _had_grenade_down
 	_had_grenade_down = cmd.grenade or cmd.special
@@ -558,17 +674,17 @@ func _strike() -> void:
 	for s: Soldier in game.soldiers:
 		if s.state.team == state.team or not s.state.on_foot():
 			continue
-		var feet: Vector3 = game.where(s, seen_at)[0]
-		var to := feet - global_position
+		var their: Vector3 = game.where(s, seen_at)[0]
+		var to := their - global_position
 		var flat := Vector3(to.x, 0, to.z)
 		if flat.length() > nearest or absf(to.y) > 1.3 or ahead.dot(flat.normalized()) < cos(deg_to_rad(rule.half_angle_deg)):
 			continue
-		if space.intersect_ray(PhysicsRayQueryParameters3D.create(eye(), feet + Vector3.UP * s.height() * .7, LAYER_WORLD)).is_empty():
+		if space.intersect_ray(PhysicsRayQueryParameters3D.create(eye(), their + Vector3.UP * s.height() * .7, LAYER_WORLD)).is_empty():
 			victim = s
 			nearest = flat.length()
 	if victim:
 		struck.emit(victim.global_position + Vector3.UP * victim.height() * .75 - ahead * RADIUS, -ahead, "body")
-		game.apply_damage(victim, self, rule.damage, false, "melee")
+		game.apply_damage(victim, self, rule.damage * (.5 if weapon.unarmed() else 1.0), false, "melee")
 		return
 	var look := view_basis() * Vector3.FORWARD
 	var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(eye(), eye() + look * 1.3, LAYER_WORLD))
@@ -631,7 +747,7 @@ func _step_weapon(cmd: PlayerCommand, delta: float) -> void:
 					state.fire_cooldown = weapon.burst_gap
 		else:
 			_click = 0.0
-			if not _was_firing:
+			if not _was_firing and not weapon.unarmed():
 				dry_fired.emit()
 	_was_firing = cmd.fire
 	if state.fire_cooldown < 0.0:  # not firing on, so there is nothing to make up for
@@ -812,6 +928,12 @@ func _trace(from: Vector3, dir: Vector3, hurt: Dictionary, flat := 0.0, near := 
 		if d < reach:
 			game.hurt_support(sup, flat if flat > 0.0 else weapon.damage_at(d), self)
 			return {"point": from + dir * d, "normal": -dir, "kind": "air"}
+	if game.royale:
+		for c: Car in game.royale.cars:
+			var d := INF if state.in_car() and state.car == c.id + 1 else c.meet(from, dir)
+			if d < reach:
+				game.hurt_car(c, flat if flat > 0.0 else weapon.damage_at(d), self)
+				return {"point": from + dir * d, "normal": -dir, "kind": "metal"}
 	if victim:
 		var at := from + dir * reach
 		var core := Vector3(feet.x, clampf(at.y, feet.y + RADIUS, feet.y + tall - RADIUS), feet.z)
@@ -856,9 +978,18 @@ func current_spread() -> float:
 
 
 ## Called by the match. Returns true if this killed the soldier.
-func take_damage(amount: float, from: Vector3) -> bool:
+func take_damage(amount: float, from: Vector3, past_armor := false) -> bool:
 	if not state.alive:
 		return false
+	if state.armor > 0.0 and not past_armor:
+		var held := minf(state.armor, amount)
+		state.armor -= held
+		amount -= held
+		if amount <= 0.0:
+			state.since_damage = 0.0
+			damaged.emit(held, from)
+			flinched.emit()
+			return false
 	state.health -= amount
 	state.since_damage = 0.0
 	damaged.emit(amount, from)
@@ -905,18 +1036,22 @@ func _set_height(h: float) -> void:
 ## guessing ahead of the host to check its guess against, or to start over from.
 func save() -> Array:
 	var st := state
-	return [st.ride_at if st.rides else global_position, velocity, st.on_floor, st.crouch_amount, st.sprinting, st.slot, st.ammo, st.reserve,
+	var seated := st.move == PlayerState.Move.SEAT  # a guest's place is the car's, so there is nothing to agree on
+	return [Vector3.ZERO if seated else st.ride_at if st.rides else global_position, Vector3.ZERO if seated else velocity, st.on_floor, st.crouch_amount, st.sprinting, st.slot, st.ammo, st.reserve,
 		st.stowed_ammo, st.stowed_reserve, st.grenades, st.action, st.action_left, st.action_total, st.fuse,
 		st.aim_amount, st.reload_left, st.reload_total, st.fire_cooldown, st.sprint_lock, st.bloom, st.shots_fired,
 		_was_firing, _click, _burst_left, _melee_ask, _had_grenade_down,
-		_had_sprint_down, st.reload_loaded, st.spray, st.since_shot, st.eye_before, st.sprint_wait, st.specials, st.special_held] + st.movement()
+		_had_sprint_down, st.reload_loaded, st.spray, st.since_shot, Vector3.ZERO if seated else st.eye_before, st.sprint_wait, st.specials, st.special_held] + st.movement()
 
 
 func load_save(d: Array) -> void:
 	var st := state
 	var before := global_position
-	velocity = d[1]
-	st.velocity = d[1]
+	var seated: bool = d[35 + PlayerState.MOVEMENT.find("move")] == PlayerState.Move.SEAT
+	if not seated:
+		velocity = d[1]
+		st.velocity = d[1]
+		st.eye_before = d[31]
 	st.on_floor = d[2]
 	st.crouch_amount = d[3]
 	st.sprinting = d[4]
@@ -946,7 +1081,6 @@ func load_save(d: Array) -> void:
 	st.reload_loaded = d[28]
 	st.spray = d[29]
 	st.since_shot = d[30]
-	st.eye_before = d[31]
 	st.sprint_wait = d[32]
 	st.specials = d[33]
 	st.special_held = d[34]
@@ -955,12 +1089,14 @@ func load_save(d: Array) -> void:
 	var rides := st.rides if st.rides >= 0 and st.rides <= game.level.carriers.size() else 0
 	st.rides = rode
 	_ride_with(rides)
-	global_position = d[0] + (game.level.carriers[st.rides - 1].at(game.sky_tick(-1.0)) if st.rides else Vector3.ZERO)
-	st.position = global_position
+	if not seated:
+		global_position = d[0] + (game.level.carriers[st.rides - 1].at(game.sky_tick(-1.0)) if st.rides else Vector3.ZERO)
+		st.position = global_position
 	var far := before.distance_to(global_position) > 3.0
 	weapon = guns[st.slot]
 	_set_height(height())
 	_collider.disabled = not st.on_foot()
+	fit_layers()
 	if far:  # into a helicopter or out of it, not a step
 		reset_physics_interpolation()
 
@@ -991,6 +1127,7 @@ func place(at: Vector3, alive: bool) -> void:
 	state.alive = alive
 	_collider.disabled = not state.on_foot()
 	_set_height(height())
+	fit_layers()
 
 
 ## The guns and kit carried, plainly enough to send: [[id, build], [id, build], kit].

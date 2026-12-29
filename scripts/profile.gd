@@ -366,6 +366,7 @@ func _pick(id: String, choice: String) -> bool:
 func earn(id: String, cash: int, gained_xp: int) -> Array:
 	var before := level(id)
 	money += cash
-	xp[id] = int(xp.get(id, 0)) + gained_xp
+	if id:  # no gun in hand, as after a landing in Closing Ground
+		xp[id] = int(xp.get(id, 0)) + gained_xp
 	save()
 	return range(before + 1, level(id) + 1)

@@ -4,7 +4,7 @@ extends RefCounted
 ## the host, and the state of the match back.
 
 const SEND_AGAIN := 8  ## commands in each packet, so one lost packet loses nothing
-const FLAGS := ["fire", "aim", "sprint", "crouch", "jump", "reload", "grenade", "melee", "jump_held", "slide", "special", "prone"]
+const FLAGS := ["fire", "aim", "sprint", "crouch", "jump", "reload", "grenade", "melee", "jump_held", "slide", "special", "prone", "use"]
 
 
 ## `commands` is [[number, PlayerCommand], ...] with numbers one apart.
@@ -69,9 +69,10 @@ static func pack_match(round_id: int, m: Match, me: Soldier, done: int) -> Packe
 	var b := StreamPeerBuffer.new()
 	b.put_u8(round_id)
 	b.put_u32(m.tick)
-	b.put_u8(m.score[0])
-	b.put_u8(m.score[1])
+	b.put_u8(m.score.size())
 	b.put_u8(m.soldiers.size())
+	for n: int in m.score:
+		b.put_u8(mini(n, 255))
 	for s in m.soldiers:
 		var st := s.state
 		b.put_u8(int(st.alive) | int(st.on_floor) << 1 | int(st.sprinting) << 2 | st.slot << 3 | st.action << 4 | int(st.special_held) << 7)
@@ -89,24 +90,28 @@ static func pack_match(round_id: int, m: Match, me: Soldier, done: int) -> Packe
 		b.put_u8(int(st.mount * 255))
 		b.put_half(st.lie_yaw)
 		b.put_half(st.lie_rise)
+		b.put_u8(st.car << 2 | st.seat)
 	b.put_u8(m.points.size())
 	for p in m.points:
 		b.put_u8((p.team + 1) | int(p.here[0] > 0) << 2 | int(p.here[1] > 0) << 3)
 		b.put_half(p.hold)
 	b.put_u32(done)
-	b.put_var([me.life, me.state.health, me.state.since_damage, me.state.respawn_in, me.save(), me.state.streak, me.state.rewards])
+	b.put_var([me.life, me.state.health, me.state.since_damage, me.state.respawn_in, me.save(), me.state.streak, me.state.rewards, me.state.armor])
 	return b.data_array
 
 
 ## {tick, score, soldiers: [{...}], points: [{...}], done, me}, or empty if it is from another round.
 static func unpack_match(data: PackedByteArray, round_id: int, count: int) -> Dictionary:
-	if data.size() < 8 + count * 42 + 9 or data[0] != round_id or data[7] != count:
+	if data.size() < 7 or data[0] != round_id or data[6] != count or data.size() < 7 + data[5] + count * 43 + 9:
 		return {}
 	var b := StreamPeerBuffer.new()
 	b.data_array = data
 	b.seek(1)
-	var out := {"tick": b.get_u32(), "score": [b.get_u8(), b.get_u8()], "soldiers": []}
+	var out := {"tick": b.get_u32(), "score": [], "soldiers": []}
+	var scores := b.get_u8()
 	b.get_u8()
+	for i in scores:
+		out.score.append(b.get_u8())
 	for i in count:
 		var bits := b.get_u8()
 		var row := {"alive": bits & 1 == 1, "on_floor": bits & 2 == 2, "sprinting": bits & 4 == 4, "slot": bits >> 3 & 1, "action": mini(bits >> 4 & 7, PlayerState.Act.MELEE), "special_held": bits & 128 == 128}
@@ -118,11 +123,14 @@ static func unpack_match(data: PackedByteArray, round_id: int, count: int) -> Di
 		row.aim_amount = b.get_u8() / 255.0
 		row.kills = b.get_u8()
 		row.deaths = b.get_u8()
-		row.move = mini(b.get_u8(), PlayerState.Move.ABOARD)
+		row.move = mini(b.get_u8(), PlayerState.Move.SEAT)
 		row.prone_amount = b.get_u8() / 255.0
 		row.mount = b.get_u8() / 255.0
 		row.lie_yaw = b.get_half()
 		row.lie_rise = b.get_half()
+		var sits := b.get_u8()
+		row.car = sits >> 2
+		row.seat = sits & 3
 		out.soldiers.append(row)
 	var points := b.get_u8()
 	if b.get_available_bytes() < points * 3 + 8:

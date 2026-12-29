@@ -3,7 +3,7 @@
 **To play:** download the newest zip from the Releases page of this repository, open it, and open Contact. It offers to move itself to your Applications folder, and from there it updates itself. It needs a Mac, Apple or Intel.
 
 A first-person shooter for the Mac, built with [Godot 4.7.2](https://godotengine.org) and GDScript.
-This version has eight levels (Kestrel Yard, a rail freight yard; Talon Down, a desert town with a downed helicopter; Kingpost, a building site with a tower crane to climb; Undertow, a flooded market under a highway; Nightjar Junction, a rail yard at night with a train running through; Deadweight, a cargo ship in a thunderstorm; Highline, a snowy mountain base on three terraces with cable cars to ride; and Blackwell, a missile silo with moving blast doors), thirteen long guns, three pistols and a rocket launcher to buy and upgrade, grenades, smoke, melee, rewards for kills in a row, bots, things to spend money on after that (gun finishes, starting a gun over for a star, soldier gear and boosts), two kinds of round (team deathmatch, and capturing three points), and play together over a network.
+This version has nine levels (Kestrel Yard, a rail freight yard; Talon Down, a desert town with a downed helicopter; Kingpost, a building site with a tower crane to climb; Undertow, a flooded market under a highway; Nightjar Junction, a rail yard at night with a train running through; Deadweight, a cargo ship in a thunderstorm; Highline, a snowy mountain base on three terraces with cable cars to ride; Blackwell, a missile silo with moving blast doors; and Gannet Island, 800 m across, for Closing Ground), thirteen long guns, three pistols and a rocket launcher to buy and upgrade, grenades, smoke, melee, rewards for kills in a row, bots, things to spend money on after that (gun finishes, starting a gun over for a star, soldier gear and boosts), three kinds of round (team deathmatch, capturing three points, and on the island Closing Ground: parachute in with empty hands, the last squad wins), and play together over a network.
 
 ## Work on it
 
@@ -34,7 +34,7 @@ and `PLACES` in `scripts/view/rifle_model.gd` says where hands, sights and attac
 
 ## Controls
 
-`KeyBindings.ACTIONS` lists everything there is to press, with its keys. Something new belongs there and asks `LocalInput._held` or `_press`, never for a key itself; texts on the screen get the key's name from `KeyBindings.key`. The player changes them under Settings, "Change keys": up to two keys or mouse buttons each, kept in `Settings.keys`. A key does one thing only, so giving it to something takes it from what had it.
+`KeyBindings.ACTIONS` lists everything there is to press, with its keys. Something new belongs there and asks `LocalInput._held` or `_press`, never for a key itself; texts on the screen get the key's name from `KeyBindings.key`. The player changes them under Settings, "Change keys": up to two keys or mouse buttons each, kept in `Settings.keys`. A key does one thing only, so giving it to something takes it from what had it. The one exception is "use" (F), which picks up guns and gets into cars on Gannet Island and throws smoke, like "special", everywhere else.
 
 The keys at first follow the PC defaults of Call of Duty: right click aims, left click fires, C crouches or slides, Ctrl lies down, E throws a grenade, Q smoke or flash, V strikes, R reloads, 3 to 6 call in rewards, Tab held shows the scores. Z, G and F, the keys before 0.26.0, still work for lying down and the two grenades.
 
@@ -166,6 +166,38 @@ Undertow stands 70 cm deep in water. A level that has any sets `water` (the heig
 - `tests/water.tscn` checks all of it but the looks:
 
       godot --headless --fixed-fps 60 --path . res://tests/water.tscn
+
+## Gannet Island
+
+The large map (800 m across) for Closing Ground, below. It can also be walked round alone: `walk` in `Modes` leaves the bots out, and N goes to the next of its places. Every tower has a ladder to the top, and every window in a wall can be climbed out of.
+
+- `IslandGround` is the shape of the land: the coast, the level places and the roads are lists of points at the top. Heights are kept every 2 m. `height` gives the ground anywhere, exactly as it is drawn and stood on.
+- The ground is drawn in pieces of 100 m, the far ones with a twenty-fifth of the triangles. `island_ground.gdshader` picks grass, sand, rock, gravel or asphalt for each spot.
+- `gannet_island.gd` gathers buildings, walls and rocks in squares of 50 m, so that what is behind the player is not drawn. Only small things and what is inside a building stop being drawn, at `DETAIL` metres. Trees have fewer leaves from `TREE_NEAR` on. Nothing solid ever goes away.
+- `measured` is off, so nobody works out cover for bots, and it has no baked light. Where bots can walk is worked out beforehand and kept in `models/island_ways.res`. **Make it again after moving anything solid there**, which takes about 40 seconds; `tests/royale` fails if that was forgotten:
+
+      godot --headless --path . res://tools/bake_ways.tscn
+
+- `island` runs along every road, up the stairs of every house that has them, up every ladder (`-- climb`), out of the windows, and into the sea, and `bench` knows its places:
+
+      godot --headless --fixed-fps 60 --path . res://tests/island.tscn
+      LEVEL=island godot --path . res://tests/bench.tscn -- 1
+
+## Closing Ground
+
+Eight squads of three fly over the island, jump, look for guns, and fight inside an area that shrinks to nothing. One life each; the last squad with anyone alive wins. People fill the first squads and bots the rest. Nothing bought gives an advantage: everyone lands with empty hands, and only the finishes for a gun come along when that gun is picked up. F picks up a gun and gets in and out of a car, Space jumps and opens the parachute, M shows the whole map.
+
+- `Royale` (`Match.royale`, null in every other mode) has the rules. The flight, the areas, and what lies where at the start follow from the round's `salt`, the tick, and the level's `loot_spots` and `car_spots`, so nothing of that is sent when playing together. What happens to things later is told by its signals. The areas are in `AREAS`, the rest in `royale` in `data/tuning.json`.
+- `Drop` moves someone falling or under a parachute, and `Car.drive` a car. Like `Mover`, they keep all they need in `PlayerState`, so a tick can be played again after the host corrects it. A car with a driver is wherever its driver is.
+- `RoyaleBrain` is a `BotBrain` that agrees with its squad on a landing place, finds a gun, stays near a person in its squad, rides along when they drive, and leaves for the next area in time. Bots do not drive, and do not climb towers.
+- `RoyaleView` draws helicopters, parachutes, things on the ground, cars and the edge of the area; `RoyaleHud` and `BigMap` are the screen.
+- The jeep and the transport helicopter are made by `tools/make_vehicles.py` from two downloads, which are too large for this repository: their pages are in `CREDITS.md`. It thins them out, packs the jeep's pictures together and paints the helicopter, and prints where wheels, steering wheel and rotors are for `FieldModels`. It needs `numpy`, `scipy`, `pillow`, Node and a folder with `meshoptimizer` in `NODE_MODULES`. Run `godot --headless --import` afterwards. People sit where `Car.SEATS` and `Royale.DOOR` say.
+- Tests: the rules, whole rounds between bots, two computers in one squad, and pictures.
+
+      godot --headless --fixed-fps 60 --path . res://tests/royale.tscn
+      SALTS=1,2 godot --headless --fixed-fps 60 --path . res://tests/royale.tscn -- bots
+      SCENE=together_royale python3 tests/together.py 40 10 0.01
+      godot --path . --fixed-fps 60 --resolution 960x540 res://tests/royale_shots.tscn -- <folder> [fly fall chute ground loot car edge watch map end]
 
 ## Realistic surfaces
 

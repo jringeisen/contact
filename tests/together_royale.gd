@@ -1,0 +1,212 @@
+extends "res://tests/together.gd"
+## Two people in one squad in Closing Ground, from the flight to the last squad.
+## Run: SCENE=together_royale python3 tests/together.py [delay] [jitter] [loss] [godot]
+
+var m: Match  ## host
+
+
+## Host: puts someone in a place on the ground.
+func place(s: Soldier, at: Vector3, yaw := 0.0) -> void:
+	s.spawn(at, yaw)
+	m.spawned.emit(s)
+
+
+func host() -> void:
+	Settings.player_name = "Ann"
+	Settings.together = true
+	Settings.mode = "kills"
+	Settings.side = "us"
+	Settings.level = "island"
+	game.menu.show_together()
+	await wait(.2)
+	check(game.session.host() == "", "opens a game")
+	game.menu.show_lobby()
+	var s := game.session
+	FileAccess.open(shared.path_join("port"), FileAccess.WRITE).store_string("%d\n" % s._port)
+	say("code", [s.code, s._port, s._key])
+	check(await until(func() -> bool: return s.lobby.people.size() == 2, 30), "someone joins")
+	game.menu.play_pressed.emit()
+	await hear("in_round", 60)
+	m = game.current
+	var r := m.royale
+	var me := game.player
+	var her := m.soldiers[1]
+	check(m.soldiers.size() == 24 and her.state.team == 0 and me.state.team == 0 and m.soldiers[2].state.is_bot, "two people and a bot in the first squad")
+	for o in m.soldiers:
+		if o.state.team != 0:
+			m.brains.erase(o)
+	var size := Wire.pack_match(s._round, m, her, 0).size()
+	check(size < 1800, "the state of 24 soldiers takes %d bytes" % size)
+	say("cars", r.cars.map(func(c: Car) -> Vector3: return c.at))
+	say("loot", [r.loot.size(), r.loot.values().slice(0, 40).map(func(l: Royale.Loot) -> Array: return l.pack())])
+	say("areas", r.areas)
+
+	# They jump and come down.
+	await hear("down", 60)
+	await wait(.5)
+	var there: Vector3 = await hear("down")
+	check(her.global_position.distance_to(there) < .1, "agrees where they came down (%.2f m apart)" % her.global_position.distance_to(there))
+	me.spawn(there + Vector3(4, .5, 0), 0)
+	m.spawned.emit(me)
+
+	# A gun on the ground.
+	m.brains.erase(m.soldiers[2])
+	var gun: Royale.Loot
+	for l: Royale.Loot in r.loot.values():
+		if l.kind == "gun" and l.gun in ["m4", "ak47", "mp5", "famas", "m249"] and l.at.y < game.level.floor_at(l.at) + 1.0:
+			gun = l
+			break
+	place(her, gun.at + Vector3(0, .1, 0), 0)
+	say("gun", [gun.id, gun.gun])
+	await hear("took")
+	check(her.weapon.id == gun.gun and not r.loot.has(gun.id) and her.state.ammo > 0, "they pick up the %s" % gun.gun)
+	var foe := m.soldiers[5]
+	foe.hold(0, WeaponStats.from_table("m4"), 30, 60)
+	place(foe, her.global_position + Vector3(0, .1, 0), 0)
+	her.state.reserve = her.weapon.reserve  # or they would pick up the ammo at once
+	var count := r.loot.size()
+	m.apply_damage(foe, her, 500, false)
+	await wait(.6)
+	say("left", [r.loot.size(), r.loot.size() - count])
+	await hear("saw_left")
+
+	# A car: they drive, we ride.
+	var c: Car = r.cars[0]
+	place(her, c.place() * Vector3(-2, .3, 0), 0)
+	say("car", c.id)
+	check(await until(func() -> bool: return c.driver() == her), "they get into a car")
+	place(me, c.place() * Vector3(2, .3, 0), 0)
+	await wait(.3)
+	r.use(me)
+	check(me.state.move == PlayerState.Move.SEAT, "and we beside them")
+	var from := c.place().origin
+	say("drive")
+	var end: Vector3 = await hear("drove")
+	await wait(.6)
+	check(c.place().origin.distance_to(from) > 15 and her.global_position.distance_to(end) < .15, "they drive %.0f m, and both agree where to (%.2f m apart)" % [c.place().origin.distance_to(from), her.global_position.distance_to(end)])
+	r.use(me)
+	say("out")
+	check(await until(func() -> bool: return her.state.move == PlayerState.Move.NORMAL), "and get out")
+	say("car_at", c.at)
+	await hear("saw_car")
+
+	# Outside the area, and then the end.
+	m.tick = r.areas[0][1] - 60
+	var far := Vector3.ZERO
+	for i in 40:
+		var p: Vector3 = r.areas[0][3] + Vector3.FORWARD.rotated(Vector3.UP, i * .16) * (r.areas[0][5] + 30.0)
+		if game.level.inland(p) > 10.0:
+			far = Vector3(p.x, game.level.floor_at(p) + .1, p.z)
+			break
+	place(her, far, 0)
+	say("outside", far)
+	await hear("hurt_by_area", 15)
+	check(her.state.health < 100, "the area hurts them (%.0f left)" % her.state.health)
+	m.apply_damage(her, foe, 500, false)
+	await hear("watches")
+	for o in m.soldiers:
+		if o.state.team != 0 and o.state.alive:
+			o.spawn(me.global_position + Vector3(0, 1, 0), 0)  # nobody told them to jump
+			m.apply_damage(o, me, 500, false)
+	check(m.over and r.places.get(0) == 1, "the last squad wins")
+	await hear("done")
+
+
+func join(args: PackedStringArray) -> void:
+	Settings.player_name = "Bea"
+	var s := game.session
+	var code: Array = await hear("code", 60)
+	var to := Invite.decode(code[0])
+	game.menu.show_together()
+	game.menu._join({"address": args[2], "port": int(args[3]), "key": to.key}, "Ann")
+	check(await until(func() -> bool: return game.current != null and game.player.life > 0, 40), "joins and the round starts")
+	var r: Replica = game.current
+	var ro := r.royale
+	var me := game.player
+	check(ro != null and game.level.id == "island" and me.state.team == 0 and me.state.move == PlayerState.Move.RIDE, "in a helicopter over the island")
+	say("in_round")
+	var cars: Array = await hear("cars")
+	var loot: Array = await hear("loot")
+	check(cars == ro.cars.map(func(c: Car) -> Vector3: return c.at), "the same %d cars" % cars.size())
+	check(loot[0] == ro.loot.size() and loot[1] == ro.loot.values().slice(0, 40).map(func(l: Royale.Loot) -> Array: return l.pack()), "the same %d things lying about" % loot[0])
+	check(await hear("areas") == ro.areas, "and the same areas")
+
+	var how := []
+	me.moved.connect(func(what: String) -> void: how.append(what))
+	check(await until(func() -> bool: return ro.may_jump(r.now()), 30), "over land")
+	await wait(3.0)
+	var before := r.corrections
+	tap(KEY_SPACE)
+	key(KEY_W, true)
+	await wait(2.0)
+	tap(KEY_SPACE)
+	check(await until(func() -> bool: return me.state.move == PlayerState.Move.CHUTE, 3), "jumps and opens the parachute %s" % [how])
+	game.input.yaw += 1.0
+	check(await until(func() -> bool: return not me.state.flying(), 45), "lands")
+	key(KEY_W, false)
+	check(r.corrections - before <= 2, "the host corrected %d times on the way down" % (r.corrections - before))
+	await wait(.8)
+	say("down", me.global_position)
+
+	var gun: Array = await hear("gun")
+	var l: Royale.Loot = ro.loot[gun[0]]
+	await until(func() -> bool: return me.global_position.distance_to(l.at) < 1.0)
+	await wait(.4)
+	game.input.pitch = -1.2
+	await wait(.2)
+	check(ro.in_reach(me) == l, "sees the %s at their feet" % gun[1])
+	tap(KEY_F)
+	check(await until(func() -> bool: return me.weapon.id == gun[1], 3), "and has it in hand")
+	check(not ro.loot.has(gun[0]) and me.state.ammo > 0, "with %d rounds" % me.state.ammo)
+	await wait(1.0)
+	var had := me.state.ammo
+	mouse(MOUSE_BUTTON_LEFT, true)
+	await wait(.4)
+	mouse(MOUSE_BUTTON_LEFT, false)
+	await wait(.4)
+	check(me.state.ammo < had, "it fires (%d to %d)" % [had, me.state.ammo])
+	say("took")
+	var left: Array = await hear("left")
+	check(await until(func() -> bool: return ro.loot.size() == left[0], 3) and left[1] >= 2, "what a dead enemy carried lies there: %d things" % left[1])
+	say("saw_left")
+
+	var c: Car = ro.cars[await hear("car")]
+	await until(func() -> bool: return me.global_position.distance_to(c.at) < 3.0)
+	await wait(.5)
+	game.input.pitch = 0.0
+	tap(KEY_F)
+	check(await until(func() -> bool: return me.state.move == PlayerState.Move.DRIVE, 3), "gets into the car")
+	await hear("drive")
+	await wait(.5)
+	before = r.corrections
+	key(KEY_W, true)
+	await wait(2.5)
+	key(KEY_A, true)
+	await wait(.6)
+	key(KEY_A, false)
+	await wait(1.0)
+	key(KEY_W, false)
+	key(KEY_SPACE, true)
+	await wait(2.0)
+	key(KEY_SPACE, false)
+	check(r.corrections - before <= 3, "the host corrected %d times while driving" % (r.corrections - before))
+	check(c.riders().size() == 2, "with the host beside them")
+	say("drove", me.global_position)
+	await hear("out")
+	tap(KEY_F)
+	var at: Vector3 = await hear("car_at")
+	await wait(.5)
+	check(me.state.move == PlayerState.Move.NORMAL and c.at.distance_to(at) < .2, "gets out, and the car stays (%.2f m apart)" % c.at.distance_to(at))
+	say("saw_car")
+
+	await hear("outside")
+	check(await until(func() -> bool: return me.state.health < 99.0 and me.state.alive, 12), "hurt outside the area")
+	check(ro.safe_by(me.global_position, r.now()) < 0, "which this computer knows too")
+	say("hurt_by_area")
+	check(await until(func() -> bool: return not me.state.alive, 5), "dies")
+	await wait(3.5)
+	check(game.view.watched != null and game.view.watched.state.team == 0 and game.view.watched != me, "and watches someone of the squad")
+	say("watches")
+	check(await until(func() -> bool: return r.over, 10) and ro.places.get(0) == 1, "and still wins with them")
+	await wait(2.5)
+	say("done")

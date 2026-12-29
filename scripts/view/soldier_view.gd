@@ -93,6 +93,10 @@ var _was_on_floor := true
 var _was_move := PlayerState.Move.NORMAL
 var _fell := 0.0  ## downward speed on the last frame
 var _pushing := false
+var own := false  ## the player's own body, only seen while they drive
+var _flight := PlayerState.Move.NORMAL  ## RIDE, FALL or CHUTE on the way down from a helicopter
+var _seated := false
+var _swing := 0.0  ## seconds in the air, for the arms and legs
 
 
 func setup(s: Soldier, p_effects: Effects, side: String, enemy := false) -> void:
@@ -107,6 +111,8 @@ func setup(s: Soldier, p_effects: Effects, side: String, enemy := false) -> void
 	_take_guns()
 	_dress()
 	_add_joints()
+	if own:
+		return
 	s.flinched.connect(_motions.flinch)
 	s.fired.connect(func(_from: Vector3, hits: Array) -> void:
 		_recoil = 1.0
@@ -128,7 +134,7 @@ func _ready() -> void:
 
 ## Told of every kill. The word can come just before the body is seen to die, or just after.
 func on_killed(victim: Soldier, killer: Soldier, headshot: bool, how: String) -> void:
-	if victim != soldier:
+	if victim != soldier or own:
 		return
 	_blow = Ragdoll.blow(victim, killer, headshot, how)
 	if _fallen and _fallen.time < .4:
@@ -146,7 +152,7 @@ func _loudness() -> float:
 ## Landing, sliding and thrusting are heard too. Read from how they move, since those played
 ## on another computer send no more than that.
 func _listen(st: PlayerState) -> void:
-	if st.alive and _was_alive:
+	if st.alive and _was_alive and not st.flying() and not st.in_car():
 		if st.on_floor and not _was_on_floor and _fell > 2.5:
 			Sfx.play_at("land", global_position, -7 + _loudness(), 24)
 			_motions.land(_fell)
@@ -190,7 +196,7 @@ func _take_guns() -> void:
 	_guns.clear()
 	_shown = soldier.guns.duplicate()
 	for g in soldier.guns:
-		var model := RifleModel.new(false, g.id, g.build)
+		var model := RifleModel.new(false, "glock" if g.unarmed() else g.id, g.build)  # empty hands hold one that is not seen
 		_guns.append(model)
 		_root.add_child(model)
 		if is_node_ready():
@@ -211,7 +217,12 @@ func _dress() -> void:
 func _take_gun() -> void:
 	rifle = _guns[soldier.state.slot]
 	for g in _guns:
-		g.visible = g == rifle
+		g.visible = g == rifle and not hands_free()
+
+
+## Whether there is nothing in the hands, or something else than a gun.
+func hands_free() -> bool:
+	return soldier.weapon.unarmed() or soldier.state.flying() or soldier.state.move == PlayerState.Move.DRIVE
 
 
 func _reach(limb: Array, from: Vector3, to: Vector3, bend: Vector3, l1: float, l2: float) -> void:
@@ -243,7 +254,7 @@ func _fall() -> void:
 	rifle.magazine.transform = Transform3D(Basis.IDENTITY, rifle.mag_rest)
 	rifle.magazine.visible = not rifle.by_shell and not (rifle.launcher and _spent)
 	var front := rifle.muzzle.position.z
-	var back: float = .07 if rifle.pistol else RifleModel.PLACES[rifle.id].heel[1]
+	var back: float = RifleModel.PLACES[rifle.id].get("heel", [0, .07])[1]  # pistols and the Scorpion have no stock
 	_fallen_gun = _fallen.drop(rifle, Vector3(.045, .13, back - front), Vector3(0, -.03, (front + back) / 2))
 
 
@@ -285,6 +296,9 @@ func _process(delta: float) -> void:
 	if soldier == null:
 		return
 	var st := soldier.state
+	if own and st.move != PlayerState.Move.DRIVE:
+		_root.visible = false
+		return
 	if not st.alive:
 		if _fallen == null:
 			_root.visible = true
@@ -305,7 +319,10 @@ func _process(delta: float) -> void:
 	if _shown != soldier.guns:
 		_take_guns()
 	_dress()
-	global_position = soldier.get_global_transform_interpolated().origin
+	global_position = RoyaleView.shown_feet(soldier)
+	_flight = st.move if st.flying() else PlayerState.Move.NORMAL
+	_seated = st.in_car()
+	_swing += delta
 	var vel := soldier.velocity
 	var flat := Vector3(vel.x, 0, vel.z)
 	var speed := flat.length()
@@ -320,6 +337,16 @@ func _process(delta: float) -> void:
 	_look = angle_difference(_body_yaw, st.yaw) * _prone
 	_root.basis = Basis(Vector3.UP, _body_yaw)
 	_root.position = Vector3.ZERO
+	if _seated:
+		var car := (soldier.game.royale.cars[st.car - 1] as Car).shown().basis
+		_body_yaw = car.get_euler().y
+		_root.basis = car
+		_look = angle_difference(_body_yaw, st.yaw)
+	elif _flight == PlayerState.Move.FALL:  # face down, turned about the middle of the body
+		_root.basis = Basis(Vector3.UP, _body_yaw) * Basis(Vector3.RIGHT, -1.30 + sin(_swing * 1.7) * .06) * Basis(Vector3.BACK, sin(_swing * 1.1) * .10)
+		_root.position = Vector3.UP - _root.basis * Vector3.UP
+	elif _flight == PlayerState.Move.CHUTE:
+		_root.basis = Basis(Vector3.UP, _body_yaw) * RoyaleView.hang(soldier)
 	_swing_arm(delta)
 	var back: Vector3 = _toss_pose[3] * _smooth(_toss)  # how the throw bends and turns it
 
@@ -327,11 +354,15 @@ func _process(delta: float) -> void:
 	_since_shot += delta
 	_recoil = lerpf(_recoil, 0, 1 - exp(-delta * 22))
 	_slid = lerpf(_slid, 1.0 if st.move == PlayerState.Move.SLIDE else 0.0, 1 - exp(-delta * 14))
-	_air = move_toward(_air, 0.0 if st.on_floor or st.move == PlayerState.Move.WALL else 1.0, delta / .12)
+	_air = move_toward(_air, 0.0 if st.on_floor or st.move == PlayerState.Move.WALL or st.flying() else 1.0, delta / .12)
 	_aim = lerpf(_aim, st.aim_amount if not st.sprinting else 0.0, 1 - exp(-delta * 18))
 	_rush = move_toward(_rush, 1.0 if st.sprinting else 0.0, delta / .15)
 	_tuck = move_toward(_tuck, 1.0 if st.reloading() and st.reload_left > .25 else 0.0, delta / .22)
 	var local := Basis(Vector3.UP, -_body_yaw) * flat
+	if _seated or st.flying():  # carried, not walking
+		local = Vector3.ZERO
+		speed = 0.0
+		_plants = []
 	_crawling = lerpf(_crawling, clampf(speed / .5, 0, 1) * _prone, 1 - exp(-delta * 8))
 	_crawl_speed = speed * signf(-local.z if absf(local.z) > .1 else 1.0)
 	_crawl += _crawl_speed * delta * 1.1
@@ -359,7 +390,7 @@ func _process(delta: float) -> void:
 	_stand_feet(delta, back)
 
 	# Gun sits against the right shoulder and follows the view; hands follow the gun.
-	if rifle != _guns[st.slot]:
+	if rifle != _guns[st.slot] or rifle.visible == hands_free():
 		_take_gun()
 	var chest := _pelvis.transform * _torso.transform
 	var frame := _upright(chest)
@@ -374,7 +405,7 @@ func _process(delta: float) -> void:
 		gun_rot = Basis.from_euler(Vector3(pitch * .4 + .35, .25, -.35))
 	elif _toss > 0.0:  # held low in one hand
 		gun_rot = gun_rot.slerp(Basis.from_euler(Vector3(-.55 + .5 * _prone, .35, .25)), _smooth(_toss))
-	if _prone > 0.0:
+	if _prone > 0.0 or _seated:
 		gun_rot = Basis(Vector3.UP, _look) * gun_rot
 	_gun_turn = _gun_turn.slerp(gun_rot.orthonormalized(), 1 - exp(-delta * (14 + 16 * _prone))).orthonormalized()
 	rifle.basis = _gun_turn
@@ -413,11 +444,11 @@ func _process(delta: float) -> void:
 ## they are worked out here. So does the gun of someone lying down, which is along the line of sight or on
 ## its bipod, unless they load it or throw something.
 func _share_out(delta: float) -> void:
-	_acted = 1 - _climb if Motions.on() else 0.0
+	_acted = 1 - _climb if Motions.on() and not _seated and not soldier.state.flying() else 0.0
 	_acted = 0.0 if _acted < .01 else 1.0 if _acted > .99 else _acted
 	_handled = move_toward(_handled, 0.0 if rifle.launcher else 1.0, delta / .18)
 	_acted_chest = _acted * maxf(_smooth(_handled), _prone)
-	_acted_arms = _acted * _smooth(_handled) * (1 - _prone * (1 - maxf(_smooth(_toss), _smooth(_tuck))))
+	_acted_arms = 0.0 if hands_free() else _acted * _smooth(_handled) * (1 - _prone * (1 - maxf(_smooth(_toss), _smooth(_tuck))))
 
 
 ## How far along the recorded reload they are, or -1. The rules say when the magazine is in.
@@ -506,6 +537,27 @@ func _stride(delta: float, local: Vector2) -> void:
 
 ## Hips, chest and head. `back` is how a throw bends and turns them.
 func _stand_body(back: Vector3) -> void:
+	if _seated:
+		var turned := clampf(_look, -1.3, 1.3)
+		_pelvis.position = Vector3(0, .50, .09)
+		_pelvis.basis = Basis(Vector3.UP, (_look - turned) * .8 + turned * .15) * Basis(Vector3.RIGHT, .18)
+		var upper := Basis(Vector3.UP, (_look - turned) + turned * .75) * Basis(Vector3.RIGHT, .10 + _recoil * .03) * Basis(Vector3.UP, 0.0 if hands_free() else -.25)
+		_torso.basis = _pelvis.basis.inverse() * upper
+		_head.basis = upper.inverse() * Basis(Vector3.UP, _look) * Basis(Vector3.RIGHT, soldier.state.pitch * .8)
+		return
+	if _flight == PlayerState.Move.RIDE:  # on the edge of the floor, legs out of the door
+		_pelvis.position = Vector3(0, .91, .06)
+		_pelvis.basis = Basis(Vector3.RIGHT, .12)
+		_torso.basis = Basis(Vector3.RIGHT, -.10 + sin(_swing * .8) * .015)
+		_head.basis = (_pelvis.basis * _torso.basis).inverse() * Basis(Vector3.UP, clampf(_look, -1.2, 1.2)) * Basis(Vector3.RIGHT, soldier.state.pitch * .8)
+		return
+	if _flight in [PlayerState.Move.FALL, PlayerState.Move.CHUTE]:
+		var arch := .20 if _flight == PlayerState.Move.FALL else .04
+		_pelvis.position = Vector3(0, SoldierBody.HIP_Y, 0)
+		_pelvis.basis = Basis(Vector3.RIGHT, arch)
+		_torso.basis = Basis(Vector3.RIGHT, arch)
+		_head.basis = Basis(Vector3.RIGHT, .55 if _flight == PlayerState.Move.FALL else clampf(soldier.state.pitch, -.7, .5) * .8)
+		return
 	if _acted_chest == 1.0:
 		_pelvis.transform = _motions.pelvis
 		_torso.basis = _pelvis.basis.inverse() * _motions.chest
@@ -570,6 +622,25 @@ func _stand_body(back: Vector3) -> void:
 ## Boots and legs. A standing foot stays where it is until the body has gone or turned too
 ## far from it, and then steps after it.
 func _stand_feet(delta: float, back: Vector3) -> void:
+	if _seated:
+		var steady := Basis(Vector3.RIGHT, .25)
+		_put_leg(0, Vector3(-.15, .12, -.36), steady, Vector3(-.3, 1, -.4))
+		_put_leg(1, Vector3(.13, .13, -.40), steady, Vector3(.25, 1, -.4))
+		return
+	if _flight == PlayerState.Move.RIDE:
+		for i in 2:
+			var side := -1.0 if i == 0 else 1.0
+			_put_leg(i, Vector3(.13 * side, .42, -.42 + .05 * sin(_swing * 1.4 + i * 2.0)), Basis(Vector3.RIGHT, -.15), Vector3(.12 * side, .4, -1))
+		return
+	if _flight in [PlayerState.Move.FALL, PlayerState.Move.CHUTE]:
+		for i in 2:
+			var side := -1.0 if i == 0 else 1.0
+			var sway := sin(_swing * (2.1 if _flight == PlayerState.Move.FALL else 1.3) + i * 1.9)
+			if _flight == PlayerState.Move.FALL:
+				_put_leg(i, Vector3(.36 * side, .40 + sway * .03, .42), Basis(Vector3.RIGHT, -1.0), Vector3(.25 * side, 0, -1))
+			else:
+				_put_leg(i, Vector3(.13 * side, .20 + .03 * side, -.04 + .07 * sway), Basis(Vector3.RIGHT, -.45), Vector3(.12 * side, 0, -1))
+		return
 	if _acted == 1.0:
 		_plants = []
 		for i in 2:
@@ -731,9 +802,80 @@ func _rested(from: Vector3, to: Vector3, bend: Vector3) -> Vector3:
 	return bend
 
 
+## Arms with no gun in them: by the sides, swinging, spread out in a fall, on a parachute's lines, on a
+## steering wheel, or striking out.
+func _free_arms(left: Vector3, right: Vector3, chest: Transform3D) -> void:
+	var st := soldier.state
+	var car := st.move == PlayerState.Move.DRIVE
+	var turned := chest.basis.orthonormalized()
+	var blow := 0.0
+	if st.action == PlayerState.Act.MELEE:
+		blow = smoothstep(.05, .18, st.action_time()) * (1 - smoothstep(.24, .60, st.action_time()))
+	for i in 2:
+		var side := -1.0 if i == 0 else 1.0
+		var shoulder := left if i == 0 else right
+		var hand := _body.hands[i]
+		var elbow := Vector3(.35 * side, -1, .5)
+		var fist := .25
+		var wrist: Vector3
+		if car:
+			var wheel := FieldModels.STEER - Car.SEATS[0]
+			var turn := Basis(Vector3.RIGHT, FieldModels.STEER_TILT)
+			var rim := wheel + turn * Vector3(side * .18, 0, 0)
+			hand.transform = (Transform3D(turn, rim) * HandModel.on_rung(Vector3.ZERO, i == 0)).scaled_local(Vector3.ONE * HandModel.SIZE)
+			hand.bend(HandModel.FIST)
+			wrist = hand.transform * HandModel.WRIST
+			elbow = Vector3(.5 * side, -1, .3)
+		elif _flight == PlayerState.Move.CHUTE:
+			var line := Vector3(.21 * side, FieldModels.RISERS + .27, -.02)
+			hand.transform = HandModel.on_rung(line, i == 0).scaled_local(Vector3.ONE * HandModel.SIZE)
+			hand.bend(HandModel.FIST)
+			wrist = hand.transform * HandModel.WRIST
+			elbow = Vector3(1.0 * side, -.6, -.2)
+		else:
+			if _flight == PlayerState.Move.FALL:
+				wrist = shoulder + Vector3(.34 * side, .30 + .02 * sin(_swing * 2.3 + i), -.05)
+				elbow = Vector3(.6 * side, -.7, .5)
+			else:
+				# In step with the other side's leg, higher and bent when running.
+				var stride: float = (_moves.ankles[1 - i].z if _acted < .5 else _motions.ankles[1 - i].z) * _going
+				var run := _smooth(_rush)
+				wrist = shoulder + Vector3(.07 * side, lerpf(-.50, -.27, run), -.05 - lerpf(.10, .26, run) + stride * lerpf(.45, .55, run))
+				fist = lerpf(.25, .9, run)
+				if _climb > 0.0:
+					wrist = shoulder + Vector3(.06 * side, -.3, -.3)
+				if i == 1 and blow > 0.0 or st.action == PlayerState.Act.MELEE and i == 0:
+					var guard := shoulder + turned * Vector3(-.06 * side, -.10, -.30)
+					wrist = wrist.lerp(guard if i == 0 else shoulder + turned * Vector3(-.14, .04, -.54), blow)
+					fist = 1.0
+			var away := (wrist - shoulder).normalized()
+			var fore := away.lerp(Vector3(-.2 * side, .1, -1), lerpf(.25, .75, maxf(_rush, blow))).normalized()
+			if _flight == PlayerState.Move.FALL:
+				fore = Vector3(.25 * side, 1, -.1).normalized()
+			hand.basis = Basis.looking_at(fore, turned * Vector3(-side, 0, .15)).scaled(Vector3.ONE * HandModel.SIZE)
+			hand.bend(HandModel.between(HandModel.RELAXED, HandModel.FIST, fist))
+			hand.position = wrist - hand.basis * HandModel.WRIST
+		if _climb > 0.0:
+			var y := _ladder.grip(i, global_position.y) - global_position.y
+			var reached := _ladder.reaching(i, global_position.y)
+			var rung := HandModel.on_rung(Vector3(-.17 if i == 0 else .17, y, -Ladder.GAP + .07 * reached), i == 0)
+			hand.transform = hand.transform.interpolate_with(rung.scaled_local(Vector3.ONE * HandModel.SIZE), _smooth(_climb))
+			hand.bend(HandModel.opened(HandModel.FIST, reached * .8))
+			wrist = hand.transform * HandModel.WRIST
+		if _prone > 0.0:
+			elbow = _rested(shoulder, wrist, elbow)
+		_reach(_limbs[2 + i], shoulder, hand.transform * HandModel.WRIST, elbow, SoldierBody.UPPER_ARM, SoldierBody.FOREARM)
+	_grenade.visible = false
+	_hand_at = Vector3.ZERO
+
+
 ## Arms and hands of the body. The hands take the gun as the player's own do.
 func _hold(delta: float, left: Vector3, right: Vector3, chest: Transform3D) -> void:
 	var st := soldier.state
+	if hands_free() and _toss <= 0.0:
+		_free_arms(left, right, chest)
+		_place_body()
+		return
 	rifle.magazine.transform = Transform3D(Basis.IDENTITY, rifle.mag_rest)
 	rifle.magazine.visible = not rifle.by_shell
 	var hold := HandModel.between(rifle.left_hold, rifle.rest_hold, _smooth(st.mount)) if st.mount > 0.0 else rifle.left_hold
@@ -821,6 +963,10 @@ func _hold(delta: float, left: Vector3, right: Vector3, chest: Transform3D) -> v
 	_reach(_limbs[2], left, hands[0].transform * HandModel.WRIST, elbow, SoldierBody.UPPER_ARM, SoldierBody.FOREARM)
 	_reach(_limbs[3], right, hands[1].transform * HandModel.WRIST, other, SoldierBody.UPPER_ARM, SoldierBody.FOREARM)
 
+	_place_body()
+
+
+func _place_body() -> void:
 	_body.place("pelvis", _pelvis.transform)
 	_body.place("torso", _pelvis.transform * _torso.transform)
 	_body.place("head", _pelvis.transform * _torso.transform * _head.transform)

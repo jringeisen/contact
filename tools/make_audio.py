@@ -1,5 +1,6 @@
 """Synthesises the sounds that are not recordings (original): the game's own signals, and a few with
 no free recording. tools/make_recordings.py makes the rest. Run: python3 tools/make_audio.py"""
+import copy
 import os
 import wave
 import numpy as np
@@ -100,6 +101,29 @@ save("minigun", np.tanh(x / np.abs(x).max() * 1.6), .8, 0)
 a = t(.5)  # whole turns only, so that it loops
 save("minigun_spin", sum(g * np.sin(2 * np.pi * f * a + p) for f, g, p in ((50, .5, 0), (300, 1, .4), (600, .5, 1.1), (900, .3, 2), (1500, .16, .7), (2100, .08, 0)))
      * (1 + .15 * np.sin(2 * np.pi * 12 * a)), .4, 0)
+kept = copy.deepcopy(rng)  # so that the sounds after these stay as they are
+# Closing Ground: an engine that is played faster as the car goes faster, the air rushing past
+# someone falling, a parachute opening, and the area starting to close
+d = 2.0; a = t(d); x = np.zeros(len(a))
+for k in range(1, 26):  # a whole number of turns, so that it can be repeated
+    x += np.sin(2 * np.pi * 15 * k * a + rng.uniform(0, 6)) * (1.0 if k % 2 == 0 else .45) / (1 + (k / 7) ** 2) * (1 + .25 * np.sin(2 * np.pi * 7.5 * a))
+hiss = np.fft.irfft(np.fft.rfft(rng.standard_normal(len(a))) * (np.fft.rfftfreq(len(a), 1 / SR) < 1800), len(a))
+save("engine", x / np.abs(x).max() + .10 * hiss / np.abs(hiss).max() * (1 + .6 * np.sin(2 * np.pi * 30 * a)), .8, 0)
+d = 4.0; a = t(d)
+f = np.fft.rfftfreq(len(a), 1 / SR)
+gust = np.fft.irfft(np.fft.rfft(rng.standard_normal(len(a))) / (1 + (120 / np.maximum(f, 1)) ** 4) / (1 + (f / 750) ** 2), len(a))
+save("air_rush", gust * (1 + .22 * np.sin(2 * np.pi * .5 * a) + .15 * np.sin(2 * np.pi * 1.25 * a + 1)), .8, 0)
+d = .9; a = t(d)
+save("canopy", nz(d, 150, 2400) * (np.exp(-((a - .05) / .03) ** 2) * .5 + np.exp(-((a - .24) / .07) ** 2) + .5 * np.exp(-np.maximum(a - .3, 0) * 7) * (a > .3) * (1 + .7 * np.sin(2 * np.pi * 17 * a)))
+     + .8 * np.sin(2 * np.pi * 62 * a) * np.exp(-((a - .25) / .06) ** 2), .85)
+d = 1.6; a = t(d); x = np.zeros(len(a))
+for s in (0, .5, 1.0):
+    b = np.maximum(a - s, 0)
+    x += (np.sin(2 * np.pi * 440 * b) + .5 * np.sin(2 * np.pi * 587 * b)) * (a >= s) * np.exp(-b * 6) * np.minimum(1, b * 60)
+save("closing", x, .4)
+rng = kept
+
+
 # the ship's engines, heard below deck: slow strokes over a hum, whole periods so that it loops
 d = 4.0; a = t(d)
 beat = (np.maximum(0, np.sin(2 * np.pi * 3.5 * a)) ** 3 + .6 * np.maximum(0, np.sin(2 * np.pi * 3.5 * a + 2.1)) ** 3)

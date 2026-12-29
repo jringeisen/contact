@@ -38,6 +38,10 @@ var doors: Array[BlastDoor] = []  ## those that open and shut during a round
 var routes := 0  ## goes up whenever a way opens or closes, so that bots think again
 var lamps := []  ## [place, colour times strength, reach] of those that are only in the baked light, and cost nothing
 
+var eye_reach := 400.0  ## metres a player's eye reaches
+var measured := true  ## whether bots can play here, for which `LevelSurvey` measures it
+var shore: PackedVector2Array  ## the outline of the ground on the map, if it is not the whole rectangle
+var roads := []  ## [half the width, points along it], drawn on the map
 var worn := 1.0  ## how many cracks, leaks and stains there are
 
 var spawns := [[], []]  ## Transform3D for each team, at its own end; at least six
@@ -45,6 +49,8 @@ var patrol_points: PackedVector3Array = []  ## where bots go when they know of n
 var points: Array = []  ## [middle, radius] of A, B and C, to capture; A nearest to team 0
 var ladders: Array[Ladder] = []
 var carriers: Array[Carrier] = []  ## what moves by itself and takes people along
+var loot_spots: PackedVector3Array = []  ## where guns and the like can lie, for Closing Ground
+var car_spots: Array[Transform3D] = []
 var lookouts: PackedVector3Array = []  ## high places that a bot sometimes goes up to and watches from
 var sun: DirectionalLight3D
 var environment: Environment
@@ -108,7 +114,8 @@ func _ready() -> void:
 	_carriers()
 	hold(0)
 	show_carriers(0)
-	LevelSurvey.make(self)
+	if measured:
+		LevelSurvey.make(self)
 
 
 # --- For each level to fill in ----------------------------------------------
@@ -222,6 +229,25 @@ func has_room(at: Vector3) -> bool:
 ## The nearest place inside the edges.
 func inside(at: Vector3) -> Vector3:
 	return Vector3(clampf(at.x, -half.x, half.x), at.y, clampf(at.z, -half.y, half.y))
+
+
+## Metres from the coast, or the edge; below 0 outside.
+func inland(at: Vector3) -> float:
+	return minf(half.x - absf(at.x), half.y - absf(at.z))
+
+
+## The way back from the coast to the middle.
+func homeward(at: Vector3) -> Vector3:
+	return (Vector3(-at.x, 0, -at.z)).normalized()
+
+
+## The names on the map: [name, where].
+func names() -> Array:
+	return []
+
+
+func on_road(_at: Vector3) -> bool:
+	return true
 
 
 ## Whether the ways are ready, so that bots can walk from one end to the other. For some

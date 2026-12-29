@@ -23,16 +23,18 @@ const ACTIONS := {
 	"gun_1": {"name": "Rifle", "keys": [KEY_1]},
 	"gun_2": {"name": "Pistol or launcher", "keys": [KEY_2]},
 	"grenade": {"name": "Grenade", "keys": [KEY_E, KEY_G]},
-	"special": {"name": "Smoke or flash", "keys": [KEY_Q, KEY_F]},
+	"special": {"name": "Smoke or flash", "keys": [KEY_Q]},
+	"use": {"name": "Pick up, get in", "keys": [KEY_F]},  # only on the island; elsewhere it is one more "special"
 	"recon": {"name": "Recon", "keys": [KEY_3]},
 	"airstrike": {"name": "Airstrike", "keys": [KEY_4]},
 	"helicopter": {"name": "Helicopter", "keys": [KEY_5]},
 	"artillery": {"name": "Artillery", "keys": [KEY_6]},
 	"scores": {"name": "Scores", "keys": [KEY_TAB]},
+	"map": {"name": "Island map", "keys": [KEY_M]},
 }
 const REWARDS := ["recon", "airstrike", "helicopter", "artillery"]  ## by Support.Kind
 ## Used by the game or the Mac itself. Caps Lock only reports every other press.
-const REFUSED := [KEY_NONE, KEY_ESCAPE, KEY_F3, KEY_F4, KEY_F6, KEY_META, KEY_CAPSLOCK]
+const REFUSED := [KEY_NONE, KEY_ESCAPE, KEY_F3, KEY_F4, KEY_F6, KEY_N, KEY_META, KEY_CAPSLOCK]
 const MOUSE_NAMES := {MOUSE_BUTTON_LEFT: "Left click", MOUSE_BUTTON_RIGHT: "Right click", MOUSE_BUTTON_MIDDLE: "Middle click"}
 
 static var _codes := {}  ## action: its codes

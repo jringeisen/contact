@@ -1,0 +1,292 @@
+extends Node3D
+## Still pictures of Closing Ground, saved to the folder given after `--`, then any of: fly fall chute ground
+## loot car edge watch map end. Needs a display: xvfb-run godot --path . --fixed-fps 60 res://tests/royale_shots.tscn -- <folder> car
+
+class Still extends RefCounted:
+	var c := PlayerCommand.new()
+	func command(_d: float) -> PlayerCommand:
+		var now := PlayerCommand.new()
+		for key: String in ["move", "yaw", "pitch", "slot", "jump", "aim", "fire", "crouch", "sprint"]:
+			now.set(key, c.get(key))
+		return now
+	func reset() -> void:
+		pass
+	func hurt_from(_a: Vector3) -> void:
+		pass
+
+var game: Game
+var out := ""
+var cam := Camera3D.new()
+var brains := {}
+
+
+## Only the last few are drawn. That needs --fixed-fps, and would have to go if the game got particles from the graphics card.
+func frames(n: int) -> void:
+	for i in n:
+		RenderingServer.render_loop_enabled = i >= n - 5
+		await get_tree().process_frame
+
+
+func save(what: String) -> void:
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_jpg("%s/%s.jpg" % [out, what], .88)
+	print("ok    ", what)
+
+
+func look(from: Vector3, to: Vector3, fov := 50.0) -> void:
+	cam.make_current()
+	cam.fov = fov
+	cam.look_at_from_position(from, to)
+	game.hud.hide()
+
+
+func own() -> void:
+	game.view.camera.make_current()
+	game.hud.show()
+
+
+func on_ground(s: Soldier, at: Vector3, yaw := 0.0) -> void:
+	at.y = game.level.floor_at(at) + .05
+	s.spawn(at, yaw)
+	if s == game.player:
+		game.input.reset_view(yaw)
+	elif brains.has(s):
+		brains[s].c.yaw = yaw
+
+
+func _ready() -> void:
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	out = OS.get_cmdline_user_args()[0]
+	var only := OS.get_cmdline_user_args().slice(1)
+	Profile.path = "user://test_shots.json"
+	Profile.reset()
+	Settings.quality = int(OS.get_environment("SHOT_QUALITY")) if OS.has_environment("SHOT_QUALITY") else 1
+	Settings.level = "island"
+	Settings.mode = "royale"
+	Settings.steady = false
+	game = load("res://main.tscn").instantiate()
+	add_child(game)
+	while game.level == null or not game.menu.visible or game.menu._box.get_child_count() < 5:
+		await get_tree().process_frame
+	seed(7)
+	game.start_round()
+	await frames(3)
+	add_child(cam)
+	cam.far = 1500
+	var m := game.current
+	var r := m.royale
+	var p := game.player
+	for s in m.soldiers:
+		if s != p:
+			brains[s] = Still.new()
+			m.brains[s] = brains[s]
+	await frames(20)
+	if "fly" in only:
+		m.tick = int(r.over_land * 60.0) - 240
+		game.input.pitch = -.28
+		await frames(6)
+		await save("fly_own")
+		game.input.yaw += 1.2
+		game.input.pitch = -.05
+		await frames(2)
+		await save("fly_side")
+		for i in 2:
+			var h := r.flyer(r.berth(p)[0], m.tick)
+			look(h * [Vector3(9, 2.2, -7), Vector3(-3.4, .7, -1.0)][i], h * [Vector3(0, .3, 1), Vector3(0, .3, .2)][i])
+			await frames(1)
+			h = r.flyer(r.berth(p)[0], m.tick)
+			look(h * [Vector3(9, 2.2, -7), Vector3(-3.4, .7, -1.0)][i], h * [Vector3(0, .3, 1), Vector3(0, .3, .2)][i])
+			await save("fly_near%d" % i)
+		own()
+	if "fall" in only or "chute" in only:
+		m.tick = int(lerpf(r.over_land, r.off_land, .4) * 60.0)
+		for s in m.soldiers:
+			if s != p:
+				brains[s].c.jump = s.state.team < 4
+				brains[s].c.yaw = 0.0
+		await frames(12)
+		for s: Soldier in brains:
+			brains[s].c.jump = false
+		game.input._jump_queued = true
+		await frames(60)
+		game.input.pitch = -.7
+		await frames(2)
+		if "fall" in only:
+			await save("fall_own")
+			var o := m.soldiers[1]
+			look(o.global_position + Vector3(3, 1.5, -3.5) + o.velocity / 60.0, o.global_position + Vector3.UP + o.velocity / 60.0)
+			await save("fall_near")
+			own()
+		game.input._jump_queued = true
+		for s: Soldier in brains:
+			brains[s].c.jump = true
+		await frames(70)
+		for s: Soldier in brains:
+			brains[s].c.jump = false
+			brains[s].c.move = Vector2(0, 1)
+		game.input.pitch = -.25
+		await frames(40)
+		await save("chute_own")
+		game.input.pitch = .95
+		await frames(30)
+		await save("chute_up")
+		for i in 2:
+			var o := m.soldiers[1]
+			var by := o.velocity / 60.0
+			look(o.global_position + [Vector3(7, 3, -10), Vector3(1.6, 1.6, -2.6)][i] + by, o.global_position + [Vector3(0, 4, 0), Vector3(0, 1.2, 0)][i] + by)
+			await save("chute_near%d" % i)
+		own()
+	var a := r.areas[0] as Array
+	m.tick = int(r.off_land * 60.0) + 1200
+	var town := Vector3(0, 0, 0)
+	var best := 0
+	for l: Royale.Loot in r.loot.values():
+		var n := r.near(l.at, 7.0).size()
+		if n > best and game.level.floor_at(l.at) + .3 > l.at.y:
+			best = n
+			town = l.at
+	for s in m.soldiers:  # everyone on the ground, out of the way
+		on_ground(s, Vector3(s.state.id * 2.0 - 24, 0, 30) + town)
+	if "ground" in only:
+		for i in range(1, 6):
+			on_ground(m.soldiers[i], town + Vector3(i * 1.6 - 4, 0, -5), PI)
+		m.soldiers[2].hold(0, WeaponStats.from_table("m4"), 30, 60)
+		brains[m.soldiers[1]].c.move = Vector2(0, 1)
+		brains[m.soldiers[1]].c.sprint = true
+		on_ground(m.soldiers[1], town + Vector3(-2.5, 0, -9), PI)
+		on_ground(p, town)
+		await frames(26)
+		await save("ground_own")
+		var o := m.soldiers[3]
+		look(o.global_position + Vector3(.8, 1.4, 2.6), o.global_position + Vector3(0, .95, 0))
+		m.soldiers[3].state.action = PlayerState.Act.NONE
+		await save("ground_near")
+		o = m.soldiers[1]
+		look(o.global_position + Vector3(2.4, 1.2, 2.2), o.global_position + Vector3(0, .95, .4))
+		await save("ground_run")
+		own()
+	if "loot" in only:
+		var l: Royale.Loot
+		for o in r.near(town, 9.0):
+			if o.kind == "gun":
+				l = o
+		on_ground(p, l.at + Vector3(0, 0, 1.6))
+		p.global_position.y = l.at.y + .05
+		p.reset_physics_interpolation()
+		game.input.pitch = -.75
+		await frames(60)
+		await save("loot_own")
+		game.input.pitch = -.1
+		await frames(2)
+		await save("loot_room")
+		game.input.pitch = -.75
+		game.input._use_queued = true
+		await frames(60)
+		game.input.pitch = -.15
+		await frames(4)
+		await save("loot_taken")
+		var line := Node3D.new()
+		game.add_child(line)
+		var at := p.global_position + Vector3(0, 30, 0)
+		line.global_position = at
+		var x := -1.2
+		for kind: String in ["ammo", "armor", "frag"]:
+			var t := FieldModels.thing(kind)
+			line.add_child(t)
+			t.position.x = x
+			x += .45
+		var g := RifleModel.new(false, "ak47", {})
+		line.add_child(g)
+		g.transform = Transform3D(Basis(Vector3.BACK, PI / 2 - .06), Vector3(.5, .03, .1))
+		look(at + Vector3(-.3, .9, 1.4), at + Vector3(-.3, 0, 0), 60)
+		await frames(2)
+		await save("loot_things")
+		own()
+	if "car" in only:
+		var c: Car = r.cars[0]
+		for other in r.cars:
+			if absf(game.level.floor_at(other.at) - other.at.y) < .3 and game.level.on_road(other.at):
+				c = other
+		var h := c.place()
+		look(h * Vector3(-3.4, 1.9, -4.2), h * Vector3(0, .8, 0), 45)
+		await frames(3)
+		await save("car_empty")
+		look(h * Vector3(3.2, 2.2, 3.8), h * Vector3(0, .8, 0), 45)
+		await save("car_back")
+		on_ground(p, h * Vector3(-1.9, 0, 0))
+		await frames(3)
+		own()
+		game.input.yaw = h.basis.get_euler().y - PI / 2
+		await frames(2)
+		await save("car_beside")
+		c.enter(p)
+		var mates := [m.soldiers[1], m.soldiers[2]]
+		mates[0].hold(0, WeaponStats.from_table("ak47"), 30, 60)
+		for s: Soldier in mates:
+			c.enter(s)
+			brains[s].c.yaw = c.yaw + (.9 if s == mates[1] else -.4)
+		var go := InputEventKey.new()
+		go.physical_keycode = KEY_W
+		go.pressed = true
+		Input.parse_input_event(go)
+		await frames(80)
+		await save("car_drive")
+		h = c.shown()
+		look(h * Vector3(-2.7, 1.9, -3.0), h * Vector3(0, .95, .3), 45)
+		await save("car_people")
+		look(h * Vector3(-1.9, 1.6, .2), h * Vector3(-.3, 1.0, .1), 60)
+		await save("car_driver")
+		go = go.duplicate()
+		go.pressed = false
+		Input.parse_input_event(go)
+		own()
+		await frames(150)
+		c.leave(p)
+		on_ground(p, c.place() * Vector3(-7, 0, 3))
+		for s: Soldier in mates:
+			c.leave(s)
+		c.hurt(9999, m.soldiers[-1])
+		await frames(90)
+		h = c.place()
+		look(h * Vector3(-4, 2.2, -5), h * Vector3(0, 1.0, 0))
+		await save("car_wreck")
+		own()
+		on_ground(p, town)
+	if "edge" in only:
+		m.tick = int(a[1]) - 60
+		var area := r.area(m.tick)
+		for i in 40:
+			var from: Vector3 = area[0] + Vector3.FORWARD.rotated(Vector3.UP, i * .35) * (area[1] - 14.0)
+			var to: Vector3 = from + (from - area[0]).normalized() * 30.0
+			from.y = game.level.floor_at(from) + 1.6
+			to.y = game.level.floor_at(to) + 3.0
+			if game.level.inland(from) > 20.0 and i > 3 and m.clear(from, to) and m.open_sky(from):
+				on_ground(p, from, i * .35)
+				break
+		await frames(4)
+		await save("edge_own")
+		on_ground(p, p.global_position + Vector3.FORWARD.rotated(Vector3.UP, game.input.yaw) * 22.0, game.input.yaw + 2.5)
+		await frames(75)
+		await save("edge_outside")
+	if "map" in only:
+		on_ground(p, town)
+		game.input.map_open = true
+		await frames(6)
+		await save("map")
+		game.input.map_open = false
+	if "watch" in only:
+		on_ground(p, town)
+		on_ground(m.soldiers[1], town + Vector3(1.5, 0, -6))
+		await frames(4)
+		m.apply_damage(p, m.soldiers[-1], 500, false, "shot")
+		await frames(60)
+		await save("watch_dead")
+		await frames(150)
+		await save("watch")
+	if "end" in only:
+		for s in m.soldiers:
+			if s.state.team == 0 and s.state.alive:
+				m.apply_damage(s, m.soldiers[-1], 500, false, "shot")
+		await frames(140)
+		await save("end")
+	get_tree().quit()
