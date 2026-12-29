@@ -51,7 +51,7 @@ func build(area: ScannedArea, coat: Color) -> void:
 	_block(black, Vector3(0, .02, 0), Vector3(full, .04, THICK))
 	# A lamp over the doorway on each side, green when open.
 	for side: float in [-1.0, 1.0]:
-		var m := Materials.glow(GREEN, 3.0)
+		var m := Materials.glow(GREEN, 1.2 if Materials.simple() else 3.0)  # or OpenGL shows it white
 		_signs.append(m)
 		var mi := MeshInstance3D.new()
 		var box := BoxMesh.new()

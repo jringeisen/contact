@@ -102,6 +102,23 @@ Z lies down and gets up again; C goes from lying to crouching; Space and Shift g
 - To see a place as a player does: `res://tests/shots.tscn -- <folder> at=<name>:<x>,<y>,<z>,<yaw>,<pitch>`, with `--fixed-fps 60`.
 - For small round things such as sandbags, turn `casts` off and add a `shade`, a box that only casts the shadow. They cost far less that way.
 
+### Under a roof, and things that move by the clock
+
+Blackwell (`silo.gd`) is the missile silo: all of it is under ground, and nine blast doors open and shut each time a countdown of 45 seconds reaches zero. A level with either sets these:
+
+- `keep_time(tick)` puts everything that moves by itself where it belongs at a tick. The host calls it with its own tick and a joiner with the tick on their screen, so it may depend on nothing else. No message is sent for a door.
+- `doors` are drawn on the minimap in the colour of their lamps, and `news()` is the line under it. `BlastDoor.mind` makes whoever is under a falling door duck, then pushes them out. Doors hurt nobody.
+- `Silo.PHASES` says which doors are open in each arrangement. There must always be two separate ways from end to end, and `tests/silo` checks that. Doors open before others shut.
+- Bots: a doorway is cut out of the ways and joined again by links that a shut door takes away. When `Level.routes` changes, bots look for their way again. They stop counting on a door 3.5 seconds before it goes.
+- `deadly(at)` says where a fall kills. It counts as a death and as nobody's kill.
+- `indoors` changes the rewards, which keep their keys, prices and rules. The airstrike is a drone strike: six small drones that fly at people near the target, or along the line, and stay in that room. The helicopter is a gun drone that circles the hall (`circle`), smaller and slower, with the same minigun. The barrage is bunker busters, which come through any ceiling. `Support.INDOOR_NAMES` has their names.
+- `lamps` are lights that exist only in the baked light, so that a level can have a hundred of them on an Intel Mac. Bake again after changing one. Real lights in the group `alarm` are left out of the baking.
+
+      godot --headless --fixed-fps 60 --path . res://tests/silo.tscn
+      godot --headless --fixed-fps 60 --path . res://tests/silo.tscn -- round 180 1
+
+`TICK=<n>` before `look` shows a level as it is at that tick. `shots` with `silo` and `silo_rewards` takes pictures of doors and rewards.
+
 Only one level exists at a time. `Game._use_level` swaps it, behind the menu when one is picked. When playing together the host picks, and everyone else's game builds the same one.
 
 ## Realistic surfaces

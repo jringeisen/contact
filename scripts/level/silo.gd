@@ -829,7 +829,7 @@ func _light() -> void:
 		spot.spot_angle = 42
 		spot.light_energy = 5.0
 		spot.light_color = Color(1.0, .90, .74)
-		spot.shadow_enabled = true
+		spot.shadow_enabled = not Materials.simple()  # in OpenGL each such light draws the hall once more
 		add_child(spot)
 		spot.look_at(Vector3(s * 1.5, 0, s * 1.5))
 		_fitting(spot.position + Vector3(0, .15, 0), Vector3(.7, .2, .7))

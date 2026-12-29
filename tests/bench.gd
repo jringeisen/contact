@@ -5,6 +5,8 @@ extends Node3D
 const PLACES := {"yard": [Vector3(-24.5, .05, 14), -PI / 2 - .5], "rail": [Vector3(-22, .05, -22), -PI / 2 + .1],
 		"inside": [Vector3(-11.5, .05, 1), -PI / 2 - .1], "open": [Vector3(-34, .05, 5), -PI / 2],
 		"corner": [Vector3(-34, .05, 13), -PI / 2 - .7], "wall": [Vector3(-36, .05, 26), -PI / 2 - .4]}
+const INDOORS := {"hall": [Vector3(-11.6, .05, 4.5), -PI / 2 + .1], "bridge": [Vector3(-9.5, 4.3, 0), -PI / 2], "tunnel": [Vector3(-29, .05, .3), -PI / 2],
+		"servers": [Vector3(-27, .05, -26), -PI / 2 - .5 + 1.0], "pumps": [Vector3(-2, .05, 15.5), PI / 2 + 2.2]}
 
 var game: Game
 
@@ -43,11 +45,12 @@ func _ready() -> void:
 				game.current.brains[s] = Still.new()
 				s.spawn(Vector3(-16 + i * 1.5, .05, 12 + (i % 3)), 1.0)
 				i += 1
-		for place: String in PLACES:
+		var places := INDOORS if game.level.indoors else PLACES
+		for place: String in places:
 			if only and place not in only:
 				continue
-			game.player.spawn(PLACES[place][0], PLACES[place][1])
-			game.input.yaw = PLACES[place][1]
+			game.player.spawn(places[place][0], places[place][1])
+			game.input.yaw = places[place][1]
 			game.input.pitch = 0.0
 			await measure("%s q%s" % [place, q])
 		for k in game.level.lookouts.size() if only.is_empty() else 0:  # the long views
