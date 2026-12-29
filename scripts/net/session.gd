@@ -20,7 +20,7 @@ const PATIENCE := 8.0  ## seconds to wait for an answer when joining
 const BIGGEST := 8192  ## bytes taken from someone who joins
 
 var hosting := false
-var lobby := {}  ## {people: [{name, team}], together, side, level, mode, playing}: what every player sees
+var lobby := {}  ## {people: [{name, team, card}], together, side, level, mode, playing}: what every player sees
 var code := ""  ## invites from the same network
 var far_code := ""  ## invites from anywhere, once the router agrees
 var far_state := ""  ## what to tell the host about that
@@ -101,9 +101,9 @@ func open_to_internet() -> void:
 
 ## Tells everyone who is here and what the host has chosen.
 func share_lobby() -> void:
-	var people := [{"name": clean_name(Settings.player_name), "team": _team(_my_team)}]
+	var people := [{"name": clean_name(Settings.player_name), "team": _team(_my_team), "card": Profile.card()}]
 	for p: Dictionary in _known():
-		people.append({"name": p.name, "team": _team(p.team)})
+		people.append({"name": p.name, "team": _team(p.team), "card": p.loadout[2].get("card", {})})
 	lobby = {"people": people, "together": Settings.together, "side": Settings.side, "level": Settings.level, "mode": Settings.mode, "playing": _match != null and not _match.over}
 	_tell_all(["lobby", lobby])
 	lobby_changed.emit()
@@ -439,7 +439,10 @@ func _from_player(peer: ENetPacketPeer, channel: int, data: PackedByteArray) -> 
 		if _match and not _match.over:
 			_seat_late(peer)
 	elif what[0] == "loadout" and p.known and what.size() == 2:
+		var card: Dictionary = p.loadout[2].get("card", {})
 		p.loadout = Armory.allowed_loadout(what[1])
+		if p.loadout[2].get("card", {}) != card:
+			share_lobby()
 		if p.seat >= 0 and _match:
 			_match.soldiers[p.seat].carry_next(p.loadout)
 

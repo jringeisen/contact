@@ -137,6 +137,7 @@ func _physics_process(_delta: float) -> void:
 
 func host() -> void:
 	Settings.player_name = "Ann"
+	Profile.rank_xp = Ranks.xp_at(12)
 	Settings.together = false
 	Settings.bots_each = 0
 	Settings.mode = "kills"
@@ -150,6 +151,7 @@ func host() -> void:
 	say("code", [s.code, s._port, s._key])
 	check(await until(func() -> bool: return s.lobby.people.size() == 2, 15), "someone joins")
 	check(s.lobby.people[1].name == "Bea" and s.lobby.people[1].team == 1, "with their name, on the other team")
+	check(s.lobby.people[1].card == {"rank": 7, "badges": [["wins", 2]]}, "and their rank and badges")
 	game.menu.play_pressed.emit()
 	await hear("in_round")
 	var m := game.current
@@ -307,7 +309,9 @@ func host() -> void:
 
 	# Losing them and getting them back.
 	say("go")
+	check(s.lobby.people[1].card.rank == 8 and Ranks.card_of(her).rank == 8, "they were promoted for the kill, and we see it")
 	check(await until(func() -> bool: return her.state.is_bot), "a bot takes over when they leave")
+	check(Ranks.card_of(her).is_empty() and not her.kit.has("card"), "without their rank")
 	check(her.state.name == "Bea (bot)" and m.brains[her] is BotBrain, "and says so")
 	await wait(1)
 	say("return")
@@ -368,6 +372,9 @@ func host() -> void:
 
 func join(args: PackedStringArray) -> void:
 	Settings.player_name = "Bea"
+	Profile.rank_xp = Ranks.xp_at(8) - 10  # one kill from the next
+	Profile.feats = {"wins": 30}
+	Profile.shown = ["wins"]
 	var s := game.session
 	var code: Array = await hear("code")
 	var to := Invite.decode(code[0])
@@ -387,6 +394,7 @@ func join(args: PackedStringArray) -> void:
 	var ann := r.soldiers[0]
 	check(game.level.id == Levels.known(OS.get_environment("LEVEL")), "on the level the host picked, not their own")
 	check(me.state.team == 1 and ann.state.name == "Ann" and r.sides == ["us", "russia"], "on the other side")
+	check(s.lobby.people[0].card.rank == 12 and Ranks.card_of(ann).rank == 12, "sees the host's rank")
 	say("in_round")
 
 	await hear("walk")

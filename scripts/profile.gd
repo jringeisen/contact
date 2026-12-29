@@ -1,6 +1,6 @@
 extends Node
 ## What the player has earned: money, rifles, rifle XP and how each rifle is set up, and what
-## else they have bought (see Shop).
+## else they have bought (see Shop). Also their rank and badges (see Ranks).
 
 signal changed
 
@@ -19,6 +19,9 @@ var gear: Array = []  ## bought
 var worn := {}  ## kind of gear -> id
 var throws := "frag"  ## what takes the place of one frag grenade
 var boosts: Array = []  ## paid for, waiting for the next round
+var rank_xp := 0  ## towards the player's own rank, not a gun's
+var feats := {}  ## badge id -> how often, or the most at once
+var shown: Array = []  ## badges others see, by id
 
 
 func _ready() -> void:
@@ -38,6 +41,9 @@ func reset() -> void:
 	worn = {}
 	throws = "frag"
 	boosts = []
+	rank_xp = 0
+	feats = {}
+	shown = []
 	for id: String in start.attachments:
 		builds[id] = {"attachments": start.attachments[id].duplicate(), "marks": {}}
 
@@ -84,6 +90,13 @@ func load_from_disk() -> void:
 	if Shop.grenade(d.get("throws", "")):
 		throws = d.throws
 	boosts = d.get("boosts", []).filter(func(b: String) -> bool: return not Shop.boost(b).is_empty())
+	rank_xp = maxi(0, int(d.get("rank_xp", 0)))
+	for id: String in d.get("feats", {}):
+		if Ranks.badge(id):
+			feats[id] = int(d.feats[id])
+	for id: String in d.get("shown", []):
+		if badge_tier(id) and id not in shown and shown.size() < int(Ranks.table().most_shown):
+			shown.append(id)
 
 
 ## Progress from before the guns had real names carries over to the gun that took each one's place.
@@ -106,7 +119,8 @@ func save() -> void:
 		push_error("Cannot save progress: %s" % error_string(FileAccess.get_open_error()))
 		return
 	f.store_string(JSON.stringify({"money": money, "owned": owned, "equipped": equipped, "sidearm": sidearm, "xp": xp, "builds": builds,
-			"painted": painted, "gear": gear, "worn": worn, "throws": throws, "boosts": boosts}, " "))
+			"painted": painted, "gear": gear, "worn": worn, "throws": throws, "boosts": boosts,
+			"rank_xp": rank_xp, "feats": feats, "shown": shown}, " "))
 	f.close()
 	DirAccess.rename_absolute(path + ".new", path)
 	changed.emit()
@@ -137,7 +151,47 @@ func loadout() -> Array:
 
 ## What goes with the guns, see Shop. Without the money for a smoke or flash grenade it is a frag.
 func kit() -> Dictionary:
-	return {"throw": throws if money >= Shop.throw_price(throws) else "frag", "gear": worn.duplicate(), "boosts": boosts.duplicate()}
+	return {"throw": throws if money >= Shop.throw_price(throws) else "frag", "gear": worn.duplicate(), "boosts": boosts.duplicate(), "card": card()}
+
+
+func rank() -> int:
+	return Ranks.step_for(rank_xp)
+
+
+func badge_tier(id: String) -> int:
+	return Ranks.tier(id, int(feats.get(id, 0))) if Ranks.badge(id) else 0
+
+
+## What others see of the player, see Ranks.
+func card() -> Dictionary:
+	return {"rank": rank(), "badges": shown.map(func(id: String) -> Array: return [id, badge_tier(id)])}
+
+
+## Adds XP towards the rank, and to the counts of badges. Returns the badges won, as [id, tier].
+func serve(xp_gained: int, did: Dictionary) -> Array:
+	rank_xp += xp_gained
+	var won := []
+	for id: String in did:
+		var was := badge_tier(id)
+		var n := int(feats.get(id, 0))
+		feats[id] = maxi(n, did[id]) if Ranks.badge(id).get("best", false) else n + int(did[id])
+		if badge_tier(id) > was:
+			won.append([id, badge_tier(id)])
+			if was == 0 and shown.size() < int(Ranks.table().most_shown):
+				shown.append(id)  # until they choose for themselves
+	save()
+	return won
+
+
+## Shows a badge to others, or stops showing it. One too many takes the place of the first.
+func toggle_shown(id: String) -> void:
+	if id in shown:
+		shown.erase(id)
+	elif badge_tier(id):
+		shown.append(id)
+		if shown.size() > int(Ranks.table().most_shown):
+			shown.pop_front()
+	save()
 
 
 func _pay(price: int) -> bool:

@@ -1,0 +1,26 @@
+{
+ "note": "Ranks and badges, for show only: nothing here makes anyone stronger or unlocks anything. All numbers are first guesses; a won round with 15 kills gives about 2,300 XP.",
+ "ranks": ["Private", "Private First Class", "Specialist", "Corporal", "Sergeant", "Staff Sergeant", "Sergeant First Class", "Master Sergeant", "First Sergeant", "Sergeant Major"],
+ "grades": 3,
+ "first_step_xp": 1200,
+ "more_each_step_xp": 450,
+ "earn": {"kill": 100, "headshot": 50, "assist": 50, "point": 150, "helicopter": 200, "finish": 250, "win": 500},
+ "earn_names": {"kill": "Kills", "headshot": "Headshots", "assist": "Assists", "point": "Points taken", "helicopter": "Helicopters shot down", "finish": "Round finished", "win": "Won the round"},
+ "long_shot_m": 40,
+ "unhurt_win_kills": 5,
+ "most_shown": 3,
+ "badges": [
+  {"id": "kills", "name": "Front Line", "about": "Kills", "need": [100, 500, 2500]},
+  {"id": "headshots", "name": "Dead Center", "about": "Headshots", "need": [25, 100, 500]},
+  {"id": "long_shots", "name": "Far Reach", "about": "Kills with a gun from 40 m or more", "need": [10, 50, 250]},
+  {"id": "run", "name": "Hot Hand", "about": "Most kills in one life", "need": [5, 10, 20], "best": true},
+  {"id": "melee", "name": "Arm's Length", "about": "Kills by striking", "need": [5, 25, 100]},
+  {"id": "grenades", "name": "Bad Catch", "about": "Kills with grenades", "need": [10, 50, 250]},
+  {"id": "support", "name": "From Above", "about": "Kills with called-in support", "need": [10, 50, 250]},
+  {"id": "helicopters", "name": "Grounded", "about": "Helicopters shot down", "need": [1, 5, 25]},
+  {"id": "assists", "name": "Backup", "about": "Assists", "need": [10, 50, 250]},
+  {"id": "points", "name": "Flag Bearer", "about": "Points taken", "need": [10, 50, 250]},
+  {"id": "wins", "name": "Winning Side", "about": "Rounds won", "need": [5, 25, 100]},
+  {"id": "unhurt", "name": "Untouched", "about": "Wins without dying, with 5 kills or more", "need": [1, 5, 20]}
+ ]
+}

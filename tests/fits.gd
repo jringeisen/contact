@@ -27,6 +27,7 @@ func _ready() -> void:
 	var session := game.session
 	var folder := OS.get_cmdline_user_args()
 	var problem := "Your internet provider shares one address between homes, so friends cannot reach this computer directly."
+	var card := {"rank": 22, "badges": [["wins", 3], ["kills", 2], ["run", 1]]}
 	var lobby := func(together: bool, people: int) -> void:
 		Settings.together = together
 		if not session.hosting:
@@ -35,15 +36,27 @@ func _ready() -> void:
 		session.far_state = problem
 		session.lobby.people.resize(1)
 		for i in range(1, people):
-			session.lobby.people.append({"name": "Sixteen letters%d" % (i % 10), "team": 0 if together else i % 2})
+			session.lobby.people.append({"name": "Sixteen letters%d" % (i % 10), "team": 0 if together else i % 2, "card": card})
 		menu.show_lobby()
+	# The most there can be: twelve people, everything done and three badges.
+	var teams := []
+	for side: Dictionary in Sides.ALL.values():
+		var people := []
+		for i in 6:
+			people.append({"name": "Sixteen letters%d" % i, "card": card, "kills": 20, "deaths": 11, "you": i == 0})
+		teams.append({"side": side.name, "score": 200, "people": people})
+	var gained := {}
+	for key: String in Ranks.table().earn:
+		gained[key] = [10, 1000]
+	var report := {"before": 0, "after": 50000, "gained": gained, "badges": card.badges}
 	var screens := {
 		"start": menu.show_start,
 		"start with an update": func() -> void:
 			Updates.newest = {"version": "99.0.0"}
 			menu.show_start(),
 		"pause": menu.show_pause,
-		"end": menu.show_end.bind(true, 30, 20, 12, 5, 1500),
+		"end": menu.show_end.bind(true, 30, 20, 12, 5, 1500, report, teams),
+		"rank and badges": menu.show_record,
 		"sides": menu.show_sides,
 		"levels": menu.show_levels,
 		"credits": menu.show_credits,

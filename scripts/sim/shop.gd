@@ -2,7 +2,7 @@ class_name Shop
 extends RefCounted
 ## What money buys besides guns: smoke and flash grenades, gun finishes, starting a gun over
 ## for a star, soldier gear, and boosts for one round. The numbers are in data/supplies.json.
-## A kit is {"throw": "frag", "gear": {kind: id}, "boosts": [id]}, and goes with the guns.
+## A kit is {"throw": "frag", "gear": {kind: id}, "boosts": [id], "card": see Ranks}, and goes with the guns.
 
 const PATH := "res://data/supplies.json"
 const MOST_STARS := 999
@@ -76,6 +76,8 @@ static func allowed_kit(kit: Variant) -> Dictionary:
 		for id: Variant in boosts:
 			if boost(id) and id not in out.boosts:
 				out.boosts.append(id)
+	if kit.get("card") is Dictionary:
+		out["card"] = Ranks.allowed_card(kit.card)
 	return out
 
 
