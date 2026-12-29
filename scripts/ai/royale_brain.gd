@@ -1,0 +1,530 @@
+class_name RoyaleBrain
+extends BotBrain
+## A bot in Closing Ground: chooses where to land, looks for a gun, stays with its squad, and keeps inside the
+## area. It sees, aims and fights as BotBrain does.
+
+const SEES := 110.0
+const SEARCH := 45.0  ## metres within which it goes and gets things
+const RUN := 5.2  ## metres a second it counts on, across country
+const NEAR_MATE := 16.0
+
+var want: Royale.Loot  ## going to get this
+var heading := Vector3.INF  ## where it means to go when nothing else matters
+
+var _royale: Royale
+var _spot := Vector3.INF  ## to land on
+var _spot_wait := 0.0
+var _jump_in := -1.0
+var _shunned := {}  ## ids of things it could not get to
+var _rest := 0.0  ## time left standing about
+var _fleeing := false  ## from outside the area
+var _margin := 10.0  ## seconds it leaves itself for getting to the next area
+var _want_time := 0.0
+var _use_wait := 0.0
+var _was_at := Vector3.ZERO
+var _held_up := 0.0  ## time without getting anywhere
+var _stray := 0.0  ## time left walking off in any direction, to get free
+
+
+func _init(p_me: Soldier, p_match: Match, p_skill: float) -> void:
+	super(p_me, p_match, p_skill)
+	_royale = p_match.royale
+	view_range = SEES
+	_margin = _rng.randf_range(2.0, 28.0)
+
+
+func reset() -> void:
+	super()
+	want = null
+	heading = Vector3.INF
+	_spot = Vector3.INF
+	_jump_in = -1.0
+	_shunned.clear()
+	_rest = 0.0
+
+
+func hear(at: Vector3, from_team: int, reach := WeaponStats.HEARD_FROM) -> void:
+	if not me.state.flying() and not me.weapon.unarmed():
+		super(at, from_team, minf(reach, 45.0))
+
+
+func hurt_from(at: Vector3) -> void:
+	if at.distance_to(me.global_position) > 2.5:  # not the area itself
+		super(at)
+
+
+func command(delta: float) -> PlayerCommand:
+	_use_wait -= delta
+	if me.state.flying():
+		return _fly(delta)
+	if me.state.in_car():
+		return _ride(delta)
+	_spot = Vector3.INF
+	var was := _fleeing
+	_fleeing = _must_go()
+	if _fleeing and (not was or _path_i >= _path.size()) and _repath <= 5.0:
+		_leave_things()
+		_repath = 0.0
+		_choose_destination()
+	var c := super(delta)
+	_get_free(c, delta)
+	return c
+
+
+## Up a tower, takes the ladder down. Held up anywhere else, walks off some way or other.
+func _get_free(c: PlayerCommand, delta: float) -> void:
+	if _way:
+		return
+	var here := me.global_position
+	if here.distance_to(_was_at) > 1.0 or (_visible and _armed()) or _rest > 0.0 or _cover:
+		_was_at = here
+		_held_up = 0.0
+	_held_up += delta
+	if _held_up > 3.0:
+		_held_up = 0.0
+		_was_at = here
+		if here.y > game.level.ground(here) + 4.0 and _take_ladder():
+			return
+		_stray = 1.4
+		_strafe = _rng.randf() * TAU
+		_path.clear()
+		_repath = 0.0
+	if _stray > 0.0:
+		_stray -= delta
+		var way := Basis(Vector3.UP, _strafe - _yaw) * Vector3.FORWARD
+		c.move = Vector2(way.x, -way.z)
+		c.sprint = false
+		c.jump = c.jump or (me.state.on_floor and fmod(_stray, .7) < delta)
+
+
+func _take_ladder() -> bool:
+	for l in game.level.ladders:
+		var here := l.local(me.global_position)
+		if absf(me.global_position.y - l.top) < 1.5 and Vector2(here.x, here.z).length() < 9.0:
+			_survey = LevelSurvey.new()  # knows of no ways, but the climbing asks for one
+			_way = LevelSurvey.Way.new()
+			_way.kind = LevelSurvey.Link.LADDER
+			_way.ladder = l
+			_way.from = l.landing()
+			_way.to = l.at + l.out * .8
+			_way_time = 0.0
+			return true
+	return false
+
+
+## The first person in the squad who is alive, or null.
+func _person() -> Soldier:
+	for s in game.soldiers:
+		if s.state.team == me.state.team and s != me and s.state.alive and not s.state.is_bot:
+			return s
+	return null
+
+
+## The one the others go along with: a person if there is one, or else the first bot.
+func _leader() -> Soldier:
+	var p := _person()
+	if p:
+		return p
+	for s in game.soldiers:
+		if s.state.team == me.state.team and s.state.alive:
+			return s
+	return me
+
+
+# --- Down from the helicopter ------------------------------------------------
+
+func _fly(delta: float) -> PlayerCommand:
+	var c := PlayerCommand.new()
+	var st := me.state
+	_yaw = _royale.door_yaw(me) if st.move == PlayerState.Move.RIDE else _yaw
+	c.yaw = _yaw
+	_spot_wait -= delta
+	var person := _person()
+	if st.move == PlayerState.Move.RIDE:
+		if person:
+			if person.state.move != PlayerState.Move.RIDE and _jump_in < 0.0:
+				_jump_in = _rng.randf_range(.3, 1.2)
+		else:
+			if _spot == Vector3.INF:
+				_spot = _landing(_plan())
+			if _royale.along.dot(_spot - me.global_position) < 95.0 and _jump_in < 0.0:
+				_jump_in = _rng.randf_range(.0, .9)
+		if _jump_in >= 0.0:
+			_jump_in -= delta
+			c.jump = _jump_in < 0.0
+			_jump_in = maxf(_jump_in, 0.0)
+		return c
+	if person and _spot_wait <= 0.0:  # wherever they are coming down
+		_spot_wait = 1.5
+		_spot = _landing(person.global_position + person.velocity * Vector3(1, 0, 1) * (2.0 if person.state.flying() else 0.0), 14.0)
+	elif _spot == Vector3.INF:
+		_spot = _landing(_plan())
+	var to := _spot - me.global_position
+	var far := Vector2(to.x, to.z).length()
+	_turn_to(Vector3(_spot.x, me.eye().y - far * .2, _spot.z) if far > 3.0 else me.eye() + Basis(Vector3.UP, _yaw) * Vector3.FORWARD, delta)
+	c.yaw = _yaw
+	c.pitch = _pitch
+	c.move = _towards(_spot) * clampf(far / 6.0, 0.0, 1.0)
+	c.jump = st.move == PlayerState.Move.FALL and far > maxf(0.0, -to.y - 45.0) * .4 + 80.0
+	return c
+
+
+## The place its squad has agreed on: one near the way they fly, with few others going there.
+func _plan() -> Vector3:
+	var team := me.state.team
+	if _royale.plans.has(team):
+		return _royale.plans[team]
+	var side := _royale.along.cross(Vector3.UP)
+	var best := Vector3.ZERO
+	var least := INF
+	for n: Array in game.level.names():
+		var at: Vector3 = n[1]
+		var cost := absf(side.dot(at - _royale.from)) * .004 + _rng.randf() * 1.2
+		for p: Vector3 in _royale.plans.values():
+			cost += 4.0 if p.distance_to(at) < 60.0 else 0.0
+		if cost < least:
+			least = cost
+			best = at
+	_royale.plans[team] = best
+	return best
+
+
+## Open ground beside something worth having, near a place.
+func _landing(near: Vector3, reach := 55.0) -> Vector3:
+	var level := game.level
+	var spots := Array(level.loot_spots).filter(func(p: Vector3) -> bool: return Vector2(p.x - near.x, p.z - near.z).length() < reach and p.y < level.ground(p) + 6.0)
+	var map := me.get_world_3d().navigation_map
+	for i in 24:
+		var by: Vector3 = spots[_rng.randi() % spots.size()] if spots else near
+		var p := by + Vector3.FORWARD.rotated(Vector3.UP, _rng.randf() * TAU) * _rng.randf_range(4.0, 12.0 + i * .5)
+		p.y = level.ground(p)
+		var walk := NavigationServer3D.map_get_closest_point(map, p)
+		if level.inland(p) > 4.0 and walk.distance_to(p) < 1.0 and game.open_sky(p + Vector3.UP):
+			return p
+	return Vector3(near.x, level.ground(near), near.z)
+
+
+# --- In a car ----------------------------------------------------------------
+
+## Only ever goes along with a person. Shoots from the seat, and gets out when they do.
+func _ride(delta: float) -> PlayerCommand:
+	var c := PlayerCommand.new()
+	_think -= delta
+	if _think <= 0.0:
+		_think = .15
+		_look_for_enemies()
+	_seen_for = _seen_for + delta if _visible else 0.0
+	_lost_for = 0.0 if _visible else _lost_for + delta
+	_beat += delta
+	var car := _royale.cars[me.state.car - 1]
+	if _visible and not me.weapon.unarmed():
+		_shoot(c, delta)
+		c.melee = false
+	else:
+		_turn_to(me.eye() + car.shown().basis * Vector3(_strafe * .8, 0, -1), delta * .5)
+	var low := me.state.ammo < me.weapon.magazine * (.2 if _visible else .6)
+	_choose_gun(c, delta, low)
+	c.reload = low
+	c.yaw = _yaw
+	c.pitch = _pitch
+	var driver := car.driver()
+	if (driver == null or driver.state.is_bot) and _use_wait <= 0.0:
+		_use_wait = 1.0
+		c.use = true
+	_path.clear()
+	return c
+
+
+# --- On the ground -------------------------------------------------------------
+
+## Whether it is time to run for the next area.
+func _must_go() -> bool:
+	var here := me.global_position
+	if _royale.safe_by(here, game.tick) < 6.0:
+		return true
+	var next := _royale.next_area(game.tick)
+	var out: float = Vector2(here.x - next[0].x, here.z - next[0].z).length() - next[1] * .85
+	if out <= 0.0:
+		return false
+	return next[3] or out * 1.35 / RUN + _margin > next[2] + 15.0
+
+
+func _leave_things() -> void:
+	want = null
+	_rest = 0.0
+	_flank = Vector3.INF
+	_cover = null
+
+
+## Keeps running and shoots on the way when the area is closing in on it.
+func _pressing() -> bool:
+	if _fleeing and _royale.safe_by(me.global_position, game.tick) < 25.0 and not me.weapon.unarmed():
+		return _path_i < _path.size()
+	return false
+
+
+func _choose_gun(c: PlayerCommand, delta: float, low: bool) -> void:
+	var st := me.state
+	var other := me.guns[1 - st.slot]
+	var none := me.weapon.unarmed() or st.ammo + st.reserve == 0
+	if not other.unarmed() and none and st.stowed_ammo + st.stowed_reserve > 0:
+		_slot = 1 - st.slot
+	elif st.slot == 1 and (me.guns[0].unarmed() or st.stowed_ammo + st.stowed_reserve == 0):
+		_slot = 1
+	else:
+		super(c, delta, low)
+		return
+	c.slot = _slot
+	_beat += delta
+	if me.weapon.fire_mode != "auto":
+		c.fire = c.fire and fmod(_beat, .26) < .1
+
+
+func _armed() -> bool:
+	return range(2).any(func(i: int) -> bool:
+		return not me.guns[i].unarmed() and (me.state.ammo + me.state.reserve if i == me.state.slot else me.state.stowed_ammo + me.state.stowed_reserve) > 0)
+
+
+func _needs_cover() -> bool:
+	return _armed() and not _fleeing and super()
+
+
+## There is no survey of so large a level, so it tries places around it.
+func _find_cover() -> void:
+	_cover_wait = 1.5
+	var here := me.global_position
+	if here.distance_to(_last_known) < 5.0:
+		return
+	var threat := _target.eye() if _visible else _last_known + Vector3.UP * 1.5
+	var space := me.get_world_3d().direct_space_state
+	var map := me.get_world_3d().navigation_map
+	var best: LevelSurvey.Spot
+	var least := INF
+	var turn := _rng.randf() * TAU
+	for i in 14:
+		var at := here + Vector3.FORWARD.rotated(Vector3.UP, turn + i * 2.4) * (2.0 + i * .9)
+		at = NavigationServer3D.map_get_closest_point(map, at)
+		var cost := at.distance_to(here)
+		if cost >= least or cost > 20.0 or absf(at.y - here.y) > 2.0:
+			continue
+		if space.intersect_ray(PhysicsRayQueryParameters3D.create(threat, at + Vector3.UP * .95, Soldier.LAYER_WORLD)).is_empty():
+			continue
+		best = LevelSurvey.Spot.new()
+		best.at = at
+		if not space.intersect_ray(PhysicsRayQueryParameters3D.create(threat, at + Vector3.UP * 1.6, Soldier.LAYER_WORLD)).is_empty():
+			best.tall = 255
+		least = cost
+	if best:
+		_cover = best
+		_cover_time = 0.0
+		_exposed = 0.0
+		_go_to(best.at)
+
+
+func _fight(c: PlayerCommand, delta: float) -> void:
+	if _armed():
+		super(c, delta)
+		return
+	# With empty hands: at them if they are close or have nothing either, or else away to find a gun.
+	var far := me.global_position.distance_to(_target.global_position)
+	if far < 3.5 or (far < 14.0 and _target.weapon.unarmed() and want == null):
+		_turn_to(_target.heart(), delta)
+		c.move = Vector2(0, 1)
+		c.sprint = far > 5.0
+		c.melee = far < 1.9 and _seen_for > .2
+		_path.clear()
+	else:
+		_travel(c, delta)
+
+
+func _travel(c: PlayerCommand, delta: float) -> void:
+	if want:
+		_want_time -= delta
+		if _royale.loot.get(want.id) != want:
+			want = null
+			_repath = 0.0
+		elif _fetch(c, delta):
+			return
+	if _rest > 0.0 and _lost_for > 1.0 and not _fleeing:
+		_stand_about(c, delta)
+		return
+	_repath -= delta
+	if _path_i >= _path.size() or _repath <= 0.0:
+		_choose_destination()
+	_follow(c, delta, true)
+
+
+## The last steps to something on the ground. Says whether that is what it did.
+func _fetch(c: PlayerCommand, delta: float) -> bool:
+	var to := want.at - me.global_position
+	var far := Vector2(to.x, to.z).length()
+	if _want_time <= 0.0 or (_path_i >= _path.size() and (far > 3.0 or absf(to.y) > 1.5)):
+		_shunned[want.id] = true  # no way there
+		want = null
+		_repath = 0.0
+		return false
+	if absf(to.y) > 1.2 or far > 2.6 or not game.clear(me.eye(), want.at + Vector3.UP * .25):
+		return false
+	_want_time = minf(_want_time, 2.5)
+	_turn_to(want.at, delta)
+	c.move = _towards(want.at) if far > .5 else Vector2.ZERO
+	if want.kind == "gun" and far < 1.9 and _use_wait <= 0.0 and not me.state.busy() and _royale.in_reach(me) == want:
+		c.use = true
+		_use_wait = .5
+	return true
+
+
+## Looks about for a moment.
+func _stand_about(c: PlayerCommand, delta: float) -> void:
+	_rest -= delta
+	_strafe_time -= delta
+	if _strafe_time <= 0.0:
+		_strafe_time = _rng.randf_range(.8, 2.0)
+		_crouch = _rng.randf() < .3
+		_gaze = me.eye() + Vector3.FORWARD.rotated(Vector3.UP, _rng.randf() * TAU) * 20.0
+	_turn_to(_last_known + Vector3.UP * 1.3 if _lost_for < 4.0 else _gaze, delta * .6)
+	c.crouch = _crouch
+
+
+func _choose_destination() -> void:
+	_repath = _rng.randf_range(7.0, 12.0)
+	if _fleeing:
+		_go_to(_safe_place())
+		return
+	var here := me.global_position
+	var armed := _armed()
+	if _flank != Vector3.INF and here.distance_to(_flank) < 3.0:
+		_flank = Vector3.INF
+		_lost_for = minf(_lost_for, 3.0)
+	if armed and _lost_for < 6.0 and here.distance_to(_last_known) < 80.0:
+		if not _flank_considered:
+			_flank_considered = true
+			if _rng.randf() < Tuning.rounds().bot_flank_chance:
+				_flank = _way_round()
+		_go_to(_flank if _flank != Vector3.INF else _last_known)
+		return
+	_flank = Vector3.INF
+	want = _find_something(armed)
+	if want:
+		_want_time = 6.0 + here.distance_to(want.at) * .6
+		_repath = _want_time
+		_go_to(want.at)
+		return
+	var lead := _leader()
+	var person := not lead.state.is_bot
+	if lead != me and not lead.state.flying():
+		if person and lead.state.move == PlayerState.Move.DRIVE and _get_in(lead):
+			return
+		var brain = game.brains.get(lead)
+		var to := lead.global_position
+		if brain is RoyaleBrain and brain.heading != Vector3.INF:
+			to = brain.heading
+		if here.distance_to(to) > (NEAR_MATE if person else 25.0):
+			_go_to(_around(to, 3.0, 9.0))
+			_repath = 2.5 if person else 8.0
+			return
+		_rest = _rng.randf_range(.8, 2.0)
+		if _rng.randf() < .5:
+			_go_to(_around(to, 3.0, 12.0))
+		return
+	# Leads: on through the island, towards where the area is going, by way of places with things.
+	if heading != Vector3.INF and here.distance_to(heading) < 6.0:
+		heading = Vector3.INF
+		_rest = _rng.randf_range(1.0, 5.0)
+		return
+	if heading == Vector3.INF or _rng.randf() < .2:
+		heading = _next_stop()
+	_go_to(heading)
+
+
+## The nearest thing it has a use for and that nobody of its squad is after.
+func _find_something(armed: bool) -> Royale.Loot:
+	var here := me.global_position
+	var best: Royale.Loot
+	var least := INF
+	var person := _person()
+	var taken := {}
+	for s in game.soldiers:
+		if s.state.team == me.state.team and s != me:
+			var brain = game.brains.get(s)
+			if brain is RoyaleBrain and brain.want:
+				taken[brain.want.id] = true
+	var room := me.guns.any(func(g: WeaponStats) -> bool: return g.unarmed())
+	for l in _royale.near(here, SEARCH if armed else 130.0):
+		if _shunned.has(l.id) or taken.has(l.id) or l.at.y > game.level.ground(l.at) + 6.0 or _royale.safe_by(l.at, game.tick) < 5.0:
+			continue
+		var cost := here.distance_to(l.at) + absf(l.at.y - here.y) * 4.0
+		if l.kind == "gun":
+			if l.gun == "rpg7" or (armed and not room) or (armed and cost > 25.0):
+				continue
+			if l.ammo + l.reserve == 0:
+				continue
+			cost += 12.0 if armed else 0.0
+		elif not _royale.wants(me, l) or not armed:
+			continue
+		# A person comes first.
+		if person and person.global_position.distance_to(l.at) < 6.0 and (person.weapon.unarmed() or l.kind != "gun"):
+			continue
+		if person and armed and person.global_position.distance_to(l.at) > 35.0:
+			continue
+		if cost < least:
+			least = cost
+			best = l
+	return best
+
+
+## Whether it has set off for a seat beside a person who drives, or taken it.
+func _get_in(driver: Soldier) -> bool:
+	var car := _royale.cars[driver.state.car - 1]
+	if car.free_seat(me) < 1:
+		return false
+	var to := car.place().origin
+	if me.global_position.distance_to(to) > 25.0:
+		return false
+	if car.beside(me.global_position):
+		car.enter(me)
+		return true
+	_go_to(to)
+	_repath = .5
+	return true
+
+
+func _around(at: Vector3, least: float, most: float) -> Vector3:
+	var map := me.get_world_3d().navigation_map
+	for i in 6:
+		var p := at + Vector3.FORWARD.rotated(Vector3.UP, _rng.randf() * TAU) * _rng.randf_range(least, most)
+		var walk := NavigationServer3D.map_get_closest_point(map, p)
+		if Vector2(walk.x - p.x, walk.z - p.z).length() < 1.5 and absf(walk.y - at.y) < 3.0:
+			return walk
+	return at
+
+
+## Somewhere in the next area, no further in than needed at first.
+func _safe_place() -> Vector3:
+	var next := _royale.next_area(game.tick)
+	var middle: Vector3 = next[0]
+	var here := me.global_position
+	var line := (here - middle) * Vector3(1, 0, 1)
+	for i in 10:
+		var p: Vector3 = middle + line.normalized().rotated(Vector3.UP, _rng.randf_range(-.5, .5)) * next[1] * _rng.randf_range(.35, .75)
+		if game.level.inland(p) > 6.0:
+			p.y = game.level.ground(p)
+			return NavigationServer3D.map_get_closest_point(me.get_world_3d().navigation_map, p)
+	return Vector3(middle.x, game.level.ground(middle), middle.z)
+
+
+func _next_stop() -> Vector3:
+	var next := _royale.next_area(game.tick)
+	var here := me.global_position
+	var best := Vector3.INF
+	var least := INF
+	for p: Vector3 in game.level.patrol_points:
+		var far := here.distance_to(p)
+		if far < 20.0 or p.y > game.level.ground(p) + 6.0:
+			continue
+		var out: float = maxf(0.0, Vector2(p.x - next[0].x, p.z - next[0].z).length() - next[1] * .8)
+		var cost := far + out * 1.5 + _rng.randf() * 90.0
+		if cost < least:
+			least = cost
+			best = p
+	return best if best != Vector3.INF and next[1] > 20.0 else _safe_place()

@@ -10,6 +10,7 @@ const SEES_AGAIN := .5  ## seconds of a flash still to wear off when it can make
 var me: Soldier
 var game: Match
 var skill := 0.5  ## 0 easy .. 1 hard
+var view_range := VIEW_RANGE
 
 var _yaw := 0.0
 var _pitch := 0.0
@@ -282,7 +283,7 @@ func _look_for_enemies() -> void:
 		_visible = false
 		return
 	var best: Soldier = null
-	var best_d := VIEW_RANGE
+	var best_d := view_range
 	var facing := -me.view_basis().z
 	for s in game.soldiers:
 		if s.state.team == me.state.team or not s.state.on_foot():
@@ -301,7 +302,7 @@ func _look_for_enemies() -> void:
 		var t := Tuning.rounds()
 		var to := (best.eye() - me.eye()).normalized()
 		_reaction = lerpf(t.bot_reaction_easy, t.bot_reaction_hard, skill) * _rng.randf_range(.8, 1.25)
-		_reaction += .15 * (1 - maxf(0, facing.dot(to))) + .15 * best_d / VIEW_RANGE
+		_reaction += .15 * (1 - maxf(0, facing.dot(to))) + .15 * best_d / view_range
 		if best == _target and _lost_for < 2.0:
 			_reaction *= .6
 		_seen_for = 0.0

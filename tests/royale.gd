@@ -443,7 +443,65 @@ func _nav() -> void:
 	check(lost.is_empty(), "every place can be walked to from the town; a way takes %.1f ms, %.1f at most %s" % [all / (names.size() - 1), slowest, lost])
 	lost = []
 	for p: Vector3 in level.loot_spots:
+		if p.y > level.ground(p) + 6:
+			continue  # up a ladder, which is for people
 		var path := NavigationServer3D.map_get_path(map, from, p, true)
 		if path.is_empty() or path[-1].distance_to(p) > 1.6:
 			lost.append([p.snappedf(.1), path[-1].snappedf(.1) if path else Vector3.INF])
 	check(lost.size() < level.loot_spots.size() * .04, "%d of %d places where things lie cannot be walked to %s" % [lost.size(), level.loot_spots.size(), lost.slice(0, 80)])
+
+
+## Whole rounds between bots, as fast as the computer can: SALTS=1,2 names the rounds.
+func _bots() -> void:
+	while not level.walkable():
+		await ticks(5)
+	for salt: String in (OS.get_environment("SALTS") if OS.has_environment("SALTS") else "1").split(","):
+		await start(int(salt), 0)
+		var r := game.royale
+		var causes := {}
+		var wins := []
+		game.killed.connect(func(_v: Soldier, _k: Soldier, _h: bool, how: String) -> void:
+			causes[how] = causes.get(how, 0) + 1)
+		game.finished.connect(func(w: int) -> void: wins.append(w))
+		for s in game.soldiers:
+			var brain := RoyaleBrain.new(s, game, .5)
+			game.brains[s] = brain
+			s.damaged.connect(func(_a: float, from: Vector3) -> void: brain.hurt_from(from))
+		var armed_at := {}
+		var landed := {}
+		var still := {}  # bot -> [place, ticks there]
+		var idle := []
+		var spent := 0
+		var worst := 0
+		var slow := []
+		var last_out := ""
+		while not game.over and game.tick < 60 * 600:
+			var began := Time.get_ticks_usec()
+			await get_tree().physics_frame
+			var took := Time.get_ticks_usec() - began
+			spent += took
+			worst = maxi(worst, took)
+			if took > 12000:
+				slow.append([game.tick, took / 1000])
+			for s in game.soldiers:
+				if not s.state.alive or s.state.flying():
+					continue
+				if not landed.has(s):
+					landed[s] = game.tick
+					still[s] = [s.global_position, 0]
+				if not armed_at.has(s) and not s.weapon.unarmed():
+					armed_at[s] = game.tick - landed[s]
+				if s.global_position.distance_to(still[s][0]) > 2.0:
+					still[s] = [s.global_position, 0]
+				still[s][1] += 1
+				if still[s][1] == 60 * 25:
+					idle.append([s.state.name, s.global_position.snappedf(.1), s.weapon.id, game.tick / 60, game.brains[s]._fleeing, game.brains[s].want != null, game.brains[s]._visible])
+			if game.tick % 1800 == 0:
+				last_out += " %d:%d" % [game.tick / 60, r.people_left()]
+		var waits := armed_at.values()
+		waits.sort()
+		check(wins.size() == 1 and wins[0] >= 0, "round %s: squad %s won after %d s; alive at each second:%s" % [salt, wins, game.tick / 60, last_out])
+		check(armed_at.size() >= 20, "%d of 24 found a gun, half of them within %.0f s of landing" % [armed_at.size(), waits[waits.size() / 2] / 60.0 if waits else 0.0])
+		check(causes.get("area", 0) <= 6, "how they died: %s" % causes)
+		check(idle.size() <= 2, "stood still for 25 s: %s" % [idle])
+		print("#     %.2f ms a tick, %.0f at most; over 12 ms: %s" % [spent / 1000.0 / game.tick, worst / 1000.0, slow.slice(0, 40)])

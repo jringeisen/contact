@@ -737,8 +737,13 @@ func has_room(at: Vector3) -> bool:
 func _navigation() -> void:
 	if not ResourceLoader.exists(WAYS):
 		return
+	NavigationServer3D.map_set_cell_size(get_world_3d().navigation_map, .1)  # finer than elsewhere, for the doors
 	for r in (load(WAYS) as Ways).regions():
 		add_child(r)
+
+
+func _exit_tree() -> void:
+	NavigationServer3D.map_set_cell_size(get_world_3d().navigation_map, ProjectSettings.get_setting("navigation/3d/default_cell_size"))
 
 
 func _patrol() -> void:

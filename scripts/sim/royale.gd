@@ -57,6 +57,7 @@ var areas := []  ## [tick it starts to close, tick it is closed, middle before, 
 var loot := {}  ## id -> Loot
 var places := {}  ## squad -> where it finished
 var cars: Array[Car] = []
+var plans := {}  ## squad -> where its bots mean to land, see RoyaleBrain
 
 var _grid := {}  ## Vector2i -> {id: Loot}
 var _next := 0

@@ -383,7 +383,7 @@ func _cover_with(text: String) -> ColorRect:
 
 
 func _give_to_bot(s: Soldier) -> void:
-	var brain := BotBrain.new(s, current, Settings.bot_skill)
+	var brain: BotBrain = RoyaleBrain.new(s, current, Settings.bot_skill) if current.royale else BotBrain.new(s, current, Settings.bot_skill)
 	current.brains[s] = brain
 	s.damaged.connect(func(_a: float, from: Vector3) -> void: brain.hurt_from(from))
 

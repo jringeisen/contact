@@ -44,15 +44,15 @@ func _plan() -> NavigationMesh:
 	var nav := NavigationMesh.new()
 	nav.geometry_parsed_geometry_type = NavigationMesh.PARSED_GEOMETRY_STATIC_COLLIDERS
 	nav.geometry_collision_mask = Soldier.LAYER_WORLD
-	nav.cell_size = .2
+	nav.cell_size = .1
 	nav.cell_height = .1
 	nav.agent_radius = .4
 	nav.agent_height = 1.8
 	nav.agent_max_climb = .3
 	nav.agent_max_slope = 44
 	nav.edge_max_error = 1.6
-	nav.region_min_size = 6
-	nav.region_merge_size = 60
+	nav.region_min_size = 12
+	nav.region_merge_size = 120
 	nav.edge_max_length = 40.0
 	nav.detail_sample_max_error = 3.0  # with 1 there are twice as many polygons
 	return nav
