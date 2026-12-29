@@ -6,8 +6,8 @@ extends Node3D
 ## so it strikes at the same moment for all who play together, with nothing to send, and the
 ## host's bots see by it too (Level.sight, Level.hush).
 
-const DUSK := .55  ## brightness of the sun when there is no lightning
-const BRIGHT := 7.0  ## and what a strike adds
+const DUSK := 1.0  ## brightness of the sun when there is no lightning
+const BRIGHT := 9.0  ## and what a strike adds
 const FIRST := [6.0, 11.0]  ## seconds until the first strike, least and most
 const APART := [12.0, 24.0]  ## between strikes
 const SECOND := .42  ## the second flash of a strike comes this much later: never more than three in a second
@@ -20,6 +20,7 @@ class Strike:
 	var far := 0.0
 	var heard := 0.0  ## the tick at which its thunder arrives
 
+var held := -1.0  ## for pictures: lightning that stays this bright
 var dim := 42.0  ## metres at which bots make people out between strikes
 
 var _level: Level
@@ -194,7 +195,7 @@ func _process(delta: float) -> void:
 	if not on and _salt != 1:  # the round is over; go on by our own clock
 		_salt = 1
 		_strikes.clear()
-	var bright := flash(tick)
+	var bright := flash(tick) if held < 0.0 else held
 	if absf(bright - _shown) > .002:
 		_shown = bright
 		_level.sun.light_energy = DUSK + BRIGHT * bright

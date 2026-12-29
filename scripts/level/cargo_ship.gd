@@ -154,6 +154,12 @@ func _hull() -> void:
 	# Indoors the floor is dry.
 	b.casts = false
 	_slab(_pale_floor, -HOUSE, HOUSE, -HOUSE, HOUSE, .012, .01, [holes[3], holes[7]])
+	# And painted white on the side seen from below.
+	for i in 5:
+		var x0: float = [-HULL, -FORE, -BEND, BEND, FORE][i]
+		var x1: float = [-FORE, -BEND, BEND, FORE, HULL][i]
+		var deep := BEND if i in [1, 2, 3] else 13.6
+		_slab(_white, x0, x1, -deep, deep, -.3, .012, holes.filter(func(h: Array) -> bool: return h[0] >= x0 and h[1] <= x1))
 	for z: float in [-19.2, 19.2]:
 		for i in 26:  # ribs that hold up the bulwark
 			b.block(_wet_white, -50 + i * 4.0, 0, z - signf(z) * .22, Vector3(.1, 1.0, .3), 0, false)
@@ -358,11 +364,12 @@ func _below(side: float) -> void:
 # --- Cargo --------------------------------------------------------------------------
 
 ## [x, z, containers on each other, colour, whether the lowest is open at both ends].
-## The rows are 2.45 m apart; the ways between blocks are at z 0, 8.5 and by the rails.
+## The rows are 2.45 m apart; the ways between blocks are at z 0, 8.5
+## (wide near the deckhouse, narrow by the ends) and by the rails.
 const STACKS := [
-	[15.55, -3.45, 1, 0, false], [15.55, -5.9, 2, 1, false], [15.55, 3.45, 1, 4, true], [15.55, 5.9, 1, 3, false],
+	[15.55, -3.45, 1, 0, false], [15.55, 3.45, 1, 4, true],
 	[15.55, -11.15, 2, 2, true], [15.55, -13.6, 1, 4, false], [15.55, 11.15, 1, 1, false], [15.55, 13.6, 2, 0, false],
-	[25.65, -3.45, 2, 3, false], [25.65, -5.9, 1, 2, false], [25.65, 3.45, 2, 1, false], [25.65, 5.9, 2, 5, true],
+	[25.65, -3.45, 2, 3, false], [25.65, 3.45, 2, 1, false], [25.65, 5.9, 2, 5, true],
 	[25.65, -13.6, 2, 0, false], [25.65, 11.15, 2, 4, false], [25.65, 13.6, 1, 2, false],
 	[35.05, -3.45, 3, 1, false], [35.05, -5.9, 2, 0, true], [35.05, 3.45, 2, 2, false], [35.05, 5.9, 3, 4, false],
 	[35.05, -11.15, 2, 5, true], [35.05, -13.6, 3, 3, false], [35.05, 11.15, 3, 0, false], [35.05, 13.6, 2, 1, false],
@@ -410,25 +417,30 @@ func _crane(side: float) -> void:
 func _side_decks(side: float) -> void:
 	for z: float in [-1.0, 1.0]:
 		_lifeboat(side * 6.0, z * 13.3)
-		_vent(side * 10.6, z * 16.6)
 	# Things too big for the stacks stand along the rails, so that nobody sees down the whole side.
 	_container(side * 30.4, 0, -17.4, 0, PAINT[4])
-	_container(side * 20.8, 0, 17.4, 0, PAINT[3])
+	_vent(side * 10.6, -16.6)
 	_winch(side * 14.0, -17.0, side)
 	_winch(side * 36.6, 17.0, side)
 	_locker(side * 21.4, -17.9, 2.2)
 	_locker(side * 28.8, 16.4, 1.1)
+	_locker(side * 21.0, 17.9, 1.1)
+	_crate(side * 14.6, 0, 16.6, 1.2, .2)
 	_vent(side * 38.4, -16.4)
 	# Between the blocks.
 	_locker(side * 11.0, -5.6, 1.1)
 	_locker(side * 11.4, 8.5, 2.2)
-	_locker(side * 20.6, -8.5, 2.2)
-	_locker(side * 30.4, 8.5, 2.2)
+	_locker(side * 20.6, -8.5, 1.1)
+	_locker(side * 30.4, 8.5, 1.1)
 	_crate(side * 10.6, 0, 2.6, 1.2, .1)
 	_crate(side * 18.9, 0, 8.7, 1.1, .3)
 	_crate(side * 30.2, 0, -4.4, 1.3, .2)
 	_crate(side * 30.5, 0, 4.6, 1.2, -.1)
-	_vent(side * 30.4, 0)
+	_vent(side * 31.0, -7.3)
+	# Low cover where the ways are wide.
+	_locker(side * 16.0, -6.2, 1.1)
+	_crate(side * 25.4, 0, -6.4, 1.2, .2)
+	_winch(side * 13.4, 6.0, side)
 
 
 ## A steel box for gear; the low ones can be fired over.
@@ -489,7 +501,7 @@ func _end(side: float) -> void:
 		for k: float in [-.35, .35]:
 			b.cylinder(dark_paint, _at(side * 50.8, .35, z + k), .17, .7, true, 12)
 	b.block(_wet_white, side * 52.3, 0, 0, Vector3(.6, 2.5, 39))
-	for z: float in [-17.4, -14.6, -10.4, -7.4, -3.6, -1.2, 1.2, 3.6, 7.4, 10.4, 14.6, 17.4]:
+	for z: float in [-17.4, -13.4, -10.4, -7.4, -3.6, -1.2, 1.2, 3.6, 7.4, 10.4, 13.4, 17.4]:
 		spawns[0 if side < 0 else 1].append(Transform3D(Basis(Vector3.UP, side * PI / 2), Vector3(side * 49.2, .05, z)))
 
 
@@ -532,7 +544,7 @@ func _patrol() -> void:
 	for s: float in [-1.0, 1.0]:
 		for p: Vector2 in [Vector2(10.7, 0), Vector2(18.8, 3.5), Vector2(22.4, -4), Vector2(30.4, 2.2), Vector2(30.4, -2.2), Vector2(38.8, 0), Vector2(26, 0),
 				Vector2(15, 0), Vector2(15, -8.5), Vector2(24, -8.5), Vector2(33, -8.5), Vector2(24, 8.5), Vector2(35, 8.5), Vector2(20.4, -12.5), Vector2(20.4, 12.5),
-				Vector2(30.4, -13), Vector2(29.8, 13.4), Vector2(17.4, -16.8), Vector2(25.4, -17), Vector2(35, -17.2), Vector2(15.4, 17), Vector2(26.4, 17.2), Vector2(33.4, 17),
+				Vector2(30.4, -13), Vector2(29.8, 13.4), Vector2(17.4, -16.8), Vector2(25.4, -17), Vector2(35, -17.2), Vector2(16.8, 17), Vector2(25.4, 17.2), Vector2(33.4, 17),
 				Vector2(39, 12), Vector2(39, -12), Vector2(10.8, -12), Vector2(10.8, 12.4), Vector2(5, 17), Vector2(5, -17), Vector2(5, 10.4), Vector2(5, -10.4),
 				Vector2(45.8, 4), Vector2(45.8, -4), Vector2(3.6, 3), Vector2(4.6, 7)]:
 			patrol_points.append(Vector3(p.x * s, 0, p.y))
@@ -578,20 +590,20 @@ func _light() -> void:
 	sun.rotation_degrees = Vector3(-52, 28, 0)
 	sun.light_color = Color(.70, .82, 1.0)
 	sun.light_energy = Storm.DUSK
-	environment.fog_light_color = Color(.115, .14, .165)
+	environment.fog_light_color = Color(.15, .18, .21)
 	environment.fog_density = .011
 	environment.fog_sky_affect = .55
 	environment.adjustment_saturation = .88
-	_photo_sky(40, .30, .30, Color(.62, .74, .86), Color(.03, .04, .045))
+	_photo_sky(40, .62, .30, Color(.70, .80, .90), Color(.03, .04, .045))
 	# Floodlights: on the cranes, and on the front of the deckhouse.
 	for s: float in [-1.0, 1.0]:
-		_flood(Vector3(s * 18.8, 9.8, 1.6), Vector3(s * 14.0, 0, 5.0), 17, 46, 5.0, Color(1.0, .80, .52))
-		_flood(Vector3(s * 22.4, 9.8, -1.6), Vector3(s * 29.5, 0, -5.0), 18, 46, 5.0, Color(1.0, .80, .52))
+		_flood(Vector3(s * 18.8, 9.8, 1.6), Vector3(s * 14.0, 0, 5.0), 17, 50, 11.0, Color(1.0, .80, .52))
+		_flood(Vector3(s * 22.4, 9.8, -1.6), Vector3(s * 29.5, 0, -5.0), 18, 50, 11.0, Color(1.0, .80, .52))
 		for z: float in [-1.0, 1.0]:
-			_flood(Vector3(s * 4.0, 2.75, z * 9.2), Vector3(s * 5.0, 0, z * 14.5), 9, 60, 2.6, Color(1.0, .84, .62))
-		_flood(Vector3(s * 9.2, 2.7, 0), Vector3(s * 12.0, 0, 0), 8, 62, 2.4, Color(1.0, .84, .62))
-		_flood(Vector3(s * 41.0, 3.2, 9.0), Vector3(s * 47.0, 0, 9.0), 11, 60, 2.6, Color(1.0, .80, .52))
-		_flood(Vector3(s * 41.0, 3.2, -9.0), Vector3(s * 47.0, 0, -9.0), 11, 60, 2.6, Color(1.0, .80, .52))
+			_flood(Vector3(s * 4.0, 2.75, z * 9.2), Vector3(s * 5.0, 0, z * 14.5), 9, 62, 5.5, Color(1.0, .84, .62))
+		_flood(Vector3(s * 9.2, 2.7, 0), Vector3(s * 12.0, 0, 0), 8, 64, 5.0, Color(1.0, .84, .62))
+		_flood(Vector3(s * 41.0, 3.2, 9.0), Vector3(s * 47.0, 0, 9.0), 11, 62, 6.0, Color(1.0, .80, .52))
+		_flood(Vector3(s * 41.0, 3.2, -9.0), Vector3(s * 47.0, 0, -9.0), 11, 62, 6.0, Color(1.0, .80, .52))
 		# Below, all of them point down, so that none shines through the deck.
 		_tube(Vector3(s * 6.6, -.75, -5.0), 2.4)
 		_tube(Vector3(s * 6.0, -.75, 7.8), 2.0)
@@ -621,7 +633,7 @@ func _flood(from: Vector3, to: Vector3, reach: float, angle: float, power: float
 
 
 func _tube(at: Vector3, power: float, colour := Color(.86, .95, 1.0)) -> void:
-	_flood(at, at + Vector3.DOWN, 6.5, 74, power, colour)
+	_flood(at, at + Vector3.DOWN, 7.5, 78, power * 2.6, colour)
 
 
 ## How far one makes people out on deck: not far in the dark and rain, but lightning shows everyone.

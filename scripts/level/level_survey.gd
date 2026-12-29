@@ -83,6 +83,8 @@ func _measure(tree: SceneTree, space: PhysicsDirectSpaceState3D, map: RID) -> bo
 		ray.from = from
 		ray.to = from + by
 		return space.intersect_ray(ray)
+	var inner := PhysicsPointQueryParameters3D.new()
+	inner.collision_mask = Soldier.LAYER_WORLD
 	var edge := _level.half - Vector2.ONE * 1.5
 	for floor_at: float in [0.0] if _level.low == 0.0 else [0.0, _level.low]:
 		var x := -edge.x
@@ -93,6 +95,9 @@ func _measure(tree: SceneTree, space: PhysicsDirectSpaceState3D, map: RID) -> bo
 				z += STEP
 				if Vector2(at.x - x, at.z - z + STEP).length() > .5 or absf(at.y - floor_at) > .5:
 					continue
+				inner.position = at + Vector3.UP * .9
+				if not space.intersect_point(inner, 1).is_empty():
+					continue  # shut inside a container
 				var s := Spot.new()
 				s.at = Vector3(at.x, floor_at + 0.05, at.z)
 				for i in 8:
