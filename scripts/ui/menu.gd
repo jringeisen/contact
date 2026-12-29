@@ -216,7 +216,7 @@ func show_settings(back := show_start) -> void:
 	_darken(.76, .76)
 	_title("Settings and controls", "")
 	var halves := _halves()
-	_settings(halves[0], false)
+	_settings(halves[0])
 	_keys_table(halves[1])
 	_note("Ladder: walk into it to climb, back away to go down. Kills in a row earn support: recon at 3, airstrike at 5, helicopter at 7 and artillery at 10.")
 	_gap(4)
@@ -494,14 +494,13 @@ func _card(id: String, size_: Vector2, image: String, title: String, line_: Stri
 func show_pause() -> void:
 	_screen = show_pause
 	_clear()
+	_shade_side()
 	_title("Paused" if not session.active() else "Menu", "" if not session.active() else "The round goes on without you.")
-	var halves := _halves()
-	var left := halves[0]
-	_button("Resume", resume_pressed.emit, true, left)
-	_armory_button(left)
-	_button("Back to lobby, for everyone" if session.hosting else "Leave round", quit_round_pressed.emit, false, left)
-	_settings(halves[1])
-	_controls()
+	_button("Resume", resume_pressed.emit, true).custom_minimum_size = Vector2(580, 64)
+	_gap(10)
+	_armory_button()
+	_button("Settings and controls", show_settings.bind(show_pause))
+	_button("Back to lobby, for everyone" if session.hosting else "Leave round", quit_round_pressed.emit)
 	show()
 
 
@@ -955,8 +954,8 @@ func _quiet_button(text: String, action: Callable, into: Container) -> void:
 		b.add_theme_stylebox_override(state, StyleBoxEmpty.new())
 
 
-func _settings(into: Container, with_keys := true) -> void:
-	_heading("Settings", with_keys, into)
+func _settings(into: Container) -> void:
+	_heading("Settings", false, into)
 	_slider("Mouse sensitivity", "sensitivity", .1, 3, .05, func(v: float) -> String: return "%.2f" % v, [], into)
 	_slider("Aim", "toggle_aim", 0, 1, 1, func(v: float) -> String: return ["Hold", "Click"][int(v)], [false, true], into)
 	_slider("Field of view", "fov", 70, 110, 1, func(v: float) -> String: return "%d°" % int(v), [], into)
@@ -1073,20 +1072,3 @@ func _input(event: InputEvent) -> void:
 		if not KeyBindings.codes(had):
 			said += " \"%s\" has no key any more." % KeyBindings.ACTIONS[had].name
 	show_keys(back, said, at)
-
-
-func _controls() -> void:
-	_gap(4)
-	var k := func(action: String) -> String: return KeyBindings.key(action)
-	var walk: Array = ["forward", "left", "back", "right"].map(k)
-	var lines := [
-		"%s move   %s sprint   %s jump (hold to boost)   %s crouch, or slide while sprinting   %s lie down   %s reload" % [
-			("" if walk.all(func(w: String) -> bool: return w.length() == 1) else " ").join(walk), k.call("sprint"), k.call("jump"), k.call("crouch"), k.call("prone"), k.call("reload")],
-		"%s fire   %s aim%s   %s melee" % [k.call("fire"), KeyBindings.every("aim"), ", and again to stop" if Settings.toggle_aim else " while held", k.call("melee")],
-		"%s rifle   %s pistol or launcher (or mouse wheel)   %s grenade (hold to shorten the fuse)   %s smoke or flash grenade   %s scores   Esc pause" % [
-			k.call("gun_1"), k.call("gun_2"), k.call("grenade"), k.call("special"), k.call("scores")],
-		"Ladder: walk into it to climb, back away to go down   %s jump off   %s let go" % [k.call("jump"), k.call("crouch")],
-		"Kills in a row earn support: %s recon at 3 kills, %s airstrike at 5 (hold to aim), %s helicopter at 7 (you fire its minigun), %s artillery at 10" % KeyBindings.REWARDS.map(k),
-	]
-	_box.add_child(_label("\n".join(lines), 16, Color(.8, .82, .8)))
-	_gap(4)
