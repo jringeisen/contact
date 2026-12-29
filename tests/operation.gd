@@ -21,6 +21,7 @@ func _ready() -> void:
 	resupply()
 	paid_once()
 	specialties()
+	second()
 	coming_back()
 	damaged()
 	offers()
@@ -39,7 +40,7 @@ func table() -> void:
 			right = right and Levels.ALL.has(r[0]) and r[1] in Levels.modes(r[0]) and r[1] in ["kills", "points"]
 	check(right, "every operation has three rounds that exist")
 	var guns := Armory.for_sale()
-	check(t.responses.all(func(r: Dictionary) -> bool: return r.guns.all(func(g: String) -> bool: return g in guns)), "the enemy's guns exist")
+	check(t.responses.all(func(r: Dictionary) -> bool: return (r.get("guns", []) + ([r.launcher] if r.has("launcher") else [])).all(func(g: String) -> bool: return g in guns)), "the enemy's guns exist")
 	check(t.operations.size() >= Operation.OFFERED * 2, "there are enough operations for three new ones")
 
 
@@ -96,7 +97,11 @@ func at_first_stop(far: int, won := true) -> Operation:
 func what_the_enemy_does() -> void:
 	check(at_first_stop(6).answers("safe") == ["rush"], "kills from far off bring a rush")
 	check(at_first_stop(1).answers("safe") == ["marksmen"], "kills up close bring marksmen")
-	check(at_first_stop(4).answers("safe") == ["rush"], "with some of both, it does what it is known for")
+	check(at_first_stop(4).answers("safe") == ["heavies"], "with some of both, heavies come")
+	check(at_first_stop(4).answers("hard") == ["heavies", "rush"], "and on the hard road also what it is known for")
+	var called := Operation.begin("cold_iron")
+	called.finish(true, {"kills": 10, "far": 6, "air": 3})
+	check(called.answers("safe") == ["air_defense"], "kills by what was called in bring air defense")
 	check(at_first_stop(6).answers("hard").size() == 2, "the hard road brings two changes")
 	check(at_first_stop(6, false).answers("safe") == [] and at_first_stop(6, false).answers("hard").size() == 1, "a lost round brings one fewer")
 	var o := at_first_stop(1)
@@ -110,6 +115,11 @@ func what_the_enemy_does() -> void:
 	var guns := squad.map(func(r: Dictionary) -> String: return r.guns[0][0])
 	check(guns == ["svd", "svd", "mp5", "m1014", "mp5", "ak47"], "two marksmen, three who rush, and one as before: %s" % [guns])
 	check(squad[0].orders == {"perched": true} and squad[2].orders.flank == .8, "each with their orders")
+	squad = Sides.squad("russia", 1, 6)
+	Responses.arm(squad, ["rush", "heavies", "air_defense"])
+	var each := squad.map(func(r: Dictionary) -> String: return "%s %s %d" % [r.guns[0][0], r.guns[1][0], r.guns[2].fitted if r.guns.size() > 2 else 0])
+	check(each == ["mp5 glock 0", "m1014 glock 0", "m249 glock 2", "m249 glock 2", "ak47 rpg7 0", "ak47 rpg7 0"], "three changes fit into one squad: %s" % [each])
+	check(not Shop.allowed_kit({"fitted": 2}).has("fitted"), "another computer cannot come with plates fitted")
 	check(Sides.squad("russia", 1, 1)[0].guns[0][0] == "ak47", "other rounds keep their guns")
 
 
@@ -129,6 +139,7 @@ func resupply() -> void:
 	check(o.tools == ["plates"], "an airstrike is for one round")
 	o = Operation.begin("cold_iron")
 	o.finish(true, {"kills": 9}, true)
+	check(Operation.worth(true, {"kills": 2, "packs": 2}) == 120, "a heavy's pack is worth 20")
 	check(o.supply == 0 and not o.results[0].won, "a round that was left is lost and brings no Supply")
 
 
@@ -197,6 +208,19 @@ func specialties() -> void:
 	check(Profile.specialties == ["decoy"] and Profile.specialty == "", "and names that cannot be are left out")
 	Profile.reset()
 	Profile.save()
+
+
+func second() -> void:
+	var o := Operation.begin("cold_iron", "k", "spotter")
+	o.finish(true, {"kills": 20})
+	check(not o.buy_second("spotter") and not o.buy_second("nothing") and o.supply == 260, "the second specialty is another one")
+	check(o.buy_second("decoy") and o.supply == 60 and o.along() == ["spotter", "decoy"], "and costs 200 Supply")
+	o.go("safe")
+	o.finish(true, {"kills": 20})
+	check(not o.buy_second("sapper") and Operation.from(o.save()).along() == ["spotter", "decoy"], "it stays, and there is no third")
+	var bad := o.save()
+	bad.second = "nothing"
+	check(Operation.from(bad).along() == ["spotter"] and "second" not in Operation.from(bad).tools, "one that cannot be can be bought again")
 
 
 func coming_back() -> void:

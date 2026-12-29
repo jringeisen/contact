@@ -29,6 +29,7 @@ signal car_moved(c: Car)  ## left somewhere, or hurt
 signal car_wrecked(c: Car)
 signal plate_dropped(plate: Array)  ## a row of `plates`
 signal plate_taken(plate: Array, by: Soldier)  ## by nobody when its time was up
+signal traded(soldier: Soldier, kind: int)  ## two rewards for this one, see trade
 signal ticked  ## after everyone has moved
 
 const STRIDE := 1.3  ## metres waded for each splash
@@ -49,7 +50,7 @@ var rockets: Array[Rocket] = []  ## in the air
 var devices := Devices.new(self)  ## what specialties leave about
 var supports: Array[Support] = []  ## called in and not over yet
 var falling: Array = []  ## Support.Falling
-var plates: Array = []  ## of fallen enemies: [where, the tick it is gone, who may take it]
+var plates: Array = []  ## of fallen enemies: [where, the tick it is gone, who may take it, whether it is a pack of Supply]
 var score := [0, 0]
 var points: Array[ControlPoint] = []  ## to capture; none when kills score
 var royale: Royale  ## the rules of Closing Ground, in that mode
@@ -241,19 +242,22 @@ func _step(delta: float) -> void:
 
 
 ## An enemy they drop leaves a plate for someone who fits their own.
-func _leave_plate(victim: Soldier, by: Soldier) -> void:
+func _leave_plate(victim: Soldier, by: Soldier, pack := false) -> void:
 	var from := victim.feet() + Vector3.UP * .5
+	if pack:
+		var beside := from + Basis(Vector3.UP, victim.state.yaw) * Vector3(.6, 0, 0)
+		from = beside if clear(from, beside) else from + Vector3(.05, 0, 0)
 	var down := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * 12.0, Soldier.LAYER_WORLD))
 	if down:
-		plates.append([down.position, tick + PLATE_LIES * 60, by])
+		plates.append([down.position, tick + PLATE_LIES * 60, by, pack])
 		plate_dropped.emit(plates[-1])
 
 
 func _step_plates() -> void:
 	for p: Array in plates.duplicate():
 		var by: Soldier = p[2]
-		var near: bool = by.state.on_foot() and by.state.plates < PLATES and by.feet().distance_to(p[0]) < PLATE_REACH
-		if near:
+		var near: bool = by.state.on_foot() and (p[3] or by.state.plates < PLATES) and by.feet().distance_to(p[0]) < PLATE_REACH
+		if near and not p[3]:
 			by.state.plates += 1
 		if near or tick >= p[1]:
 			plates.erase(p)
@@ -474,6 +478,23 @@ func use_reward(s: Soldier, kind: int) -> void:
 		s.board()
 
 
+## The kind that can be had for two unused rewards of the kind below it, or -1. The lowest first.
+static func trade_for(s: Soldier) -> int:
+	for kind in Support.KEYS.size() - 1:
+		if s.has_tool("trade") and s.state.rewards[kind] >= 2:
+			return kind + 1
+	return -1
+
+
+func trade(s: Soldier) -> void:
+	var kind := trade_for(s)
+	if over or not s.state.alive or kind < 0:
+		return
+	s.state.rewards[kind - 1] -= 2
+	s.state.rewards[kind] += 1
+	traded.emit(s, kind)
+
+
 ## The use key; see Royale.
 func use(s: Soldier) -> void:
 	if royale and not over and s.state.alive:
@@ -606,8 +627,11 @@ func apply_damage(victim: Soldier, attacker: Soldier, amount: float, headshot: b
 				score[attacker.state.team] += 1
 		victim.state.streak = 0
 		killed.emit(victim, attacker, headshot, how)
-		if not own and attacker.has_tool("plates"):
+		var heavy: bool = victim.kit.get("fitted", 0) > 0 and not attacker.state.is_bot
+		if not own and (attacker.has_tool("plates") or heavy):
 			_leave_plate(victim, attacker)
+		if not own and heavy:
+			_leave_plate(victim, attacker, true)
 		if not own and royale == null and not practice:
 			_count_streak(attacker, how)
 		for id: int in hurt_by:

@@ -96,17 +96,22 @@ func show_specialties(back: Callable) -> void:
 	_m.show()
 
 
-func _specialty(r: Dictionary, into: Container, back: Callable) -> void:
+func _specialty_box(r: Dictionary, into: Container, device := "device") -> Container:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
 	box.custom_minimum_size.x = 400
 	into.add_child(box)
-	var mine: bool = r.id in Profile.specialties
-	box.add_child(_m._label(r.name, 32, GOOD if mine else Color(.94, .95, .93)))
-	box.add_child(_words(r.blurb + _keys(r.id), 19, Color(.94, .95, .93), 400))
+	box.add_child(_m._label(r.name, 32, GOOD if r.id in Profile.specialties else Color(.94, .95, .93)))
+	box.add_child(_words(r.blurb + _keys(r.id, device), 19, Color(.94, .95, .93), 400))
 	var cost := _words("Costs you: %s" % (r.cost[0].to_lower() + r.cost.substr(1)), 17, GOLD, 400)
 	cost.custom_minimum_size.y = 50  # two lines, so that the buttons are level
 	box.add_child(cost)
+	return box
+
+
+func _specialty(r: Dictionary, into: Container, back: Callable) -> void:
+	var box := _specialty_box(r, into)
+	var mine: bool = r.id in Profile.specialties
 	var price := Profile.specialty_price(r.id)
 	var taken: bool = Profile.specialty == r.id
 	var text := "Take it for free" if price == 0 else "Get it for %s" % praise(price)
@@ -199,7 +204,7 @@ func show_stop(o: Operation, lost := false) -> void:
 	else:
 		under += "  It brought %d Supply%s." % [last.supply, _change(last.stake)]
 	if o.specialty:
-		under += "  You have the %s specialty along." % Operation.row("specialties", o.specialty).name
+		under += "  Along: %s." % _names("specialties", o.along())
 	_m._title("%s: resupply" % o.title(), under)
 	var halves := _m._halves()
 	var left := halves[0]
@@ -244,26 +249,61 @@ func _tool(o: Operation, t: Dictionary, into: Container) -> void:
 	words.add_theme_constant_override("separation", 0)
 	row.add_child(words)
 	words.add_child(_m._label(t.name, 22, GOOD if have else Color(.94, .95, .93)))
-	words.add_child(_words(t.blurb + _keys(t.id), 16, DIM, 400))
+	var others := Profile.specialties.filter(func(s: String) -> bool: return s not in o.along())
+	var none_left: bool = t.id == "second" and not have and others.is_empty()
+	var more: String = t.blurb + _keys(t.id)
+	if t.id == "second" and (have or none_left):
+		more = "%s goes along as well" % Operation.row("specialties", o.second).name if have else "For when you own another one. Commendations buy them"
+	words.add_child(_words(more, 16, DIM, 400))
 	var b := _m._button("Yours" if have else "%d Supply" % t.price, func() -> void:
-		if o.buy(t.id):
+		if t.id == "second":
+			show_second(o)
+		elif o.buy(t.id):
 			Sfx.play_ui("level_up", -8)
 			Profile.keep_operation()
 			_sure = false
 			show_stop(o), false, row)
 	b.name = t.id
-	b.disabled = not o.can_buy(t.id)
+	b.disabled = none_left or not o.can_buy(t.id)
 	b.size_flags_horizontal = Control.SIZE_SHRINK_END
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	b.custom_minimum_size.x = 140
 
 
-func _keys(tool: String) -> String:
+## Which of the others goes along from here on.
+func show_second(o: Operation) -> void:
+	_m._screen = show_second.bind(o)
+	_m._clear()
+	_m._darken(.76, .76)
+	_m._title("Second specialty", "%d Supply, for the rest of this operation. It costs you what it always does." % Operation.row("tools", "second").price)
+	var row := _m._row()
+	row.add_theme_constant_override("separation", 22)
+	for r: Dictionary in Operation.table().specialties:
+		if r.id not in Profile.specialties or r.id in o.along():
+			continue
+		var box := _specialty_box(r, row, "device_2" if _has_device(o.specialty) else "device")
+		_m._button("Take it along", func() -> void:
+			if o.buy_second(r.id):
+				Sfx.play_ui("level_up", -8)
+				Profile.keep_operation()
+			show_stop(o), true, box, false).name = "second_" + r.id
+	_m._gap(6)
+	_m._button("Back", show_stop.bind(o))
+	_m.show()
+
+
+func _has_device(id: String) -> bool:
+	return Operation.row("specialties", id).has("carried")
+
+
+func _keys(tool: String, device := "device") -> String:
 	match tool:
 		"pouch": return ". %s throws smoke, %s a flash" % [KeyBindings.key("special"), KeyBindings.key("use")]
 		"plates": return ". %s fits one" % KeyBindings.key("plate")
-		"decoy": return ". Hold and let go %s to throw it" % KeyBindings.key("device")
-		"sapper": return ". %s lays one in front of you" % KeyBindings.key("device")
+		"decoy": return ". Hold and let go %s to throw it" % KeyBindings.key(device)
+		"trade": return ". %s does it" % KeyBindings.key("trade")
+		"second": return ""
+		"sapper": return ". %s lays one in front of you" % KeyBindings.key(device)
 		"spotter": return ". It happens by itself while you aim"
 	return ". Hold %s to aim it" % KeyBindings.key("airstrike")
 
@@ -302,7 +342,7 @@ func show_report(o: Operation) -> void:
 	_m._clear()
 	_m._darken(.80, .72)
 	var pay := o.payout()
-	_m._title("%s: report" % o.title(), "Your specialty: %s." % Operation.row("specialties", o.specialty).name if o.specialty else "")
+	_m._title("%s: report" % o.title(), "Your specialt%s: %s." % ["ies" if o.second else "y", _names("specialties", o.along())] if o.along() else "")
 	for i in o.results.size():
 		var r: Dictionary = o.results[i]
 		var plan: Array = Operation.row("operations", o.id).rounds[i]

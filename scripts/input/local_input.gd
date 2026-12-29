@@ -34,6 +34,7 @@ var _slide_queued := false
 var _reload_queued := false
 var _melee_queued := false
 var _plate_queued := false
+var _trade_queued := false
 var _use_queued := false
 var _rewards := []  ## to call in, one a tick; see PlayerCommand.reward
 var choosing_strike := false  ## the airstrike key is held, to choose the place
@@ -146,6 +147,7 @@ func _press(action: String) -> void:
 		"gun_1": _slot = 0
 		"gun_2": _slot = 1
 		"plate": _plate_queued = true
+		"trade": _trade_queued = true
 		"use": _use_queued = soldier.game.royale != null
 		"map": map_open = not map_open and soldier.game.royale != null
 		"recon", "airstrike", "helicopter", "artillery" when soldier.game.royale == null: _ask_reward(KeyBindings.REWARDS.find(action))
@@ -213,6 +215,8 @@ func command(_delta: float) -> PlayerCommand:
 		c.flash = pouch and _held("use")
 		c.plate = _plate_queued
 		c.device = _held("device")
+		c.device_2 = _held("device_2")
+		c.trade = _trade_queued
 		c.melee = _melee_queued
 		c.use = _use_queued
 		c.reward = _rewards.pop_front() if _rewards else 0
@@ -226,6 +230,7 @@ func command(_delta: float) -> PlayerCommand:
 	_melee_queued = false
 	_use_queued = false
 	_plate_queued = false
+	_trade_queued = false
 	c.yaw = _click_view.x if _fire_queued else yaw
 	c.pitch = _click_view.y if _fire_queued else pitch
 	_fire_queued = false

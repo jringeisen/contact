@@ -13,7 +13,8 @@ var game: Match
 var skill := 0.5  ## 0 easy .. 1 hard
 var view_range := VIEW_RANGE
 ## What an operation's enemy does differently, see Responses: "flank" is how often it goes round, "closes_to" how near it
-## wants to be, and "perched" keeps it on high places.
+## wants to be, "perched" keeps it on high places, "suppress" is how long it goes on firing where someone just was,
+## and "downs_air" has it fire rockets at helicopters.
 var orders := {}
 
 var _yaw := 0.0
@@ -63,6 +64,10 @@ var _reward_wait := 0.0
 var _post: ControlPoint  ## the point it is going to, or standing on
 var _press := false  ## keeps going there while shooting at the enemy now in sight
 var _smoked := 0.0  ## time left firing into smoke that an enemy has just gone behind
+var _pinning := 0.0  ## time left firing at where an enemy went out of sight
+var _bird: Support  ## a helicopter it means to bring down
+var _bird_seen := 0.0  ## for how long it has had that in view
+var _bird_look := 0.0
 var _guard := 0.0  ## time it stays on one that is already safe
 var _lure: Devices.Decoy  ## taken for an enemy, and being looked for
 var _seen_through: Devices.Decoy  ## found to be nobody
@@ -105,6 +110,8 @@ func reset() -> void:
 	_storming = false
 	_post = null
 	_smoked = 0.0
+	_pinning = 0.0
+	_bird = null
 	_lure = null
 
 
@@ -159,6 +166,8 @@ func command(delta: float) -> PlayerCommand:
 	if _cover == null and _way == null and _cover_wait <= 0.0 and _needs_cover():
 		_find_cover()
 	_lost_for = 0.0 if _visible else _lost_for + delta
+	if orders.has("downs_air") and not me.guns[1].rocket.is_empty():
+		_watch_sky(delta)
 	var c := PlayerCommand.new()
 	if _way:
 		_use_way(c, delta)
@@ -166,6 +175,10 @@ func command(delta: float) -> PlayerCommand:
 		_stumble(c, delta)
 	elif _cover:
 		_hide(c, delta)
+	elif _bird:
+		_aim_rocket(c, delta)
+	elif _pinning > 0.0 and not _visible:
+		_pin_down(c, delta)
 	elif _smoked > 0.0 and not _visible:
 		_fire_into_smoke(c, delta)
 	elif _visible and orders.has("closes_to") and me.global_position.distance_to(_target.global_position) > orders.closes_to + 11.0:
@@ -179,7 +192,7 @@ func command(delta: float) -> PlayerCommand:
 	var low := me.state.ammo < me.weapon.magazine * (.2 if _visible else .6)
 	_choose_gun(c, delta, low)
 	c.reload = low and _slot == me.state.slot
-	if _way == null and _cover == null and _smoked <= 0.0 and me.state.blind <= SEES_AGAIN:
+	if _way == null and _cover == null and _bird == null and _smoked <= 0.0 and _pinning <= 0.0 and me.state.blind <= SEES_AGAIN:
 		_use_grenade(c, delta)
 	_flee_grenades(c)
 	if game.level.train:
@@ -218,6 +231,72 @@ func _fire_into_smoke(c: PlayerCommand, delta: float) -> void:
 		_repath = 0.0
 
 
+## Goes on firing past the corner someone went behind, so that coming out again there is a bad idea.
+func _pin_down(c: PlayerCommand, delta: float) -> void:
+	_pinning -= delta
+	var at := _last_known + Vector3.UP * 1.1
+	_turn_to(at, delta, _error)
+	c.aim = true
+	c.fire = _angle_off(at) < .1 and fmod(_beat, .9) < .55 and me.state.ammo > me.weapon.magazine * .25
+	_path.clear()
+	if _pinning <= 0.0:
+		_repath = 0.0
+
+
+## Looks for an enemy helicopter while it still has a rocket. Someone shooting at it comes first.
+func _watch_sky(delta: float) -> void:
+	_bird_look -= delta
+	if _bird and (_bird not in game.supports or _bird.health <= 0.0):
+		_bird = null
+	if _bird_look <= 0.0:
+		_bird_look = .25
+		var st := me.state
+		var rockets := st.ammo + st.reserve if st.slot == 1 else st.stowed_ammo + st.stowed_reserve
+		var near := _visible and me.global_position.distance_to(_target.global_position) < 25.0
+		var was := _bird
+		_bird = null
+		for sup: Support in game.supports:
+			if sup.kind != Support.Kind.HELICOPTER or sup.owner.state.team == me.state.team or rockets == 0 or near:
+				continue
+			var at := sup.place(game.tick)
+			var d := me.eye().distance_to(at)
+			if d > 12.0 and d < 160.0 and game.clear(me.eye(), at) and not game.smoky(me.eye(), at):
+				_bird = sup
+		if _bird != was and _bird:
+			_bird_seen = 0.0
+			_guess_lead()
+	if _bird and _bird.age(game.tick) > Support.ARRIVE:
+		_bird_seen += delta
+	elif _slot == 1 and not me.guns[1].rocket.is_empty():
+		_slot = 0
+
+
+func _guess_lead() -> void:
+	_error = Vector2(_rng.randfn(), _rng.randfn()) * deg_to_rad(lerpf(4.5, 2.5, skill))
+
+
+## Stands still with the launcher up, leads the helicopter and fires once settled. That takes long
+## enough for its gunner to see them first.
+func _aim_rocket(c: PlayerCommand, delta: float) -> void:
+	_slot = 1
+	var rule := me.guns[1].rocket
+	var eye := me.eye()
+	var at := _bird.place(game.tick)
+	for i in 3:  # where it will be once the rocket gets there
+		var d := eye.distance_to(at)
+		var up_to: float = (rule.top_mps - rule.speed_mps) / rule.thrust_mps2
+		var gone: float = (rule.speed_mps + rule.top_mps) / 2 * up_to
+		at = _bird.place(game.tick + (up_to + maxf(0.0, d - gone) / rule.top_mps) * 60.0)
+	_turn_to(at, delta, _error)
+	c.aim = true
+	c.move = Vector2.ZERO
+	c.fire = me.state.slot == 1 and me.state.aim_amount > .95 and _bird_seen > lerpf(6.0, 3.0, skill) and _angle_off(at) < .2 and fmod(_beat, .26) < .1
+	if me.state.slot == 1 and me.state.since_shot < delta * 1.5:
+		_guess_lead()
+	c.reload = me.state.slot == 1 and me.state.ammo == 0
+	_path.clear()
+
+
 ## Calls in what it has earned: an airstrike on an enemy in the open, the rest at once.
 func _use_rewards(c: PlayerCommand, delta: float) -> void:
 	_reward_wait -= delta
@@ -245,7 +324,7 @@ func _choose_gun(c: PlayerCommand, delta: float, low: bool) -> void:
 	var st := me.state
 	if _slot == 0 and _visible and st.slot == 0 and low and me.guns[1].rocket.is_empty() and st.stowed_ammo > 0 and me.global_position.distance_to(_target.global_position) < 18.0:
 		_slot = 1
-	elif _slot == 1 and ((not _visible and _lost_for > 1.5) or (st.slot == 1 and st.ammo == 0)):
+	elif _slot == 1 and me.guns[1].rocket.is_empty() and ((not _visible and _lost_for > 1.5) or (st.slot == 1 and st.ammo == 0)):
 		_slot = 0
 	c.slot = _slot
 	_beat += delta
@@ -397,6 +476,8 @@ func _look_for_enemies() -> void:
 		_last_known = best.global_position
 	elif _visible and game.smoky(me.eye(), _last_known + Vector3.UP * 1.2):
 		_smoked = _rng.randf_range(.4, 1.4)
+	elif _visible and orders.has("suppress") and me.global_position.distance_to(_last_known) > 6.0:
+		_pinning = orders.suppress * _rng.randf_range(.7, 1.2)
 	_visible = best != null
 	if not _visible and game.level.step_reach > 0.0:
 		_listen_for_steps()

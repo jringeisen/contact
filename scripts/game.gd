@@ -215,7 +215,7 @@ func _operation_round() -> Dictionary:
 	var guns := Profile.loadout()
 	guns[2].boosts = []
 	guns[2].tools = operation.tools.duplicate()
-	guns[2].specialties = [operation.specialty] if operation.specialty else []
+	guns[2].specialties = operation.along()
 	var foes := Sides.squad(sides[1], 1, Session.TEAM_SIZE)
 	Responses.arm(foes, operation.responses)
 	var mode: String = operation.plan()[1]
@@ -255,7 +255,7 @@ func _begin(info: Dictionary) -> void:
 		effects.wet(level)
 
 	_earned = 0
-	_did = {"kills": 0, "assists": 0, "points": 0, "far": 0}
+	_did = {"kills": 0, "assists": 0, "points": 0, "packs": 0, "far": 0, "air": 0}
 	for r: Dictionary in info.roster:
 		current.add_soldier(r.name, r.team, r.bot, WeaponStats.from_table(r.guns[0][0], r.guns[0][1]), WeaponStats.from_table(r.guns[1][0], r.guns[1][1]))
 		if r.guns.size() > 2:
@@ -346,7 +346,7 @@ func _begin(info: Dictionary) -> void:
 	current.assisted.connect(func(helper: Soldier, _victim: Soldier) -> void:
 		if helper == player:
 			_earn("Assist", "assist", "", true, false, "assists"))
-	if player.has_tool("plates"):
+	if player.has_tool("plates") or current.soldiers.any(func(s: Soldier) -> bool: return s.kit.get("fitted", 0) > 0):
 		var plates := PlatesView.new()
 		plates.setup(current, player)
 		_round.add_child(plates)
@@ -361,6 +361,10 @@ func _begin(info: Dictionary) -> void:
 	ground.setup(current, player.state.team)
 	_round.add_child(ground)
 	current.point_changed.connect(_on_point_changed)
+	current.plate_taken.connect(func(p: Array, by: Soldier) -> void:
+		if by == player and p[3] and operation:
+			_did.packs += 1
+			hud.award("A heavy's pack", 0, int(Operation.table().supply.pack)))
 	hud = Hud.new()
 	hud.setup(current, player, view, input)
 	frame_info.watch(current, player, input, view)
@@ -530,6 +534,8 @@ func _on_killed(victim: Soldier, killer: Soldier, headshot: bool, how: String) -
 			what = Support.cause(how, true).capitalize().replace(" D", " d").replace(" B", " b") + " hit %s"
 		if how == "shot" and victim.global_position.distance_to(player.global_position) >= Operation.table().far_m:
 			_did.far += 1
+		if how in Support.HOW:
+			_did.air += 1
 		_earn(what % victim.state.name, "kill", "headshot_bonus" if headshot else "", how in ["shot", "rocket"], how == "rocket", "kills")
 
 

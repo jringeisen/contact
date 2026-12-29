@@ -1,17 +1,18 @@
 class_name PlatesView
 extends Node3D
-## The armor plates that fallen enemies leave for someone who fits their own (see Match.plates).
+## The armor plates and packs of Supply that fallen enemies leave for a player (see Match.plates).
 
 const RIM := Color(.35, .65, 1.0)
+const GOLD := Color(1.0, .75, .3)
 
 var _shown := {}  ## what lies there, by where it is
 
 
 func setup(m: Match, player: Soldier) -> void:
 	m.plate_dropped.connect(func(p: Array) -> void:
-		var n := FieldModels.thing("armor")
+		var n := FieldModels.thing("ammo" if p[3] else "armor")
 		var lamp := OmniLight3D.new()  # so that it is found in the dark, and among bodies
-		lamp.light_color = RIM
+		lamp.light_color = GOLD if p[3] else RIM
 		lamp.light_energy = .8
 		lamp.omni_range = 1.1
 		lamp.position.y = .5

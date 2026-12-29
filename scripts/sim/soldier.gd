@@ -193,12 +193,26 @@ func has_specialty(id: String) -> bool:
 	return id in kit.get("specialties", [])
 
 
-## Decoys and mines carried in each life, and the frags given up for them.
-func _devices(what: String) -> int:
+## The specialties with something to throw or lay. The first is on the device key, the second on the other.
+func device_ids() -> Array:
+	return kit.get("specialties", []).filter(func(id: String) -> bool: return Devices.rule(id).has("carried"))
+
+
+## Frags given up for specialties.
+func _frags_given() -> int:
 	var sum := 0
 	for id: String in kit.get("specialties", []):
-		sum += int(Operation.row("specialties", id).get(what, 0))
+		sum += int(Devices.rule(id).get("frags", 0))
 	return sum
+
+
+## The device whose key is down, if one is left.
+func _asked_device(cmd: PlayerCommand) -> String:
+	var ids := device_ids()
+	for i in ids.size():
+		if [cmd.device, cmd.device_2][i] and state.devices.get(ids[i], 0) > 0:
+			return ids[i]
+	return ""
 
 
 ## How far off bots notice their shots.
@@ -240,12 +254,15 @@ func spawn(at: Vector3, yaw: float) -> void:
 	state.special_held = false
 	state.flash_held = false
 	state.decoy_held = false
-	state.devices = _devices("carried")
+	state.laying = ""
+	state.devices = {}
+	for id: String in device_ids():
+		state.devices[id] = int(Devices.rule(id).carried)
 	state.flashes = 1 if has_tool("pouch") else 0
 	state.plates = Match.PLATES if has_tool("plates") else 0
-	state.armor = 0.0
+	state.armor = kit.get("fitted", 0) * Royale.PLATE
 	state.blind = 0.0
-	state.grenades = maxi(0, int(Armory.equipment("frag").carried) - (0 if has_tool("pouch") else state.specials) - _devices("frags")) + Shop.boosted(kit, "frags")
+	state.grenades = maxi(0, int(Armory.equipment("frag").carried) - (0 if has_tool("pouch") else state.specials) - _frags_given()) + Shop.boosted(kit, "frags")
 	state.action = PlayerState.Act.NONE
 	state.action_left = 0.0
 	_melee_ask = 0.0
@@ -437,6 +454,8 @@ func step(cmd: PlayerCommand, delta: float) -> void:
 		game.use(self)
 	if cmd.reward > 0:
 		game.use_reward(self, cmd.reward - 1)
+	if cmd.trade:
+		game.trade(self)
 	state.eye_before = eye_now
 	if level.carriers:
 		if state.rides:
@@ -591,12 +610,12 @@ func _shoot_minigun(sup: Support, from: Vector3) -> void:
 func _step_action(cmd: PlayerCommand, delta: float) -> void:
 	_melee_ask = MELEE_MEMORY if cmd.melee or (weapon.unarmed() and cmd.fire and not _was_firing) else maxf(0.0, _melee_ask - delta)
 	var flash := cmd.flash and state.flashes > 0
-	var device := cmd.device and state.devices > 0
-	var decoy := device and has_specialty("decoy")
+	var device := _asked_device(cmd)
+	var decoy := device == "decoy"
 	var special := flash or decoy or cmd.special and state.specials > 0
 	var pull := (cmd.grenade or special) and not _had_grenade_down
-	var lay := device and not decoy and not _had_grenade_down
-	_had_grenade_down = cmd.grenade or cmd.special or cmd.flash or cmd.device
+	var lay := device != "" and not decoy and not _had_grenade_down
+	_had_grenade_down = cmd.grenade or cmd.special or cmd.flash or cmd.device or cmd.device_2
 	if state.move == PlayerState.Move.LADDER:  # both hands are on it
 		_melee_ask = 0.0
 		return
@@ -611,6 +630,7 @@ func _step_action(cmd: PlayerCommand, delta: float) -> void:
 			state.fuse = Shop.fuse(held_kind())
 			_begin(PlayerState.Act.COOK, Armory.equipment("frag").pin_s + state.fuse)
 		elif lay and game.devices.place_for(self):
+			state.laying = device
 			_begin(PlayerState.Act.MINE, MINE_TIME)
 		elif cmd.plate and can_fit():
 			_begin(PlayerState.Act.PLATE, PLATE_TIME)
@@ -653,7 +673,7 @@ func _step_action(cmd: PlayerCommand, delta: float) -> void:
 				state.armor = minf(Royale.MOST_ARMOR, state.armor + Royale.PLATE)
 		PlayerState.Act.MINE:
 			if state.action_left == 0.0 and game.devices.lay(self):
-				state.devices -= 1
+				state.devices[state.laying] -= 1
 	if state.action_left == 0.0:
 		state.action = PlayerState.Act.NONE
 
@@ -662,7 +682,7 @@ func _step_action(cmd: PlayerCommand, delta: float) -> void:
 func _keeps_hold(cmd: PlayerCommand) -> bool:
 	match held_kind():
 		"frag": return cmd.grenade
-		"decoy": return cmd.device
+		"decoy": return cmd.device if device_ids()[0] == "decoy" else cmd.device_2
 	return cmd.flash if state.flash_held else cmd.special
 
 
@@ -697,7 +717,7 @@ func _swap() -> void:
 
 func _spend_grenade() -> void:
 	if state.special_held and state.decoy_held:
-		state.devices -= 1
+		state.devices["decoy"] -= 1
 	elif state.special_held and state.flash_held:
 		state.flashes -= 1
 	elif state.special_held:

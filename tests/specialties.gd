@@ -34,7 +34,7 @@ func _ready() -> void:
 	if "draw" in OS.get_cmdline_user_args():
 		await draw()
 	else:
-		for part: String in ["none", "spotter", "loud", "decoy", "with_pouch", "sapper", "blasts", "drawn"]:
+		for part: String in ["none", "spotter", "loud", "decoy", "with_pouch", "both", "sapper", "blasts", "drawn"]:
 			await call(part)
 	print("%d failures" % failures)
 	get_tree().quit(1 if failures else 0)
@@ -66,7 +66,7 @@ func stage(specialties := [], tools := [], throws := "frag") -> Array:
 
 
 func counts(s: Soldier) -> Array:
-	return [s.state.grenades, s.state.specials, s.state.flashes, s.state.devices]
+	return [s.state.grenades, s.state.specials, s.state.flashes, s.state.devices.values().reduce(func(a: int, b: int) -> int: return a + b, 0)]
 
 
 func press(s: Soldier, key: String, down: int, after: int) -> void:
@@ -153,6 +153,20 @@ func with_pouch() -> void:
 	check(counts(all[0]) == [0, 1, 1, 2], "a sapper's pouch has no frags")
 
 
+func both() -> void:
+	var all := await stage(["spotter", "decoy"])
+	check(all[0].state.devices == {"decoy": 1} and counts(all[0])[0] == 1, "a spotter with a decoy has that on the first key")
+	all = await stage(["sapper", "decoy"])
+	var st: PlayerState = all[0].state
+	check(st.devices == {"sapper": 2, "decoy": 1} and st.grenades == 0, "two specialties give up what both cost")
+	var kinds := []
+	game.grenade_thrown.connect(func(g: Grenade) -> void: kinds.append(g.kind))
+	await press(all[0], "device_2", 40, 60)
+	check(kinds == ["decoy"] and st.devices == {"sapper": 2, "decoy": 0}, "the second key throws the decoy")
+	await press(all[0], "device", 5, 65)
+	check(game.devices.mines.size() == 1 and st.devices == {"sapper": 1, "decoy": 0}, "and the first lays a mine")
+
+
 func sapper() -> void:
 	var all := await stage(["sapper"])
 	var st: PlayerState = all[0].state
@@ -160,7 +174,7 @@ func sapper() -> void:
 	await press(all[0], "device", 20, 5)
 	check(game.devices.mines.is_empty() and st.action == PlayerState.Act.MINE, "laying one takes time")
 	await ticks(45)
-	check(game.devices.mines.size() == 1 and st.devices == 1, "then it lies there")
+	check(game.devices.mines.size() == 1 and st.devices.sapper == 1, "then it lies there")
 	var m: Devices.Mine = game.devices.mines[0]
 	check(m.at.distance_to(all[0].feet() + Vector3(0, 0, .8)) < .15, "just in front of them")
 	all[0].global_position = m.at + Vector3.UP * .05
@@ -185,9 +199,9 @@ func sapper() -> void:
 	game.brains[all[0]].cmd.jump = true
 	all[0].spawn(OPEN, PI)
 	await ticks(12)
-	var before: int = st.devices
+	var before: int = st.devices.sapper
 	await press(all[0], "device", 3, 3)
-	check(st.action != PlayerState.Act.MINE and st.devices == before, "none can be laid in the air")
+	check(st.action != PlayerState.Act.MINE and st.devices.sapper == before, "none can be laid in the air")
 
 
 func blasts() -> void:
