@@ -20,6 +20,8 @@ var id := ""
 var stage := "round_1"
 var supply := 0
 var held := 0  ## commendations, not safe until the end
+var specialty := ""  ## taken along for all three rounds, or none
+var given_up := false
 var tools: Array = []  ## bought, and not used up
 var road := "first"  ## taken to the round now played or played last; a key of the table's stakes
 var responses: Array = []  ## what the enemy does differently
@@ -56,8 +58,9 @@ static func offers(kept: Array, finished := "") -> Array:
 	return out
 
 
-static func begin(p_id: String, p_key := "%08x" % randi()) -> Operation:
+static func begin(p_id: String, p_key := "%08x" % randi(), p_specialty := "") -> Operation:
 	var o := Operation.new()
+	o.specialty = p_specialty
 	o.id = p_id
 	o.key = p_key
 	return o
@@ -76,6 +79,9 @@ static func from(d: Variant) -> Operation:
 	o.held = clampi(_whole(d.get("held")), 0, _most())
 	if d.get("road") is String and table().stakes.has(d.road):
 		o.road = d.road
+	if row("specialties", d.get("specialty")):
+		o.specialty = d.specialty
+	o.given_up = d.get("given_up") == true
 	for group: String in ["tools", "responses"]:
 		if d.get(group) is Array:
 			for one: Variant in d[group]:
@@ -111,7 +117,7 @@ func _played() -> int:
 
 
 func save() -> Dictionary:
-	return {"key": key, "id": id, "stage": stage, "supply": supply, "held": held, "tools": tools.duplicate(), "road": road, "responses": responses.duplicate(), "results": results.duplicate(true)}
+	return {"key": key, "id": id, "stage": stage, "supply": supply, "held": held, "specialty": specialty, "given_up": given_up, "tools": tools.duplicate(), "road": road, "responses": responses.duplicate(), "results": results.duplicate(true)}
 
 
 func title() -> String:
@@ -224,8 +230,14 @@ func give_up() -> bool:
 		return false
 	held = 0
 	supply = 0
+	given_up = true
 	stage = "report"
 	return true
+
+
+## Whether it was played to an end: not given up, and with a round that was not left.
+func played_out() -> bool:
+	return stage == "report" and not given_up and results.any(func(r: Dictionary) -> bool: return not r.quit)
 
 
 ## What the end pays: the commendations held, and money for the Supply left.

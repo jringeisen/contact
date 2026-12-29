@@ -46,6 +46,7 @@ var brains := {}  ## Soldier -> object with command(delta) -> PlayerCommand
 var grenades: Array[Grenade] = []  ## live ones
 var smokes: Array[Smoke] = []
 var rockets: Array[Rocket] = []  ## in the air
+var devices := Devices.new(self)  ## what specialties leave about
 var supports: Array[Support] = []  ## called in and not over yet
 var falling: Array = []  ## Support.Falling
 var plates: Array = []  ## of fallen enemies: [where, the tick it is gone, who may take it]
@@ -209,6 +210,9 @@ func _step(delta: float) -> void:
 		if over:
 			return
 	_step_plates()
+	devices.step(delta)
+	if over:
+		return
 	if points:
 		_step_points(delta)
 		if over:
@@ -338,6 +342,8 @@ func go_off(kind: String, at: Vector3, by: Soldier) -> void:
 			start_smoke(at + Vector3.UP * .9 if clear(at, at + Vector3.UP * 1.1) else at, tick)
 		"flash":
 			_flash(at, by)
+		"decoy":
+			devices.start_decoy(at, by)
 		_:
 			explode(at, by)
 
@@ -555,6 +561,7 @@ func explode(at: Vector3, by: Soldier, rule := {}, how := "grenade", spare := fa
 	last_blast = at
 	var frag := rule if rule else Armory.equipment("frag")
 	exploded.emit(at, frag.radius_m / Armory.equipment("frag").radius_m)
+	devices.shake(at, frag.radius_m)
 	var space := get_world_3d().direct_space_state
 	if royale:
 		for c in royale.cars:
@@ -666,6 +673,8 @@ func _spawn_value(at: Vector3, s: Soldier) -> float:
 	value += at.x * (-1 if s.state.team == 0 else 1) * (.35 if points.is_empty() else Tuning.points().spawn_own_end)
 	value -= 7.0 if absf(at.z) < level.lane else 0.0  # and in an outer lane; the middle fills by itself
 	value += _point_value(at, s.state.team)
+	if devices.mined(at, s.state.team):
+		value -= 300.0
 	for g in grenades:
 		if g.global_position.distance_to(at) < 9.0:
 			value -= 300.0

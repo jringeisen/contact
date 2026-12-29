@@ -163,8 +163,76 @@ func _ready() -> void:
 	await press("See the report")
 	check(says("+3 commendations"), "the report names them")
 	await picture("report")
+	check(says("first specialty is free"), "and that the first specialty is free")
+	await press("specialties")
+	await picture("specialties_free")
+	await press("sapper")
+	check(Profile.specialty == "sapper" and Profile.commendations == 3 and button("Going along") != null, "which is taken, and goes along")
+	await press("decoy")
+	check(Profile.commendations == 1 and Profile.specialty == "decoy", "the second costs two commendations")
+	await picture("specialties")
+	await press("Back")
+	check(says("1 commendation to go"), "the report says what the next one still takes")
 	await press("Choose the next operation")
 	check(not says("Cold Iron") and says("Broken Wing"), "there is a new one in its place")
+	for what: String in ["decoy", "sapper"]:
+		if what == "sapper":
+			await press("specialties")
+			await press("sapper")
+			await press("Back")
+		await press(Profile.offers[0])
+		await round_up()
+		check(game.player.state.devices == {"decoy": 1, "sapper": 2}[what], "%s goes along to the round" % what)
+		if what == "sapper":
+			game.player.spawn(game.level.spawns[0][0].origin, game.level.spawns[0][0].basis.get_euler().y)
+			game.input.reset_view(game.player.state.yaw)
+			await ticks(3)
+			game.input.pitch = -.7
+		key(KEY_B, true)
+		await ticks(35)
+		if what == "decoy":
+			await picture("decoy_hand")
+		key(KEY_B, false)
+		await ticks(130 if what == "decoy" else 60)
+		check((game.current.devices.decoys if what == "decoy" else game.current.devices.mines).size() == 1, "B uses it")
+		await picture(what)
+		game.set_paused(true)
+		await ticks(3)
+		await press("Leave round, which loses it")
+		check(says("%s specialty along" % ("Decoy" if what == "decoy" else "Sapper")), "the stop says which one is along")
+		await press("Give up")
+		await press("Sure?")
+		await press("Choose the next operation")
+	Profile.specialties.append("spotter")
+	Profile.take_specialty("spotter")
+	await press(Profile.offers[0])
+	await round_up()
+	var foe: Soldier = game.current.soldiers[7]
+	game.current.brains.erase(foe)
+	foe.spawn(game.player.global_position - Basis(Vector3.UP, game.player.state.yaw).z * 9.0, 0)
+	game.input._aim_toggle = true
+	Settings.toggle_aim = true
+	for i in 200:
+		var to := foe.heart(.6) - game.player.eye()
+		game.input.yaw = atan2(-to.x, -to.z)
+		game.input.pitch = atan2(to.y, Vector2(to.x, to.z).length())
+		game.player.state.health = 100
+		foe.state.health = 100
+		if i == 50:
+			await picture("spotting")
+		await ticks(1)
+		if game.current.devices.marks:
+			break
+	check(game.current.devices.marked(foe, 0), "aiming at an enemy marks them")
+	await picture("spotter")
+	game.set_paused(true)
+	await ticks(3)
+	await press("Leave round, which loses it")
+	await press("Main menu")
+	await press("Go on with")
+	await press("Give up")
+	await press("Sure?")
+	await press("Choose the next operation")
 	await press("Back")
 	check(button("Operation") != null and game.operation == null, "back at the menu")
 	Settings.mode = "kills"

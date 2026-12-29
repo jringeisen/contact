@@ -77,7 +77,7 @@ func setup(p_match: Match, s: Soldier, view: FirstPersonView, p_input: LocalInpu
 		if victim == soldier:
 			_killer_card = Ranks.card_of(killer) if killer != soldier else {}
 			_killer_stars = _stars_of(killer) if how == "shot" else 0
-			var cause: String = {"airstrike": "airstrike", "helicopter": "helicopter", "barrage": "barrage", "rocket": "rocket", "minigun": "minigun", "car": "car", "car_blast": "car"}.get(how, "")
+			var cause: String = {"airstrike": "airstrike", "helicopter": "helicopter", "barrage": "barrage", "rocket": "rocket", "minigun": "minigun", "car": "car", "car_blast": "car", "mine": "mine"}.get(how, "")
 			if cause and game.level.indoors and how in Support.HOW:
 				cause = Support.cause(how, true)
 			if how == "area":
@@ -343,6 +343,7 @@ func _draw() -> void:
 	if _view.watched == null:
 		_draw_health(st)  # early, so that its red never covers anything
 	_draw_tags()
+	_draw_marks()
 	if _aboard:
 		_draw_gunner(c, st)
 		if input.choosing_strike:
@@ -355,6 +356,7 @@ func _draw() -> void:
 		if st.move != PlayerState.Move.LADDER:
 			_draw_crosshair(c, st)
 		_draw_pointed(c)
+		_draw_spotting(c)
 		_draw_fuse(c, st)
 		_draw_grenades(c)
 		_draw_ammo(st)
@@ -480,6 +482,32 @@ func _draw_tags() -> void:
 		_text(p + Vector2(0, -20), s.state.name, 19, Color(ALLY, alpha), HORIZONTAL_ALIGNMENT_CENTER, true)
 
 
+## Enemies a spotter has marked, also behind walls, and the player's own mines when close.
+func _draw_marks() -> void:
+	for s: Soldier in game.devices.marks:
+		if game.devices.marked(s, soldier.state.team):
+			_diamond(s.get_global_transform_interpolated().origin + Vector3.UP * (s.height() + .3), ENEMY, 8.0)
+	for m in game.devices.mines:
+		if m.by == soldier and m.at.distance_to(soldier.global_position) < 25.0:
+			_diamond(m.at + Vector3.UP * .35, ALLY, 5.0)
+
+
+func _diamond(at: Vector3, color: Color, r: float) -> void:
+	if camera.is_position_behind(at):
+		return
+	var p := camera.unproject_position(at)
+	for one: Array in [[r + 3, Color(0, 0, 0, .6)], [r, color]]:
+		draw_colored_polygon(PackedVector2Array([p + Vector2(0, -one[0]), p + Vector2(one[0], 0), p + Vector2(0, one[0]), p + Vector2(-one[0], 0)]), one[1])
+
+
+## How long an enemy still has to be kept in the sights to be marked.
+func _draw_spotting(c: Vector2) -> void:
+	var d := game.devices
+	if soldier.has_specialty("spotter") and d.aimed_at and not d.marked(d.aimed_at, soldier.state.team):
+		var share := clampf(d.aimed_for / Devices.rule("spotter").hold_s, 0, 1)
+		draw_arc(c, 34, -PI / 2, -PI / 2 + TAU * share, 40, Color(ENEMY, .9), 3.0, true)
+
+
 func _draw_pointed(c: Vector2) -> void:
 	if _pointed and _pointed.state.alive and _pointed.state.team != soldier.state.team:
 		_text(c + Vector2(0, -44 if soldier.state.aim_amount > .5 else 52), _pointed.state.name, 18, ENEMY, HORIZONTAL_ALIGNMENT_CENTER, true)
@@ -600,6 +628,11 @@ func _can_icon(at: Vector2, r: float, color: Color, holes: bool) -> void:
 		draw_rect(Rect2(at + Vector2(-r * .62, r * .1), Vector2(r * 1.24, r * .3)), Color(0, 0, 0, .7))
 
 
+func _mine_icon(at: Vector2, r: float, color: Color) -> void:
+	draw_rect(Rect2(at + Vector2(-r * 1.1, r * .1), Vector2(r * 2.2, r * .8)), color)
+	draw_rect(Rect2(at + Vector2(-r * .5, -r * .4), Vector2(r, r * .4)), color)
+
+
 ## White after a flash, clearing slowly.
 func _draw_blind(st: PlayerState) -> void:
 	if st.blind > 0.0 and st.alive:
@@ -707,10 +740,16 @@ func _draw_grenade_row(st: PlayerState, p: Vector2) -> void:
 	for i in st.grenades:
 		_grenade_icon(p + Vector2(-8 - i * 26, -106), 8, Color(INK, .9))
 	var at := p + Vector2(-8 - st.grenades * 26 - 10, -106)
-	for one: Array in [[st.specials, soldier.special_kind() == "flash", "special"], [st.flashes, true, "use"]]:
+	for one: Array in [[st.specials, soldier.special_kind(), "special"], [st.flashes, "flash", "use"], [st.devices, "mine" if soldier.has_specialty("sapper") else "decoy", "device"]]:
+		for i: int in one[0]:
+			if i:
+				at.x -= 24
+			if one[1] == "mine":
+				_mine_icon(at, 8, Color(INK, .9))
+			else:
+				_can_icon(at, 8, GOLD if one[1] == "decoy" else Color(INK, .9), one[1] == "flash")
 		if one[0]:
 			var key := KeyBindings.short(one[2])
-			_can_icon(at, 8, Color(INK, .9), one[1])
 			_text(at + Vector2(-16, 7), key, 15, Color(INK, .7), HORIZONTAL_ALIGNMENT_RIGHT, true)
 			at.x -= 46 + _bold.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
 

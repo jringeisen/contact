@@ -339,10 +339,11 @@ Three linked rounds, played alone. What is earned in one round buys tools for th
 - `Operation` holds the rules and nothing else: `round_1 → resupply_1 → round_2 → resupply_2 → final → report`, with withdrawing from `resupply_2` straight to the report. Leaving a round, or closing the game during one, loses it and brings no Supply.
 - **Supply** lasts one operation and buys tools: a full pouch (smoke on Q and a flash on F as well as both frags), plates (T fits one, and enemies you drop leave more) and an airstrike for the next round. They are `tools` in the player's kit. `Shop.allowed_kit` drops them from other computers.
 - **Commendations** are held until the operation ends. The hard road and the final can take back held ones, never those from before.
+- **Specialties** are what commendations buy, for good: Spotter, Decoy and Sapper. Playing one operation to its end makes the first one free. One goes along on an operation, chosen before round 1, and each gives something up. `Devices` holds what they do in a round (marks, decoys, mines) and `DevicesView` shows it; B throws a decoy or lays a mine. They are `specialties` in the kit, which other computers cannot send either.
 - **What the enemy changes** depends on how you won: mostly from far off brings `rush`, mostly up close `marksmen`, otherwise what that operation's enemy is known for. `Responses` turns it into guns and into `BotBrain.orders`. Aim, health and damage never change. A lost round brings one change fewer.
 - `Profile` saves the operation under way. Everything it pays goes through `Profile.settle`, which counts each key once. A build with "test" in its version works on `profile-test.json`, a copy, so that it cannot spoil real progress.
 
-`operation` checks the rules, `tools` the tools and the bots, and `operation_game` plays one through the menus. With `far` and the changes, `tools` plays three minutes between bots; with `income`, `operation` prints what thousands of them bring:
+`operation` checks the rules, `tools` the tools and the bots, `specialties` the specialties (with `draw`, how far a decoy pulls bots), and `operation_game` plays one through the menus. With `far` and the changes, `tools` plays three minutes between bots; with `income`, `operation` prints what thousands of them bring:
 
       LEVEL=silo godot --headless --fixed-fps 60 --path . res://tests/tools.tscn -- far marksmen rush
       godot --headless --path . res://tests/operation.tscn -- income

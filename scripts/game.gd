@@ -215,6 +215,7 @@ func _operation_round() -> Dictionary:
 	var guns := Profile.loadout()
 	guns[2].boosts = []
 	guns[2].tools = operation.tools.duplicate()
+	guns[2].specialties = [operation.specialty] if operation.specialty else []
 	var foes := Sides.squad(sides[1], 1, Session.TEAM_SIZE)
 	Responses.arm(foes, operation.responses)
 	var mode: String = operation.plan()[1]
@@ -349,6 +350,10 @@ func _begin(info: Dictionary) -> void:
 		var plates := PlatesView.new()
 		plates.setup(current, player)
 		_round.add_child(plates)
+	if player.kit.get("specialties", []):
+		var things := DevicesView.new()
+		things.setup(current, player, effects)
+		_round.add_child(things)
 	air = AirView.new()
 	air.setup(current, player, input, effects)
 	_round.add_child(air)
@@ -494,7 +499,7 @@ func _on_fired(from: Vector3, hits: Array, s: Soldier) -> void:
 	for other: Soldier in current.brains:
 		var brain = current.brains[other]
 		if brain is BotBrain and other.state.alive:
-			brain.hear(from, s.state.team, gun.heard_from)
+			brain.hear(from, s.state.team, s.heard_from())
 
 
 func _on_struck(at: Vector3, normal: Vector3, kind: String, s: Soldier) -> void:
@@ -520,7 +525,7 @@ func _near_miss(from: Vector3, to: Vector3) -> void:
 
 func _on_killed(victim: Soldier, killer: Soldier, headshot: bool, how: String) -> void:
 	if killer == player and victim != player:
-		var what: String = {"grenade": "Blew up %s", "rocket": "Rocket hit %s", "melee": "Struck down %s", "airstrike": "Airstrike hit %s", "helicopter": "Helicopter hit %s", "minigun": "Gunned down %s", "shot_down": "Shot down %s", "car": "Ran over %s", "car_blast": "Blew up %s", "barrage": "Barrage hit %s"}.get(how, "Headshot on %s" if headshot else "Killed %s")
+		var what: String = {"grenade": "Blew up %s", "rocket": "Rocket hit %s", "melee": "Struck down %s", "airstrike": "Airstrike hit %s", "helicopter": "Helicopter hit %s", "minigun": "Gunned down %s", "shot_down": "Shot down %s", "car": "Ran over %s", "car_blast": "Blew up %s", "barrage": "Barrage hit %s", "mine": "Your mine got %s"}.get(how, "Headshot on %s" if headshot else "Killed %s")
 		if level.indoors and how in Support.HOW:
 			what = Support.cause(how, true).capitalize().replace(" D", " d").replace(" B", " b") + " hit %s"
 		if how == "shot" and victim.global_position.distance_to(player.global_position) >= Operation.table().far_m:

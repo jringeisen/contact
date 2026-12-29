@@ -6,7 +6,7 @@ extends Node3D
 const PIN_OUT := .22  ## seconds into a throw that the pin comes out
 
 var first_person := false
-var kind := "frag":  ## or "smoke" or "flash"
+var kind := "frag":  ## or "smoke", "flash" or "decoy"
 	set(to):
 		if to != kind:
 			kind = to
@@ -65,7 +65,7 @@ func _ready() -> void:
 
 
 func _build() -> void:
-	var paint := Materials.get_material("paint", {"smoke": Color(.42, .45, .43), "flash": Color(.09, .095, .10)}.get(kind, Color(.20, .24, .13)), .3, 0, false)
+	var paint := Materials.get_material("paint", {"smoke": Color(.42, .45, .43), "flash": Color(.09, .095, .10), "decoy": Color(.52, .43, .28)}.get(kind, Color(.20, .24, .13)), .3, 0, false)
 	var band := Materials.get_material("paint", Color(.62, .60, .22) if kind == "smoke" else Color(.55, .57, .58), .3, 0, false)
 	var steel := Materials.get_material("metal", Color(.45, .45, .44), .2, .8, false)
 	if first_person:

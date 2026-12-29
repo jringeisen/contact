@@ -52,15 +52,87 @@ func show_offers() -> void:
 	for id: String in Profile.offers:
 		_offer(id, row)
 	_m._gap(6)
-	_m._note("Commendations: %d.  Winning rounds brings them. A later version gives you something to spend them on, so they are worth keeping." % Profile.commendations, GOLD)
+	_m._note("Commendations: %d.  Winning rounds brings them, and they buy specialties: something new your soldier can do. You take one along." % Profile.commendations, GOLD)
 	var last := _m._row()
 	_m._button("Side: %s" % Sides.ALL[Settings.side].name, func() -> void:
 		Settings.side = Sides.other(Settings.side)
 		Settings.save()
 		show_offers(), false, last)
+	_specialty_button(last, show_offers)
 	_m._armory_button(last)
 	_m._button("Back", closed.emit, false, last)
 	_m.show()
+
+
+func _any_to_get() -> bool:
+	return Operation.table().specialties.any(func(r: Dictionary) -> bool: return Profile.can_get_specialty(r.id))
+
+
+func _specialty_button(into: Container, back: Callable) -> void:
+	var text := "Specialty: %s" % (Operation.row("specialties", Profile.specialty).name if Profile.specialty else "none")
+	if _any_to_get():
+		text = "Choose a free specialty" if Profile.specialties.is_empty() and Profile.seasoned else "New specialty"
+	_m._button(text, show_specialties.bind(back), _any_to_get(), into, false).name = "specialties"
+
+
+## What commendations buy, and which one goes along on the next operation.
+func show_specialties(back: Callable) -> void:
+	_m._screen = show_specialties.bind(back)
+	_m._clear()
+	_m._darken(.76, .76)
+	var free := Profile.seasoned and Profile.specialties.is_empty()
+	_m._title("Specialties", "Your first operation is done, so the first one is free. Pick any." if free else
+			"You take one along for a whole operation, and it always costs you something. You choose before the first round.")
+	var row := _m._row()
+	row.add_theme_constant_override("separation", 22)
+	for r: Dictionary in Operation.table().specialties:
+		_specialty(r, row, back)
+	_m._gap(6)
+	var note := "You have %s." % praise(Profile.commendations)
+	if not Profile.seasoned and Profile.specialties.is_empty():
+		note += " Play one operation to its end and your first specialty is free."
+	_m._note(note, GOLD)
+	_m._button("Back", back)
+	_m.show()
+
+
+func _specialty(r: Dictionary, into: Container, back: Callable) -> void:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	box.custom_minimum_size.x = 400
+	into.add_child(box)
+	var mine: bool = r.id in Profile.specialties
+	box.add_child(_m._label(r.name, 32, GOOD if mine else Color(.94, .95, .93)))
+	box.add_child(_words(r.blurb + _keys(r.id), 19, Color(.94, .95, .93), 400))
+	var cost := _words("Costs you: %s" % (r.cost[0].to_lower() + r.cost.substr(1)), 17, GOLD, 400)
+	cost.custom_minimum_size.y = 50  # two lines, so that the buttons are level
+	box.add_child(cost)
+	var price := Profile.specialty_price(r.id)
+	var taken: bool = Profile.specialty == r.id
+	var text := "Take it for free" if price == 0 else "Get it for %s" % praise(price)
+	if mine:
+		text = "Going along. Leave it behind" if taken else "Take it along"
+	var b := _m._button(text, func() -> void:
+		if mine:
+			Profile.take_specialty("" if taken else r.id)
+		elif Profile.get_specialty(r.id):
+			Sfx.play_ui("level_up", -8)
+		show_specialties(back), not mine and Profile.can_get_specialty(r.id), box, false)
+	b.name = r.id
+	b.disabled = not mine and not Profile.can_get_specialty(r.id)
+
+
+## What there is to look forward to, for the report.
+func _next_unlock() -> String:
+	if Profile.seasoned and Profile.specialties.is_empty():
+		var all: Array = Operation.table().specialties.map(func(r: Dictionary) -> String: return r.name)
+		return "Your first specialty is free: %s or %s." % [", ".join(all.slice(0, -1)), all[-1]]
+	var next := Profile.next_specialty()
+	if next == "":
+		return "You have every specialty there is so far. Commendations are kept for the next ones."
+	var missing := Profile.specialty_price(next) - Profile.commendations
+	var r := Operation.row("specialties", next)
+	return "Next specialty: %s. %s." % [r.name, "You can get it now" if missing <= 0 else "%s to go" % praise(missing)]
 
 
 func _offer(id: String, into: Container) -> void:
@@ -126,6 +198,8 @@ func show_stop(o: Operation, lost := false) -> void:
 		under = "You left round %d, so it counts as lost and brings no Supply." % o.results.size()
 	else:
 		under += "  It brought %d Supply%s." % [last.supply, _change(last.stake)]
+	if o.specialty:
+		under += "  You have the %s specialty along." % Operation.row("specialties", o.specialty).name
 	_m._title("%s: resupply" % o.title(), under)
 	var halves := _m._halves()
 	var left := halves[0]
@@ -188,6 +262,9 @@ func _keys(tool: String) -> String:
 	match tool:
 		"pouch": return ". %s throws smoke, %s a flash" % [KeyBindings.key("special"), KeyBindings.key("use")]
 		"plates": return ". %s fits one" % KeyBindings.key("plate")
+		"decoy": return ". Hold and let go %s to throw it" % KeyBindings.key("device")
+		"sapper": return ". %s lays one in front of you" % KeyBindings.key("device")
+		"spotter": return ". It happens by itself while you aim"
 	return ". Hold %s to aim it" % KeyBindings.key("airstrike")
 
 
@@ -225,7 +302,7 @@ func show_report(o: Operation) -> void:
 	_m._clear()
 	_m._darken(.80, .72)
 	var pay := o.payout()
-	_m._title("%s: report" % o.title(), "")
+	_m._title("%s: report" % o.title(), "Your specialty: %s." % Operation.row("specialties", o.specialty).name if o.specialty else "")
 	for i in o.results.size():
 		var r: Dictionary = o.results[i]
 		var plan: Array = Operation.row("operations", o.id).rounds[i]
@@ -247,11 +324,15 @@ func show_report(o: Operation) -> void:
 			words.add_child(_m._label("  ".join(parts), 16, DIM))
 	_m._gap(8)
 	_m._box.add_child(_m._label("+%s%s" % [praise(pay.commendations), ",  %s for %d Supply left" % [Money.text(pay.money), o.supply] if pay.money else ""], 28, GOLD))
-	_m._note("You have %s in all." % praise(Profile.commendations))
+	_m._box.add_child(_m._label("You have %s in all.  %s" % [praise(Profile.commendations), _next_unlock()], 20))
+	_m._box.add_child(_m._label("On the table next: %s." % ",  ".join(Profile.offers.map(func(id: String) -> String:
+		var next := Operation.row("operations", id)
+		return "%s (%s)" % [next.name, Operation.row("responses", next.known_for).name])), 18, DIM))
 	_m._gap(8)
+	_specialty_button(_m._box, show_report.bind(o))
 	_m._button("Choose the next operation", func() -> void:
 		Profile.close_operation()
-		opened.emit(), true)
+		opened.emit(), not _any_to_get())
 	_m._button("Main menu", func() -> void:
 		Profile.close_operation()
 		closed.emit())

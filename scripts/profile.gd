@@ -4,7 +4,7 @@ extends Node
 
 signal changed
 
-const FORMAT := 2  ## of the saved file; 1 had no operations
+const FORMAT := 3  ## of the saved file; 1 had no operations, 2 no specialties
 const SETTLED_KEPT := 60
 const START_GUN := "m4"
 const START_SIDEARM := "glock"
@@ -25,6 +25,9 @@ var rank_xp := 0  ## towards the player's own rank, not a gun's
 var feats := {}  ## badge id -> how often, or the most at once
 var shown: Array = []  ## badges others see, by id
 var commendations := 0
+var specialties: Array = []  ## owned, by id
+var specialty := ""  ## taken along on the next operation, or none
+var seasoned := false  ## has played an operation to its end, which brings the first specialty for free
 var offers: Array = []  ## operations to choose from, by id
 var operation: Operation  ## under way, or null
 var settled: Array = []  ## keys of what has been paid out, so that nothing is paid twice
@@ -57,6 +60,9 @@ func reset() -> void:
 	feats = {}
 	shown = []
 	commendations = 0
+	specialties = []
+	specialty = ""
+	seasoned = false
 	offers = Operation.offers([])
 	operation = null
 	settled = []
@@ -119,6 +125,13 @@ func load_from_disk() -> void:
 	operation = Operation.from(d.get("operation"))
 	if d.get("settled") is Array:
 		settled = d.settled.filter(func(key: Variant) -> bool: return key is String)
+	if d.get("specialties") is Array:
+		for id: Variant in d.specialties:
+			if Operation.row("specialties", id) and id not in specialties:
+				specialties.append(id)
+	if d.get("specialty") is String and d.specialty in specialties:
+		specialty = d.specialty
+	seasoned = d.get("seasoned") == true or int(d.get("format", 1)) == 2 and not settled.is_empty()
 
 
 ## Progress from before the guns had real names carries over to the gun that took each one's place.
@@ -143,7 +156,7 @@ func save() -> void:
 	f.store_string(JSON.stringify({"format": FORMAT, "money": money, "owned": owned, "equipped": equipped, "sidearm": sidearm, "xp": xp, "builds": builds,
 			"painted": painted, "gear": gear, "worn": worn, "throws": throws, "boosts": boosts,
 			"rank_xp": rank_xp, "feats": feats, "shown": shown,
-			"commendations": commendations, "offers": offers, "operation": operation.save() if operation else {}, "settled": settled}, " "))
+			"commendations": commendations, "specialties": specialties, "specialty": specialty, "seasoned": seasoned, "offers": offers, "operation": operation.save() if operation else {}, "settled": settled}, " "))
 	f.close()
 	DirAccess.rename_absolute(path + ".new", path)
 	changed.emit()
@@ -398,7 +411,7 @@ func earn(id: String, cash: int, gained_xp: int) -> Array:
 # --- Operations ---------------------------------------------------------------
 
 func start_operation(id: String) -> Operation:
-	operation = Operation.begin(id)
+	operation = Operation.begin(id, "%08x" % randi(), specialty)
 	save()
 	return operation
 
@@ -420,7 +433,42 @@ func keep_operation() -> void:
 		var pay := operation.payout()
 		if settle(operation.key, pay.money, pay.commendations):
 			offers = Operation.offers(offers, operation.id)
+			seasoned = seasoned or operation.played_out()
 	save()
+
+
+## What a specialty costs now: the first one is free after a whole operation.
+func specialty_price(id: String) -> int:
+	return 0 if seasoned and specialties.is_empty() else int(Operation.row("specialties", id).price)
+
+
+func can_get_specialty(id: String) -> bool:
+	return Operation.row("specialties", id) and id not in specialties and commendations >= specialty_price(id)
+
+
+## Buys a specialty and takes it along from the next operation on.
+func get_specialty(id: String) -> bool:
+	if not can_get_specialty(id):
+		return false
+	commendations -= specialty_price(id)
+	specialties.append(id)
+	return take_specialty(id)
+
+
+## Takes along one that is owned, or none with "".
+func take_specialty(id: String) -> bool:
+	if id and id not in specialties:
+		return false
+	specialty = id
+	save()
+	return true
+
+
+## The one to save for: the cheapest not owned, or "" once all are.
+func next_specialty() -> String:
+	var left: Array = Operation.table().specialties.filter(func(r: Dictionary) -> bool: return r.id not in specialties)
+	left.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.price < b.price)
+	return left[0].id if left else ""
 
 
 ## A round that was still going when the game was last closed is lost. Returns whether there was one.

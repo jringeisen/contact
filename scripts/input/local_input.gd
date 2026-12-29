@@ -212,6 +212,7 @@ func command(_delta: float) -> PlayerCommand:
 		c.special = _held("special") or (_held("use") and soldier.game.royale == null and not pouch)
 		c.flash = pouch and _held("use")
 		c.plate = _plate_queued
+		c.device = _held("device")
 		c.melee = _melee_queued
 		c.use = _use_queued
 		c.reward = _rewards.pop_front() if _rewards else 0

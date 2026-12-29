@@ -20,6 +20,7 @@ func _ready() -> void:
 	what_the_enemy_does()
 	resupply()
 	paid_once()
+	specialties()
 	coming_back()
 	damaged()
 	offers()
@@ -154,7 +155,52 @@ func paid_once() -> void:
 	check(Profile.operation == null and Profile.commendations == 2, "and is then gone")
 
 
+func specialties() -> void:
+	Profile.reset()
+	Profile.commendations = 1
+	check(Profile.specialty_price("decoy") == 2 and not Profile.get_specialty("decoy"), "before a whole operation, the first specialty has its price")
+	var o := Profile.start_operation("cold_iron")
+	o.finish(true, {"kills": 5})
+	o.give_up()
+	Profile.keep_operation()
+	check(not Profile.seasoned, "giving up does not make it free")
+	o = Profile.start_operation("high_water")
+	o.finish(false, {}, true)
+	o.go("safe")
+	o.finish(false, {}, true)
+	o.withdraw()
+	Profile.keep_operation()
+	check(not Profile.seasoned, "nor does leaving every round")
+	o = Profile.start_operation("long_night")
+	o.finish(false, {"kills": 5})
+	o.go("safe")
+	o.finish(false, {"kills": 5})
+	o.withdraw()
+	Profile.keep_operation()
+	check(Profile.seasoned and Profile.commendations == 1, "playing one to its end does, also without winning")
+	check(Profile.get_specialty("decoy") and Profile.commendations == 1 and Profile.specialty == "decoy", "it is taken for free, and goes along")
+	check(not Profile.get_specialty("sapper") and not Profile.get_specialty("decoy") and Profile.next_specialty() == "spotter", "the next one has to be paid for")
+	Profile.commendations = 5
+	check(Profile.get_specialty("sapper") and Profile.commendations == 3 and not Profile.get_specialty("sapper") and not Profile.get_specialty("nothing"), "with 2 commendations, once")
+	Profile.take_specialty("decoy")
+	o = Profile.start_operation("cold_iron")
+	Profile.take_specialty("sapper")
+	Profile.load_from_disk()
+	check(Profile.operation.specialty == "decoy" and Profile.specialty == "sapper" and Profile.specialties == ["decoy", "sapper"] and Profile.seasoned, "one under way keeps the one it began with, also after starting the game again")
+	check(not Profile.take_specialty("spotter") and Profile.take_specialty("") and Profile.specialty == "", "only owned ones go along, or none")
+	for old: Array in [['{"format": 2, "settled": ["a"], "commendations": 3}', true], ['{"format": 2, "commendations": 0}', false], ['{"format": 3, "settled": ["a"], "specialties": ["decoy", "decoy", 4, "wings"], "specialty": "sapper"}', false]]:
+		var f := FileAccess.open(Profile.path, FileAccess.WRITE)
+		f.store_string(old[0])
+		f.close()
+		Profile.load_from_disk()
+		check(Profile.seasoned == old[1], "whether the first is free is right for %s" % old[0].left(40))
+	check(Profile.specialties == ["decoy"] and Profile.specialty == "", "and names that cannot be are left out")
+	Profile.reset()
+	Profile.save()
+
+
 func coming_back() -> void:
+	Profile.commendations = 2
 	var o := Profile.start_operation("high_water")
 	o.finish(true, {"kills": 12, "far": 8})
 	o.buy("pouch")

@@ -55,6 +55,8 @@ static func throw_price(kind: String) -> int:
 
 
 static func fuse(kind: String) -> float:
+	if kind == "decoy":
+		return Operation.row("specialties", kind).fuse_s
 	return grenade(kind).fuse_s if grenade(kind) else Armory.equipment("frag").fuse_s
 
 

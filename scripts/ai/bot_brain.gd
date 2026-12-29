@@ -64,6 +64,8 @@ var _post: ControlPoint  ## the point it is going to, or standing on
 var _press := false  ## keeps going there while shooting at the enemy now in sight
 var _smoked := 0.0  ## time left firing into smoke that an enemy has just gone behind
 var _guard := 0.0  ## time it stays on one that is already safe
+var _lure: Devices.Decoy  ## taken for an enemy, and being looked for
+var _seen_through: Devices.Decoy  ## found to be nobody
 var _routes := 0  ## Level.routes when it last chose its way
 var _rng := RandomNumberGenerator.new()
 
@@ -103,24 +105,45 @@ func reset() -> void:
 	_storming = false
 	_post = null
 	_smoked = 0.0
+	_lure = null
 
 
 ## The match tells bots about gunfire they could hear.
 func hear(at: Vector3, from_team: int, reach := WeaponStats.HEARD_FROM) -> void:
-	if from_team == me.state.team or _visible or me.global_position.distance_to(at) > reach * game.level.hush(game.tick):
+	if from_team == me.state.team or _visible or _lure or me.global_position.distance_to(at) > reach * game.level.hush(game.tick):
 		return
 	_last_known = at
 	_lost_for = 0.0
 	_repath = minf(_repath, 0.3)
 
 
+## A decoy fires. It goes to look, past other shots, until it is there, sees someone or is hurt.
+func fooled_by(d: Devices.Decoy, reach: float) -> void:
+	if d.by.state.team == me.state.team or d == _seen_through or _visible or me.global_position.distance_to(d.at) > reach * game.level.hush(game.tick):
+		return
+	if _lure != d:
+		_lure = d
+		_flank = Vector3.INF
+		_flank_considered = true
+		_repath = minf(_repath, .3)
+	_last_known = d.at
+	_lost_for = 0.0
+
+
 func hurt_from(at: Vector3) -> void:
+	_lure = null
 	if not _visible:
 		_last_known = at
 		_lost_for = 0.0
 
 
 func command(delta: float) -> PlayerCommand:
+	if _lure and (_visible or game.tick >= _lure.ends or me.global_position.distance_to(_lure.at) < 4.0):
+		if not _visible:
+			_seen_through = _lure
+			_lost_for = 99.0
+			_repath = 0.0
+		_lure = null
 	_think -= delta
 	if _think <= 0.0:
 		_think = 0.15
@@ -847,6 +870,8 @@ func _worth_chasing() -> bool:
 		return true
 	if _needed_here():
 		return false
+	if _lure:
+		return true
 	var reach: float = Tuning.points().bot_chase_reach
 	return _last_known.distance_to(me.global_position) < reach or (_post != null and _last_known.distance_to(_post.at) < reach) or _much_higher(_last_known)
 
