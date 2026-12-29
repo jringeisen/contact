@@ -237,6 +237,7 @@ func _bots() -> void:
 		other.state.alive = false
 		s.state.alive = false
 		bot.spawn(w.from + Vector3(0, .05, 0), 0)
+		brain._survey = LevelSurvey.of(level)
 		brain._way = w
 		brain._way_time = 0.0
 		var n := 0
