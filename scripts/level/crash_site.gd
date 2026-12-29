@@ -75,6 +75,7 @@ func _build() -> void:
 		_ruin(_at(s, 22, -28.5))
 		_spawn_end(s)
 		_streets(s)
+		_clutter(s)
 	_crash()
 
 
@@ -162,7 +163,7 @@ func _front(xf: Transform3D, wide: float, tall: float, mat: Material, n: int) ->
 		k += 1
 		x += 2.7
 	if n % 3 == 1:  # an air conditioner with its stain
-		_put(pale, xf, wide / 2 - 1.3, 2.75, -.22, Vector3(.85, .55, .4), false)
+		_furnish("aircon", xf, wide / 2 - 1.3, 2.75, -.2, 180, "", Vector3(1.0, .55, .36))
 	if n % 4 == 2:
 		b.cylinder(teal, xf * Transform3D(Basis.IDENTITY, Vector3(wide * .2, tall + .85, 2.6)), .62, 1.4, false, 14)
 
@@ -247,13 +248,14 @@ func _corner_house(xf: Transform3D, mat: Material) -> void:
 	_put(steel, xf, -.2, top + .92, -2.62, Vector3(3.9, .05, .05))
 	# Half a wall inside, a table and a cupboard.
 	_put(mat, xf, .6, 0, .3, Vector3(.2, 2.5, 2.9))
-	_put(wood, xf, -2.6, .72, 2.4, Vector3(1.8, .07, .9))
-	_put(wood, xf, -2.6, 0, 2.4, Vector3(1.5, .72, .08))
-	_put(wood, xf, 4.4, 0, 3.0, Vector3(.6, 1.9, 1.3))
+	_table(xf, -2.6, 2.4)
+	_furnish("stool", xf, -1.4, 0, 2.9, 30, "wood")
+	_furnish("cupboard", xf, 4.45, 0, 3.0, -90, "wood", Vector3(1.3, 1.95, .6))
+	_furnish("jar", xf, 4.5, 0, 1.9, 0, "hard")
 	_put(cloth[0], xf, 2.8, .012, 1.0, Vector3(2.4, .012, 1.6), false)
 	# On the roof: a water tank, a dish and washing.
 	b.cylinder(teal, xf * Transform3D(Basis.IDENTITY, Vector3(3.6, top + .75, -3.1)), .62, 1.5, true, 16)
-	_put(pale, xf, -3.7, top, 2.9, Vector3(1.0, .8, .7))
+	_cooler(xf, -3.7, top, 2.9, Vector3(1.0, .8, .7))
 	_dish(xf * Transform3D(Basis(Vector3.UP, .6), Vector3(4.2, top + PARAPET, 3.9)))
 	b.bar(steel, xf * Vector3(-4.6, top + 1.75, -1.6), xf * Vector3(4.6, top + 1.75, -1.6), .015)
 	for i in 4:
@@ -272,17 +274,23 @@ func _garage(xf: Transform3D, mat: Material) -> void:
 	_flat_roof(mat, xf, HX, HZ, [], [["n", 7.0, 9.4]])
 	_car(xf * Transform3D(Basis(Vector3.UP, PI / 2 + .1), Vector3(.2, 0, .1)), rust, true)
 	_put(wood, xf, -2.6, 0, 3.9, Vector3(3.4, .95, .7))
-	_put(steel, xf, 3.9, 0, -3.9, Vector3(1.6, 1.8, .6))
+	_furnish("tool_chest", xf, -3.6, .95, 3.95, 180, "metal")
+	_furnish("jerrycan", xf, -1.6, .95, 3.95, 70, "metal")
+	_furnish("jerrycan", xf, -1.35, .95, 3.9, 100, "metal")
+	for x: float in [3.5, 4.3]:  # shelves full of boxes
+		props.put("metal_rack", xf * Transform3D(Basis.from_scale(Vector3(.8, 1.8, .6) / Props.size("metal_rack")), Vector3(x, 0, -3.9)))
+		for y: float in [.34, .82, 1.3]:
+			props.fill("carton", xf * Transform3D(Basis.IDENTITY, Vector3(x, y, -3.9)), Vector3(.7, .36, .5))
+	b.solid("metal", xf * Transform3D(Basis.IDENTITY, Vector3(3.9, .9, -3.9)), Vector3(1.6, 1.8, .6))
 	for d: Array in [[-4.8, 3.8, teal], [-4.7, 3.1, dark_paint], [4.8, -2.6, rust]]:
 		_drum_at(xf, d[0], d[1], d[2])
 	for x: float in [4.9, 4.3]:  # tyres
-		for y in 4:
-			b.cylinder(dark_paint, xf * Transform3D(Basis.IDENTITY, Vector3(x, .11 + y * .21, 3.9 - (x - 4.3) * .3)), .33, .2, false, 14)
-	b.solid("wood", xf * Transform3D(Basis.IDENTITY, Vector3(4.6, .42, 3.8)), Vector3(1.2, .84, .7))
+		var foot := xf * Vector3(x, 0, 3.9 - (x - 4.3) * .3)
+		_tyres(foot.x, foot.z, 5)
 	# A crate behind it, to climb to the roof from.
 	_crate_at(xf, 2.7, -5.4, 1.35)
-	_put(pale, xf, -3.4, FLOOR_H + SLAB, -2.0, Vector3(1.2, .85, .8))
-	_put(pale, xf, 2.2, FLOOR_H + SLAB, 1.6, Vector3(1.6, .95, 1.0))
+	_cooler(xf, -3.4, FLOOR_H + SLAB, -2.0, Vector3(1.2, .85, .8))
+	_cooler(xf, 2.2, FLOOR_H + SLAB, 1.6, Vector3(1.6, .95, 1.0))
 
 
 ## A row of shops with a doorway through the middle, open to the square and the street.
@@ -297,11 +305,17 @@ func _shops(xf: Transform3D, mat: Material) -> void:
 	_flat_roof(mat, xf, HX, HZ, [], [["s", 6.2, 8.8], ["n", 11.0, 12.6]])
 	_put(mat, xf, 1.2, 0, -1.2, Vector3(.2, FLOOR_H, 3.4))
 	_put(wood, xf, -2.4, 0, .6, Vector3(3.0, 1.0, .6))
-	_put(wood, xf, -6.5, 0, -1.3, Vector3(.5, 1.9, 2.4))
+	for z: float in [-1.9, -.7]:
+		_furnish("cupboard", xf, -6.55, 0, z, 90, "wood", Vector3(1.2, 1.95, .55))
+	for g: Array in [["basket", -3.4, 20], ["jar", -2.7, 0], ["pan", -1.9, 40], ["pot", -1.4, 0]]:
+		_furnish(g[0], xf, g[1], 1.0, .6, g[2], "")
 	_put(wood, xf, 5.0, 0, .2, Vector3(2.4, 1.0, .6))
-	_put(wood, xf, 3.8, 0, -2.6, Vector3(3.4, 1.9, .45))
-	_put(pale, xf, -5.2, top, -1.4, Vector3(1.4, .95, 1.0))
-	_put(pale, xf, 5.2, top, .8, Vector3(1.1, .85, .8))
+	for x: float in [2.67, 3.8, 4.93]:
+		_furnish("shelves", xf, x, 0, -2.6, -90, "wood", Vector3(.45, 1.9, 1.13))
+	for g: Array in [["carton", 4.2, 10], ["pan", 5.0, 0], ["basket", 5.7, 80]]:
+		_furnish(g[0], xf, g[1], 1.0, .2, g[2], "")
+	_cooler(xf, -5.2, top, -1.4, Vector3(1.4, .95, 1.0))
+	_cooler(xf, 5.2, top, .8, Vector3(1.1, .85, .8))
 	b.cylinder(teal, xf * Transform3D(Basis.IDENTITY, Vector3(-3.0, top + .7, -2.1)), .6, 1.4, true, 16)
 	_dish(xf * Transform3D(Basis(Vector3.UP, -.5), Vector3(6.4, top + PARAPET, -2.6)))
 	# Awnings over the square, on poles.
@@ -351,11 +365,13 @@ func _street_house(xf: Transform3D, mat: Material) -> void:
 		"e": [[2.4, 3.8, 0.0, 2.3]]})
 	_flat_roof(mat, xf, HX, HZ, [], [["s", 7.4, 9.4]])
 	_put(mat, xf, 0, 0, -1.4, Vector3(.2, 2.5, 5.0))
-	_put(wood, xf, 2.7, .72, 1.6, Vector3(1.8, .07, .9))
-	_put(wood, xf, 2.7, 0, 1.6, Vector3(1.5, .72, .08))
-	_put(cloth[1], xf, -2.6, 0, -2.6, Vector3(2.0, .45, 1.0))
+	_table(xf, 2.7, 1.6)
+	_furnish("stool", xf, 2.3, 0, 2.5, 10, "wood")
+	_furnish("bed", xf, -2.6, 0, -3.3, 0, "wood")
+	_furnish("cupboard", xf, 4.4, 0, -2.6, -90, "wood")
+	_furnish("jar", xf, -4.4, 0, -3.4, 0, "hard")
 	_crate_at(xf, 3.4, HZ + .95, 1.3)
-	_put(pale, xf, -2.8, FLOOR_H + SLAB, .6, Vector3(1.3, .9, .9))
+	_cooler(xf, -2.8, FLOOR_H + SLAB, .6, Vector3(1.3, .9, .9))
 	b.cylinder(teal, xf * Transform3D(Basis.IDENTITY, Vector3(-.6, FLOOR_H + SLAB + .7, -2.4)), .6, 1.4, true, 16)
 
 
@@ -561,6 +577,93 @@ func _berm(line: PackedVector3Array, wide: float, high: float) -> void:
 
 # --- Props --------------------------------------------------------------------
 
+## A photographed object at x, y, z of `xf`. `yaw` in degrees; at 0 its front is towards +z.
+func _furnish(name: String, xf: Transform3D, x: float, y: float, z: float, yaw: float, kind: String, size := Vector3.ZERO) -> void:
+	_place(name, xf * Transform3D(Basis(Vector3.UP, deg_to_rad(yaw)), Vector3(x, y, z)), kind, size)
+
+
+## Two outdoor units of an air conditioner, back to back.
+func _cooler(xf: Transform3D, x: float, y: float, z: float, size: Vector3) -> void:
+	for back: float in [0.0, 180.0]:
+		_furnish("aircon", xf, x, y, z + (-size.z if back else size.z) / 4, back, "", Vector3(size.x, size.y, size.z / 2))
+	b.solid("metal", xf * Transform3D(Basis.IDENTITY, Vector3(x, y + size.y / 2, z)), size)
+
+
+## A table with a crate kept under it.
+func _table(xf: Transform3D, x: float, z: float) -> void:
+	props.put("table", xf * Transform3D(Basis.from_scale(Vector3(1.8, .79, .9) / Props.size("table")), Vector3(x, 0, z)))
+	b.solid("wood", xf * Transform3D(Basis.IDENTITY, Vector3(x, .755, z)), Vector3(1.8, .07, .9))
+	_stack("crate_small", xf * Transform3D(Basis.IDENTITY, Vector3(x, 0, z)), Vector3(1.2, .6, .4))
+	_furnish("jar", xf, x + .5, .79, z + .1, 0, "")
+	_furnish("pan", xf, x - .3, .79, z - .1, 50, "")
+
+
+## Things standing about, against walls and in nooks: doors, windows and the ways through stay clear.
+func _clutter(s: float) -> void:
+	var here := _at(s, 0, 0)
+	var put := func(name: String, x: float, z: float, yaw: float, kind: String, y := 0.0) -> void:
+		_furnish(name, here, x, y, z, yaw, kind)
+	var tyres := func(x: float, z: float, count: int) -> void:
+		_tyres(x * s, z * s, count)
+	# Round the corner house and the garage.
+	put.call("bench", -24.1, -4.05, 0, "wood")
+	put.call("jar", -23.1, -4.05, 0, "hard")
+	put.call("bin", -28.0, -13.98, 180, "metal")
+	put.call("rubbish", -29.35, -14.0, 40, "dirt")
+	put.call("jar", -29.4, -5.2, 0, "hard")
+	put.call("pot", -29.4, -5.6, 0, "hard")
+	tyres.call(24.4, -4.0, 3)
+	put.call("jerrycan", 23.8, -4.1, 20, "metal")
+	put.call("bin", 29.2, -4.0, 0, "metal")
+	put.call("compressor", 30.55, -12.2, 0, "metal")
+	put.call("gas", 30.4, -10.8, 0, "metal")
+	# Round the shops.
+	put.call("carton", -14.4, -19.95, 5, "wood")
+	put.call("carton", -14.4, -19.95, 25, "wood", .34)
+	put.call("carton", -13.9, -20.0, -10, "wood")
+	put.call("bin", -8.5, -20.0, 180, "metal")
+	put.call("rubbish", -7.3, -19.95, 0, "dirt")
+	put.call("basket", -12.4, -13.1, 0, "wood")
+	put.call("basket", -11.9, -13.12, 15, "wood")
+	put.call("jar", -11.4, -13.1, 0, "hard")
+	put.call("pot", -6.9, -13.1, 0, "hard")
+	put.call("pot", -6.5, -13.12, 0, "hard")
+	# In the garden.
+	put.call("bucket", 7.35, -16.6, 30, "wood")
+	put.call("jar", 8.0, -13.8, 0, "hard")
+	put.call("jar", 8.35, -13.85, 0, "hard")
+	put.call("pot", 8.75, -13.8, 0, "hard")
+	put.call("pot", 17.5, -20.1, 0, "hard")
+	put.call("jar", 17.1, -20.15, 0, "hard")
+	# Along the street.
+	put.call("bench", -22.0, -24.5, 0, "wood")
+	put.call("pot", -21.1, -24.55, 0, "hard")
+	put.call("bin", -5.8, -32.5, 0, "metal")
+	put.call("crate_military", 8.6, -32.55, 0, "wood")
+	put.call("crate_military", 8.6, -32.55, 6, "wood", .45)
+	tyres.call(-13.6, -32.5, 4)
+	put.call("chair", 23.2, -32.3, 35, "wood")
+	put.call("stool", 24.3, -32.1, 10, "wood")
+	# At the edge behind the spawn. The backs of the houses stay clear, to run along.
+	put.call("bin", -47.5, 15.2, 90, "metal")
+	put.call("rubbish", -47.5, 16.5, 0, "dirt")
+	put.call("generator", -47.4, 2.0, 90, "metal")
+	put.call("jerrycan", -47.5, 2.9, 10, "metal")
+	put.call("cabinet", -47.6, -7.6, 90, "metal")
+	put.call("bench", -47.6, 25.4, 90, "wood")
+	put.call("basket", -47.6, 26.4, 10, "wood")
+	put.call("crate_green", -47.3, -25.6, 90, "wood")
+	put.call("crate_green", -47.3, -25.6, 94, "wood", .29)
+	put.call("bin", -47.5, -19.6, 90, "metal")
+	put.call("table", -47.2, -12.6, 90, "wood")
+	put.call("basket", -47.2, -12.2, 0, "", .96)
+	put.call("jar", -47.2, -13.0, 0, "", .96)
+	tyres.call(-47.5, 20.2, 4)
+	var car := here * Transform3D(Basis(Vector3.UP, .05), Vector3(-46.7, 0, 10.6))
+	props.put("car", car)
+	b.solid("metal", car.translated(Vector3.UP * .42), Vector3(1.7, .84, 4.25))
+	b.solid("metal", car.translated(Vector3.UP * 1.05), Vector3(1.4, .62, 2.1))
+
 func _crate_at(xf: Transform3D, x: float, z: float, s: float) -> void:
 	var at := xf * Vector3(x, 0, z)
 	_crate(at.x, 0, at.z, s, x * .37)
@@ -586,6 +689,8 @@ func _rubble(xf: Transform3D, r: float, mat: Material) -> void:
 		var size := Vector3(_rng.randf_range(.3, .85), _rng.randf_range(.15, .4), _rng.randf_range(.3, .6)) * (1.25 - d / r * .5)
 		var at := Vector3(cos(a) * d, maxf(.08, (1 - d / r) * r * .5), sin(a) * d)
 		b.box([mat, mat, dark_concrete][i % 3], xf * Transform3D(Basis.from_euler(Vector3(_rng.randf_range(-.5, .5), a, _rng.randf_range(-.5, .5))), at), size, false)
+	for i in 3:
+		props.put("boulder", xf * Transform3D(Basis(Vector3.UP, i * 2.3 + r), Vector3(cos(i * 2.1) * r * .75, -.12, sin(i * 2.1) * r * .75)).scaled_local(Vector3.ONE * (.6 + .12 * i)))
 	b.solid("hard", xf * Transform3D(Basis.IDENTITY, Vector3(0, r * .24, 0)), Vector3(r * 1.35, r * .55, r * 1.35))
 
 
@@ -613,8 +718,10 @@ func _stall(xf: Transform3D, k: int) -> void:
 	_put(wood, xf, 0, .82, 0, Vector3(2.7, .06, 1.1))
 	_put(wood, xf, 0, 0, -.42, Vector3(2.6, .82, .07))
 	_put(wood, xf, 0, 0, .42, Vector3(2.6, .82, .07))
-	for i in 4:
-		_put([wood, cloth[(i + k) % 3], wood, dark_paint][i], xf, -.95 + i * .63, .88, .05 * (i % 2), Vector3(.5, .16 + .06 * (i % 3), .7), false)
+	var goods: Array = [[["basket", -1.1, .25], ["basket", -1.1, -.2], ["pan", -.6, .2], ["pan", -.55, -.22], ["jar", -.1, .2], ["jar", .1, -.15], ["pot", .45, .3], ["pot", .5, -.05], ["basket", .95, .1]],
+			[["carton", -1.0, .05], ["pot", -.5, .3], ["pot", -.45, -.05], ["pot", -.5, -.35], ["basket", .0, .2], ["basket", .05, -.2], ["jar", .5, .1], ["carton", 1.0, .0]]][k]
+	for g: Array in goods:
+		_furnish(g[0], xf, g[1], .88, g[2], g[1] * 70 + 90, "")
 	for x: float in [-1.3, 1.3]:
 		for z: float in [-.7, .7]:
 			_put(wood, xf, x, 0, z, Vector3(.06, 2.2 + .2 * signf(z), .06), false)

@@ -337,64 +337,6 @@ func _midfield() -> void:
 
 
 # --- Photographed objects ----------------------------------------------------
-# What they replace had the same solid parts, so the cover is as it was.
-
-## A box full of `name`, as solid and as large as the box.
-func _stack(name: String, at: Transform3D, size: Vector3) -> void:
-	props.fill(name, at, size)
-	var middle := at.translated_local(Vector3.UP * size.y / 2)
-	b.solid("wood", middle, size)
-	b.shade(wood, middle, size * .94)
-
-
-func _crate(x: float, y: float, z: float, s: float, yaw: float) -> void:
-	_stack("crate_small" if s < 1.05 else "crate", Transform3D(Basis(Vector3.UP, yaw), Vector3(x, y, z)), Vector3.ONE * s)
-
-
-func _barrier(x: float, z: float, yaw: float) -> void:
-	var base := Transform3D(Basis(Vector3.UP, yaw), Vector3(x, 0, z))
-	var name := "barrier_striped" if (roundi(absf(x)) + roundi(absf(z))) % 3 == 0 else "barrier"
-	var by := Vector3(1.49, 1.0, .62) / Props.size(name)
-	for end: float in [-1.0, 1.0]:
-		props.put(name, base * Transform3D(Basis(Vector3.UP, PI if end < 0 else 0.0) * Basis.from_scale(by), Vector3(end * .75, 0, 0)), false)
-	for part: Array in [[.12, .24, .62], [.32, .2, .42], [.7, .6, .24]]:
-		var at := base * Transform3D(Basis.IDENTITY, Vector3(0, part[0], 0))
-		b.solid("hard", at, Vector3(3.0, part[1], part[2]))
-		b.shade(concrete, at, Vector3(2.9, part[1], part[2] * .9))
-
-
-func _drum(x: float, z: float, mat: Material) -> void:
-	var name: String = "drum_red" if mat == yellow else ["drum_blue", "drum"][roundi(absf(x) * 10) % 2]
-	var xf := Transform3D(Basis(Vector3.UP, x + z), Vector3(x, 0, z))
-	props.put(name, xf.scaled_local(Vector3(.59, .89, .59) / Props.size(name)))
-	var s := CylinderShape3D.new()
-	s.radius = .29
-	s.height = .88
-	b.shape("metal", Transform3D(Basis.IDENTITY, Vector3(x, .44, z)), s)
-
-
-## One thing, or a pile of `count`, with a box round it that is solid. `yaw` in degrees; at 0 its front is towards +z.
-func _thing(name: String, x: float, y: float, z: float, yaw: float, kind: String, count := 1, casts := true) -> void:
-	var size := Props.size(name)
-	var turn := Basis(Vector3.UP, deg_to_rad(yaw))
-	for i in count:
-		var askew := Basis(Vector3.UP, sin(i * 2.4 + x) * .12 if i else 0.0)
-		props.put(name, Transform3D(turn * askew, Vector3(x, y + i * size.y * .97, z)), casts)
-	var tall := size.y * (1 + (count - 1) * .97)
-	b.solid(kind, Transform3D(turn, Vector3(x, y + tall / 2, z)), Vector3(size.x * .94, tall, size.z * .94))
-
-
-## Tyres lying on each other.
-func _tyres(x: float, z: float, count: int) -> void:
-	for i in count:
-		var lying := Basis(Vector3.UP, i * 1.3 + z) * Basis(Vector3.RIGHT, PI / 2)
-		# Its foot is at the rim: once it lies down, half its width is below the middle.
-		props.put("tyre", Transform3D(lying, Vector3(x, .083 + i * .16, z) - lying * Vector3(0, .3, 0)))
-	var s := CylinderShape3D.new()
-	s.radius = .29
-	s.height = .16 * count
-	b.shape("dirt", Transform3D(Basis.IDENTITY, Vector3(x, s.height / 2, z)), s)
-
 
 ## Things standing about. They keep to nooks and the ends of things: the lanes, windows, doors and
 ## the long walls to run along stay clear. The same on both sides, so neither team gains by it.

@@ -117,11 +117,11 @@ Every level is drawn with photographed surfaces and light that was worked out be
 
 ## Photographed objects
 
-Kestrel Yard's crates, barrels, barriers and clutter are photographed objects from Poly Haven (CC0). The other levels still use the plain ones built from boxes in `level.gd`.
+The crates, barrels, barriers, furniture, market goods and clutter in the levels are photographed objects from Poly Haven (CC0).
 
 - `tools/make_props.py` lists them. It downloads each one, thins it out (a concrete barrier goes from 61,000 triangles to 900) and writes `models/props/`. It needs `pillow`, Node, and a folder with `@gltf-transform/core` and `meshoptimizer` in `NODE_MODULES`. Run `godot --headless --import` afterwards.
 - A level draws them with `props` (`scripts/level/props.gd`): `put` for one, `fill` for a box full of them. Equal ones that stand near each other are drawn in one go. They take the baked light like everything else.
-- `Props` only draws. The level adds what is solid with `b.solid`, and for a `fill` also `b.shade`, a box that casts the shadow. `KestrelYard._thing` does both for a single object or a pile.
+- `Props` only draws. The level adds what is solid with `b.solid`, and for a `fill` also `b.shade`, a box that casts the shadow. `Level._thing` does both for a single object or a pile, `_place` for one stretched to a size, and `_stack` for a box full.
 - What replaces an older object has the same solid parts, so cover is as it was. New things keep to nooks: lanes, windows, doors and walls to run along stay clear, and both halves are the same. Run `map` after moving any.
 
 ## Ladders

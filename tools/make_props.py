@@ -29,6 +29,17 @@ PROPS = {
     "jerrycan": ("metal_jerrycan_green", 1000, 512), "gas": ("propane_tank", 900, 512),
     "hand_truck": ("hand_truck", 1500, 512), "desk": ("metal_office_desk", 900, 1024),
     "chair": ("plastic_monobloc_chair_01", 900, 512), "tool_chest": ("metal_tool_chest", 1500, 512),
+    # A town.
+    "table": ("painted_wooden_table", 600, 1024), "bench": ("painted_wooden_bench", 630, 512),
+    "cupboard": ("painted_wooden_cabinet_02", 966, 1024), "shelves": ("wooden_display_shelves_01", 1200, 1024),
+    "stool": ("painted_wooden_stool", 676, 512), "bed": ("vintage_day_bed", 1600, 1024),
+    "basket": ("wicker_basket_02", 700, 512),
+    "pot": ("planter_pot_clay", 500, 512), "jar": ("antique_ceramic_vase_01", 700, 512), "pan": ("brass_pot_01", 500, 512),
+    "bucket": ("wooden_bucket_01", 700, 512), "boulder": ("namaqualand_boulder_05", 700, 1024),
+    # A building site.
+    "bin": ("metal_trash_can", 1500, 512), "welder": ("portable_welding_cart", 3000, 1024),
+    "compressor": ("old_military_compressor", 4500, 1024), "cart": ("industrial_storage_cart", 5000, 1024),
+    "ladder": ("wooden_ladder_02", 900, 512), "metal_rack": ("worn_metal_rack", 1200, 1024),
 }
 
 
