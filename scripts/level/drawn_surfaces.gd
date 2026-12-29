@@ -24,7 +24,7 @@ func _init(level: Level) -> void:
 	var room := AABB(Vector3(-level.half.x, -2, -level.half.y), Vector3(level.half.x * 2, level.lid + 12, level.half.y * 2)).grow(2)
 	var known := {}  # mesh -> TriangleMesh
 	for n: GeometryInstance3D in level.find_children("*", "GeometryInstance3D", true, false):
-		if n.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY or n.is_in_group("overlay") or not n.visible:
+		if n.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY or n.is_in_group("overlay") or not n.visible or (level.train and level.train.is_ancestor_of(n)):
 			continue
 		if n is MeshInstance3D and n.mesh:
 			_add(n.mesh, n.global_transform, n.get_active_material(0), room, known)

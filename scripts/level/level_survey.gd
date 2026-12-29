@@ -90,7 +90,7 @@ func _measure(tree: SceneTree, space: PhysicsDirectSpaceState3D, map: RID) -> bo
 		while z <= edge.y:
 			var at := NavigationServer3D.map_get_closest_point(map, Vector3(x, .1, z))
 			z += STEP
-			if Vector2(at.x - x, at.z - z + STEP).length() > .5 or at.y > .5:
+			if Vector2(at.x - x, at.z - z + STEP).length() > .5 or at.y > .5 or (_level.train and _level.train.on_track(at)):
 				continue
 			var s := Spot.new()
 			s.at = Vector3(at.x, 0.05, at.z)

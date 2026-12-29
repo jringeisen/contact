@@ -6,6 +6,7 @@ const ALL := {
 	"kestrel": {"name": "Kestrel Yard", "about": "Rail freight yard in a quarry", "script": preload("res://scripts/level/kestrel_yard.gd")},
 	"crash": {"name": "Talon Down", "about": "Helicopter crash in a desert town", "script": preload("res://scripts/level/crash_site.gd")},
 	"crane": {"name": "Kingpost", "about": "Building site round a crane to climb", "script": preload("res://scripts/level/crane_site.gd")},
+	"nightjar": {"name": "Nightjar Junction", "about": "Night rail yard with a train running through", "script": preload("res://scripts/level/night_yard.gd")},
 }
 
 

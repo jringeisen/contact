@@ -2,6 +2,7 @@ extends Node3D
 ## Stills of a level with nobody in it, from any place.
 ## Run: LEVEL=crash godot --path . --resolution 960x540 res://tests/look.tscn -- <folder> [name=x,y,z>x,y,z[@fov] ...]
 ## Each view goes from the first point towards the second. `plan` looks straight down on everything.
+## In a level with a train, TRAIN=<z> puts its front there.
 
 
 func _ready() -> void:
@@ -16,6 +17,10 @@ func _ready() -> void:
 	cam.make_current()
 	for i in 3:
 		await get_tree().process_frame
+	if level.train and OS.get_environment("TRAIN"):
+		var to := float(OS.get_environment("TRAIN"))
+		var way := level.train.way(0)
+		level.train.be(level.train.starts(0) + (to * way + level.train.edge) / Train.SPEED * 60.0, 0)
 	RenderingServer.render_loop_enabled = true
 	for a: String in args.slice(1):
 		cam.projection = Camera3D.PROJECTION_PERSPECTIVE

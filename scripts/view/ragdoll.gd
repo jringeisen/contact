@@ -344,6 +344,10 @@ static func blow(victim: Soldier, killer: Soldier, headshot: bool, how: String) 
 			away = Vector3.UP
 		var strength := remap(clampf(away.length(), 1.0, 7.0), 1.0, 7.0, 4.6, 1.8)
 		return [(away.normalized() + Vector3.UP * .2).normalized() * strength, "grenade", blast]
+	var train: Train = victim.game.level.train
+	if how == "train" and train:
+		var ahead := train.way_at(victim.game.now())
+		return [(ahead + Vector3.UP * .25 + Vector3.RIGHT * signf(victim.global_position.x - train.x) * .35).normalized() * 6.5, "grenade", chest - ahead]
 	var push := chest - killer.eye()
 	push.y *= .4
 	push = push.normalized() if killer != victim and push.length() > .1 else Vector3.ZERO

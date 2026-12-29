@@ -37,7 +37,7 @@ func _ready() -> void:
 	var missing := 0
 	for body in level.find_children("*", "StaticBody3D", true, false):
 		var kind: String = body.get_meta("surface", "hard")
-		if not ResourceLoader.exists("res://audio/step_%s0.wav" % ("" if kind == "hard" else kind + "_")):
+		if kind != "air" and not ResourceLoader.exists("res://audio/step_%s0.wav" % ("" if kind == "hard" else kind + "_")):
 			print("FAIL  no footstep sound for ", kind)
 			missing += 1
 	var survey := LevelSurvey.of(level)

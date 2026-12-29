@@ -309,10 +309,20 @@ def launcher():
     save("rocket_in", dense(mix((fade(slide, .1, .05), .3, 0), (home, 1, .46)), .2), -18, .1)
 
 
+# ---- The train in Nightjar Junction: RED's Trains page, and Bells, Horns, Whistles for the crossing. --
+
+def train():
+    # Six strokes, .565 s apart, before anything else is heard in the recording.
+    save("train_bell", loop(band(cut("R04-63", .57, 6 * .565 + .12), 900), .12), -15, 0)
+    save("train_horn", band(cut("R20-24", 10.02, 1.95), 90), -7, .25, .02)
+    save("train_wheels", loop(dense(band(cut("R16-20", 3.0, 13.0), 60), .15), 1.0), -11, 0)
+    save("train_engine", loop(band(cut("R29-12", 2.0, 9.0, None, .72), 35, 900), .8), -11, 0)
+
+
 if __name__ == "__main__":
     for path in Path(sys.argv[1]).rglob("*.wav"):
         key = path.stem.split("__")[-1]
         _files[key[:6] if key[0] == "R" and key[3:4] == "-" else key] = path
-    part = {"guns": guns, "handling": handling, "steps": steps, "world": world, "launcher": launcher}
+    part = {"guns": guns, "handling": handling, "steps": steps, "world": world, "launcher": launcher, "train": train}
     for name in sys.argv[2:] or part:
         part[name]()

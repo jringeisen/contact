@@ -144,6 +144,8 @@ func command(delta: float) -> PlayerCommand:
 	if _way == null and _cover == null and _smoked <= 0.0 and me.state.blind <= SEES_AGAIN:
 		_use_grenade(c, delta)
 	_flee_grenades(c)
+	if game.level.train:
+		_mind_train(c)
 	c.jump_held = _hold_jump > 0.0
 	c.yaw = _yaw
 	c.pitch = _pitch
@@ -277,6 +279,50 @@ func _flee_grenades(c: PlayerCommand) -> void:
 			return
 
 
+## Keeps off the track while a train is coming, and gets off it in time.
+func _mind_train(c: PlayerCommand) -> void:
+	const CLEAR := 2.05  # metres from the middle of the track
+	var train := game.level.train
+	var here := me.global_position
+	var off := here.x - train.x
+	if here.y > Wagons.TOP or absf(off) > 5.0:
+		return
+	var due := train.due(here.z, game.tick)
+	if due > 3.2:
+		return
+	var turn := Basis(Vector3.UP, _yaw)
+	if absf(off) < CLEAR:
+		if due > 2.4:
+			return
+		var out := signf(me.velocity.x) if absf(me.velocity.x) > 1.5 and due > .6 else (signf(off) if off else 1.0)
+		var local := turn.inverse() * Vector3(out, 0, 0)
+		c.move = Vector2(local.x, -local.z)
+		c.sprint = false
+		c.slide = false
+		c.crouch = false
+		return
+	var way := turn * Vector3(c.move.x, 0, -c.move.y)
+	if way.x * off < 0.0 and (absf(off) < 3.2 or me.velocity.x * off < -2.0):  # waits for it to pass
+		way.x = 0.0
+		if absf(way.z) < .5:
+			way.z = 0.0
+		if absf(off) < 2.4:
+			way.x = signf(off) * .6
+		var local := turn.inverse() * way
+		c.move = Vector2(local.x, -local.z)
+		c.sprint = false
+		c.slide = false
+		c.jump = false
+		_stuck = 0.0
+
+
+## How far off it can make someone out: less at night, unless a shot has just given them away.
+func _sight(s: Soldier) -> float:
+	if game.level.dark >= 1.0 or (s.state.since_shot < 1.5 and s.weapon.heard_from >= WeaponStats.HEARD_FROM):
+		return VIEW_RANGE
+	return VIEW_RANGE * minf(1.0, game.level.dark * (1.4 if s == _target and _visible else 1.0))
+
+
 func _look_for_enemies() -> void:
 	if me.state.blind > SEES_AGAIN:
 		_visible = false
@@ -291,7 +337,7 @@ func _look_for_enemies() -> void:
 		var d := to.length()
 		# Glint off a big scope draws the eye even from the side.
 		var glint := d > s.weapon.glint_beyond and s.state.aim_amount > 0.5
-		if d > best_d or (d > 4.0 and s != _target and facing.dot(to / d) < (0.0 if glint else VIEW_COS)):
+		if d > minf(best_d, _sight(s)) or (d > 4.0 and s != _target and facing.dot(to / d) < (0.0 if glint else VIEW_COS)):
 			continue
 		if can_see(s):
 			best = s
@@ -674,6 +720,8 @@ func _spot_on(p: ControlPoint) -> Vector3:
 	for i in 8:
 		var at := p.at + Vector3.FORWARD.rotated(Vector3.UP, _rng.randf() * TAU) * sqrt(_rng.randf()) * (p.reach - .8)
 		var walk := NavigationServer3D.map_get_closest_point(map, at + Vector3.UP * .2)
+		if game.level.train and game.level.train.on_track(walk):
+			continue
 		if p.inside(walk) and Vector2(walk.x - at.x, walk.z - at.z).length() < .6:
 			return walk
 	return p.at

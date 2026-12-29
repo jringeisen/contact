@@ -4,7 +4,7 @@ extends Node3D
 ## Knows nothing about cameras, menus or sound. In a networked version this is
 ## the part that would run on the host.
 
-signal killed(victim: Soldier, killer: Soldier, headshot: bool, how: String)  ## how: shot, grenade or melee
+signal killed(victim: Soldier, killer: Soldier, headshot: bool, how: String)  ## how: shot, grenade, melee, train and so on
 signal assisted(helper: Soldier, victim: Soldier)
 signal hit_landed(shooter: Soldier, victim: Soldier, headshot: bool, lethal: bool, amount: float)
 signal spawned(soldier: Soldier)
@@ -103,6 +103,8 @@ func where(s: Soldier, at: float) -> Array:
 
 func _physics_process(delta: float) -> void:
 	tick += 1
+	if level.train:
+		level.train.be(now(), salt)
 	if not over:
 		_step(delta)
 		for s: Soldier in past:
@@ -134,6 +136,8 @@ func _step(delta: float) -> void:
 			s.state.respawn_in -= delta
 			if s.state.respawn_in <= 0.0:
 				respawn(s)
+	if level.train:  # some have just seen it a moment ago
+		level.train.place(now())
 
 	if points:
 		_step_points(delta)
@@ -321,7 +325,8 @@ func use_reward(s: Soldier, kind: int) -> void:
 ## Sets a gunner down where they got on, or at a safe place if that one is taken or watched.
 func put_down(s: Soldier) -> void:
 	var spot := Transform3D(Basis(Vector3.UP, s.left_yaw), s.left_at)
-	if s.left_at == Vector3.INF or _watched(s.left_at, s.state.team) or not s.fits(s.left_at, Soldier.STAND_HEIGHT, Soldier.LAYER_WORLD | Soldier.LAYER_SOLDIER):
+	var on_track := level.train != null and level.train.on_track(s.left_at)
+	if s.left_at == Vector3.INF or on_track or _watched(s.left_at, s.state.team) or not s.fits(s.left_at, Soldier.STAND_HEIGHT, Soldier.LAYER_WORLD | Soldier.LAYER_SOLDIER):
 		spot = _pick_spawn(s)
 	s.alight(spot.origin, spot.basis.get_euler().y)
 
@@ -415,7 +420,7 @@ func apply_damage(victim: Soldier, attacker: Soldier, amount: float, headshot: b
 		hit_landed.emit(attacker, victim, headshot, lethal, amount)
 	if lethal:
 		victim.state.respawn_in = Tuning.rounds().respawn_time
-		if not own:  # your own grenade costs you a life but gives nobody a point
+		if not own:  # your own grenade, or the train, costs you a life but gives nobody a point
 			attacker.state.kills += 1
 			if points.is_empty():
 				score[attacker.state.team] += 1

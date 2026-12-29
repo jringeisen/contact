@@ -22,6 +22,8 @@ func _dump(folder: String) -> void:
 	var points := PackedVector3Array()
 	var colours := PackedColorArray()  # one for each triangle
 	for node: Node in level.find_children("*", "GeometryInstance3D", true, false):
+		if level.train and level.train.is_ancestor_of(node):
+			continue
 		if node.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
 			continue
 		var mesh: Mesh
@@ -67,10 +69,12 @@ func _dump(folder: String) -> void:
 			lamps.append({"at": [at.x, at.y, at.z], "colour": [c.r, c.g, c.b],
 				"range": lamp.get_param(Light3D.PARAM_RANGE), "ahead": [ahead.x, ahead.y, ahead.z],
 				"angle": deg_to_rad(lamp.spot_angle) if lamp is SpotLight3D else 0.0})
+	for lamp: Dictionary in level.baked_lamps:
+		lamps.append(lamp.merged({"direct": true}))
 	FileAccess.open(folder + "/level.json", FileAccess.WRITE).store_string(JSON.stringify({
 		"sun": [sun.r, sun.g, sun.b], "to_sun": [to.x, to.y, to.z],
 		"from": [area.position.x, area.position.y, area.position.z], "size": [area.size.x, area.size.y, area.size.z],
-		"sky": SKY, "lamps": lamps, "sky_energy": level.environment.ambient_light_energy}))
+		"sky": SKY, "lamps": lamps, "fill": level.baked_fill, "sky_energy": level.environment.ambient_light_energy}))
 
 
 ## The sky as the ambient light sees it, without the sun's own disc: six square pictures,
