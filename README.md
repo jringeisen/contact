@@ -112,7 +112,7 @@ The large map (800 m across) for a mode still to come. So far it is only there t
 - The ground is drawn in pieces of 100 m, the far ones with a twenty-fifth of the triangles. `island_ground.gdshader` picks grass, sand, rock, gravel or asphalt for each spot.
 - `gannet_island.gd` gathers buildings, walls and rocks in squares of 50 m, so that what is behind the player is not drawn. Only small things and what is inside a building stop being drawn, at `DETAIL` metres. Trees have fewer leaves from `TREE_NEAR` on. Nothing solid ever goes away.
 - `measured` is off, so nobody works out ways and cover for bots. Doing that when the level is built would take too long at this size; it has to be done beforehand and kept in a file. It has no baked light either.
-- `island` runs along every road, through every house and into the sea, and `bench` knows its places:
+- `island` runs along every road, up the stairs of every house that has them, and into the sea, and `bench` knows its places:
 
       godot --headless --fixed-fps 60 --path . res://tests/island.tscn
       LEVEL=island godot --path . res://tests/bench.tscn -- 1
