@@ -42,6 +42,7 @@ func wait(seconds: float) -> void:
 
 
 func _ready() -> void:
+	Settings.toggle_aim = false
 	process_priority = 1000
 	Profile.path = "user://test_feedback.json"
 	Profile.reset()

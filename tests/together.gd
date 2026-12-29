@@ -106,6 +106,7 @@ func put(s: Soldier, at: Vector3, yaw: float) -> void:
 
 
 func _ready() -> void:
+	Settings.toggle_aim = false
 	process_physics_priority = -20
 	var args := OS.get_cmdline_user_args()
 	role = args[0]

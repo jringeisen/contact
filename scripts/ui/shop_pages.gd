@@ -196,7 +196,7 @@ func _empty_stage() -> void:
 
 
 func _throws() -> void:
-	_a._about.text = "Carried in place of one of your two frag grenades, and thrown with F."
+	_a._about.text = "Carried in place of one of your two frag grenades, and thrown with Q."
 	_a._note.text = "You pay each time you throw one. Without the money for it you get a frag grenade instead."
 	_choice("frag", "Frag grenade", "Two frag grenades, as always", 0)
 	for kind: String in Shop.table().grenades:

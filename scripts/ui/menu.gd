@@ -598,6 +598,7 @@ func _button(text: String, action: Callable, primary := false, into: Container =
 func _settings(into: Container) -> void:
 	into.add_child(_label("Settings", 22, Color(.96, .76, .36)))
 	_slider("Mouse sensitivity", "sensitivity", .1, 3, .05, func(v: float) -> String: return "%.2f" % v, [], into)
+	_slider("Aim", "toggle_aim", 0, 1, 1, func(v: float) -> String: return ["Hold", "Click"][int(v)], [false, true], into)
 	_slider("Field of view", "fov", 70, 110, 1, func(v: float) -> String: return "%d°" % int(v), [], into)
 	_slider("Volume", "volume", 0, 1, .05, func(v: float) -> String: return "%d%%" % roundi(v * 100), [], into)
 	_slider("Graphics", "quality", 0, 2, 1, func(v: float) -> String: return Settings.QUALITY_NAMES[int(v)], [], into)
@@ -633,5 +634,5 @@ func _slider(text: String, key: String, lo: float, hi: float, step: float, show_
 
 func _controls() -> void:
 	_gap(4)
-	_box.add_child(_label("WASD move   Shift sprint   Space jump (hold to boost)   C crouch, or slide while sprinting   Z lie down   R reload\nLeft click fire   Right click aim (or Q to toggle)   V melee\n1 rifle   2 pistol or launcher (or mouse wheel)   G grenade (hold to shorten the fuse)   F smoke or flash grenade   Esc pause\nLadder: walk into it to climb, back away to go down   Space jump off   C let go\nKills in a row earn support: 3 recon at 3 kills, 4 airstrike at 5 (hold to aim), 5 helicopter at 7 (you fire its minigun), 6 artillery at 10", 16, Color(.8, .82, .8)))
+	_box.add_child(_label("WASD move   Shift sprint   Space jump (hold to boost)   C crouch, or slide while sprinting   Ctrl lie down   R reload\nLeft click fire   Right click aim, and again to stop (or hold it: see Aim above)   V melee\n1 rifle   2 pistol or launcher (or mouse wheel)   E grenade (hold to shorten the fuse)   Q smoke or flash grenade   Esc pause\nLadder: walk into it to climb, back away to go down   Space jump off   C let go\nKills in a row earn support: 3 recon at 3 kills, 4 airstrike at 5 (hold to aim), 5 helicopter at 7 (you fire its minigun), 6 artillery at 10", 16, Color(.8, .82, .8)))
 	_gap(4)

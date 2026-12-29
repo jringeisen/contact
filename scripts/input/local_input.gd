@@ -8,7 +8,13 @@ const REWARD_KEYS := [KEY_3, KEY_4, KEY_5, KEY_6]  ## by Support.Kind
 const BASE_SENSITIVITY := 0.0022  ## radians per mouse count at sensitivity 1
 
 var soldier: Soldier
-var enabled := false
+var enabled := false:
+	set(on):
+		if on != enabled:  # a button let go in the meantime would go unnoticed
+			_left = false
+			_right = false
+			_ctrl_click = false
+		enabled = on
 var yaw := 0.0
 var pitch := 0.0
 
@@ -18,6 +24,9 @@ var _since_kick := 99.0
 var _lag := 1.0
 var _fire_queued := false  ## clicked since the last tick
 var _click_view := Vector2.ZERO  ## where the view pointed at that moment
+var _left := false  ## mouse buttons held down
+var _right := false
+var _ctrl_click := false  ## the left button is down, but reported as the right one; see _button
 var _aim_toggle := false
 var _crouch_toggle := false
 var _prone_toggle := false
@@ -58,6 +67,23 @@ func reset_view(p_yaw: float) -> void:
 	_seat = null
 
 
+## Buttons are read before anything on the screen can take them, or one could seem held for ever.
+func _input(event: InputEvent) -> void:
+	if not enabled or not event is InputEventMouseButton or not event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+		return
+	if _button(event) == MOUSE_BUTTON_LEFT:
+		_left = event.pressed
+		if _left:
+			_fire_queued = true
+			_click_view = Vector2(yaw, pitch)
+	else:
+		_right = event.pressed
+		if _right and Settings.toggle_aim and not choosing_strike:
+			_aim_toggle = not _aim_toggle
+		if _right:
+			choosing_strike = false
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if not enabled:
 		return
@@ -86,13 +112,12 @@ func _unhandled_input(event: InputEvent) -> void:
 				else:
 					_crouch_toggle = _prone_toggle or not _crouch_toggle
 					_prone_toggle = false
-			KEY_Z:
+			KEY_CTRL, KEY_Z:
 				_prone_toggle = not _prone_toggle and soldier.state.move in [PlayerState.Move.NORMAL, PlayerState.Move.SLIDE]
 				_crouch_toggle = false
 			KEY_SHIFT:
 				_aim_toggle = false
 				_prone_toggle = false
-			KEY_Q: _aim_toggle = not _aim_toggle
 			KEY_V: _melee_queued = true
 			KEY_1: _slot = 0
 			KEY_2: _slot = 1
@@ -101,16 +126,25 @@ func _unhandled_input(event: InputEvent) -> void:
 		if choosing_strike and strike_ok:
 			_rewards.append(1 + Support.Kind.AIRSTRIKE)
 		choosing_strike = false
-	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
-		choosing_strike = false
-	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		_fire_queued = true
-		_click_view = Vector2(yaw, pitch)
 	elif event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		# One flick of a wheel can send many steps; count them as one.
 		if Time.get_ticks_msec() - _wheel_at > 250:
 			_slot = 1 - _slot
 		_wheel_at = Time.get_ticks_msec()
+
+
+## The button that was really pressed or let go. On a Mac, a left click with Ctrl held is reported
+## as a right click, and Ctrl lies down. The event's mask still tells which buttons are down.
+func _button(event: InputEventMouseButton) -> MouseButton:
+	if event.button_index == MOUSE_BUTTON_RIGHT:
+		var left_down := event.button_mask & MOUSE_BUTTON_MASK_LEFT != 0
+		if event.pressed and event.ctrl_pressed and left_down and not _left:
+			_ctrl_click = true
+			return MOUSE_BUTTON_LEFT
+		if not event.pressed and _ctrl_click and not left_down:
+			_ctrl_click = false
+			return MOUSE_BUTTON_LEFT
+	return event.button_index
 
 
 ## Most rewards start at once. An airstrike shows where it would land until the key is let go.
@@ -129,19 +163,19 @@ func command(_delta: float) -> PlayerCommand:
 	var c := PlayerCommand.new()
 	if enabled:
 		c.move = Vector2(_axis(KEY_A, KEY_D), _axis(KEY_S, KEY_W))
-		c.fire = _fire_queued or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+		c.fire = _fire_queued or _left
 		c.sprint = Input.is_physical_key_pressed(KEY_SHIFT)
 		if c.sprint and c.move.y > 0.0:
 			_crouch_toggle = false
-		c.aim = Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) or _aim_toggle
+		c.aim = _aim_toggle if Settings.toggle_aim else _right
 		c.crouch = _crouch_toggle
 		c.prone = _prone_toggle
 		c.jump = _jump_queued
 		c.jump_held = Input.is_physical_key_pressed(KEY_SPACE)
 		c.slide = _slide_queued
 		c.reload = _reload_queued
-		c.grenade = Input.is_physical_key_pressed(KEY_G)
-		c.special = Input.is_physical_key_pressed(KEY_F)
+		c.grenade = Input.is_physical_key_pressed(KEY_E) or Input.is_physical_key_pressed(KEY_G)
+		c.special = Input.is_physical_key_pressed(KEY_Q) or Input.is_physical_key_pressed(KEY_F)
 		c.melee = _melee_queued
 		c.reward = _rewards.pop_front() if _rewards else 0
 	else:
