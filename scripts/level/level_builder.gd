@@ -3,10 +3,11 @@ extends RefCounted
 ## Collects simple solids, then emits one mesh per material and one collision
 ## body per surface kind. Keeps draw calls low without hand-made assets.
 
-const SURFACE_KIND := {"paint": "metal", "metal": "metal", "wood": "wood", "gravel": "dirt", "rock": "dirt", "sand": "dirt", "fabric": "dirt"}
+const SURFACE_KIND := {"paint": "metal", "metal": "metal", "wood": "wood", "gravel": "dirt", "rock": "dirt", "sand": "dirt", "snow": "dirt", "slush": "dirt", "fabric": "dirt"}
 
 var root: Node3D
 var casts := true  ## whether the next pieces cast a shadow; turn off for flat trim on something that does
+var snow: Material  ## lies on every upper side, if set; not under a roof
 var scanned: ScannedArea  ## draws the pieces with photographed surfaces, if set
 var wear: Wear  ## told of every box, if set, to lay cracks and stains on
 var _tools := {}
@@ -22,6 +23,8 @@ func _init(p_root: Node3D) -> void:
 
 
 func _tool(mat: Material, from_above := false) -> SurfaceTool:
+	if from_above and snow:
+		mat = snow
 	if scanned:
 		mat = scanned.swap(mat, from_above)
 	return _tool_in(_tools if casts else _trim, mat)
@@ -56,7 +59,7 @@ func _kind(mat: Material) -> String:
 func box(mat: Material, xf: Transform3D, size: Vector3, collide := true) -> void:
 	_box(_tool(mat), xf, size, _tool(mat, true))
 	if wear:
-		wear.box(mat.get_meta("set", ""), xf, size)
+		wear.box(mat.get_meta("set", ""), xf, size, snow != null)
 	if collide:
 		solid(_kind(mat), xf, size)
 

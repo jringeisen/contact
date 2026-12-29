@@ -1,5 +1,5 @@
 """Fetches the photographed surfaces (Poly Haven, CC0) and turns them into textures/scanned/.
-Run: python3 tools/make_scanned.py [folder to keep the downloads in]
+Run: python3 tools/make_scanned.py [folder to keep the downloads in [surface ...]]
 Each surface gets <name>_colour, _normal and _arm (shade, roughness, metal)."""
 import os
 import subprocess
@@ -17,7 +17,8 @@ PARTS = {"colour": "diff", "normal": "nor_gl", "arm": "arm"}
 SETS = {"asphalt": ("asphalt_04", 2048, 2048), "concrete": ("concrete_layers_02", 2048, 1024),
         "floor": ("concrete_floor_worn_001", 2048, 1024),
         "brick": ("red_brick", 2048, 2048), "wood": ("old_planks_02", 2048, 1024), "gravel": ("gravel_floor_02", 1024, 1024),
-        "rock": ("rock_boulder_dry", 1024, 1024), "sand": ("sandy_gravel", 2048, 1024)}
+        "rock": ("rock_boulder_dry", 1024, 1024), "sand": ("sandy_gravel", 2048, 1024),
+        "snow": ("snow_02", 1024, 1024), "slush": ("snow_03", 1024, 1024)}
 
 
 def noise(seed, beta, lo, hi, sx=1.0, size=1024):
@@ -78,10 +79,15 @@ def wear():
 
 if __name__ == "__main__":
     os.makedirs(KEEP, exist_ok=True)
+    only = sys.argv[2:]  # names, to make just those
     for ours, (theirs, colour, normal) in SETS.items():
+        if only and ours not in only:
+            continue
         save(ours, "colour", fetch(theirs, "colour"), colour)
         save(ours, "normal", fetch(theirs, "normal"), normal)
         save(ours, "arm", fetch(theirs, "arm"), 1024)
+    if only:
+        sys.exit()
     # Old paint with rust, 2 m wide; plaster fallen off to the brick, 3 m wide; and sacking.
     coated("paint", "green_metal_rust", "rusty_metal_04", (2, 1), noise(121, 2.2, 2, 300) * .6 + noise(122, 2.0, 2, 200, .15) * .4, .665, .685, (1.0, .72, .52))
     coated("plaster", "painted_plaster_wall", "factory_brick", (1, 2), noise(131, 2.5, 1, 160), .72, .735, (1.0, .92, .80))

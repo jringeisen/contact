@@ -43,6 +43,7 @@ var score_limit := 30
 var over := false
 var last_blast := Vector3.INF  ## where the newest explosion was
 var tick := 0
+var was_now := 0.0  ## what `now` was a tick ago
 var salt := randi()  ## makes the scatter of shots differ between rounds
 var _support_count := 0
 var _until_score := 0.0
@@ -102,7 +103,9 @@ func where(s: Soldier, at: float) -> Array:
 
 
 func _physics_process(delta: float) -> void:
+	was_now = now()
 	tick += 1
+	take_along()
 	if not over:
 		_step(delta)
 		for s: Soldier in past:
@@ -155,6 +158,7 @@ func _step(delta: float) -> void:
 		if hit or r.flown > Rocket.LEVEL_EDGE:
 			_end_rocket(r, hit)
 	for g: Grenade in grenades.duplicate():
+		_carry(g)
 		if g.step(delta):
 			grenades.erase(g)
 			go_off(g.kind, g.global_position, g.thrower)
@@ -194,6 +198,22 @@ func throw_grenade(by: Soldier, from: Vector3, speed: Vector3, fuse: float, kind
 	g.reset_physics_interpolation()
 	grenades.append(g)
 	grenade_thrown.emit(g)
+
+
+## One that lies or flies about in something that moves goes along, as people do.
+func _carry(g: Grenade) -> void:
+	if level.carriers.is_empty():
+		return
+	var on := Carrier.under(level.carriers, g.global_position, was_now)
+	if on != g.rides:
+		if g.rides:
+			g.velocity += level.carriers[g.rides - 1].speed(was_now)
+		if on and g.age > 0.0:  # thrown in there, its speed is within it already
+			g.velocity -= level.carriers[on - 1].speed(was_now)
+		g.rides = on
+	if on:
+		g.global_position += level.carriers[on - 1].at(now()) - level.carriers[on - 1].at(was_now)
+	g.age += 1.0
 
 
 ## What a grenade does when its time is up.
@@ -277,6 +297,21 @@ func _end_rocket(r: Rocket, hit: Dictionary) -> void:
 	if hit.support:
 		hurt_support(hit.support, rule.air_damage, r.by)
 	explode(hit.at + hit.normal * .15, r.by, {"damage": r.gun.damage_at(0), "damage_at_edge": rule.damage_at_edge, "full_damage_m": rule.full_damage_m, "radius_m": rule.radius_m}, "rocket")
+
+
+## Moves on what carries people, and them with it.
+func take_along() -> void:
+	if level.carriers.is_empty():
+		return
+	level.hold(now())
+	for s in soldiers:
+		if s.state.rides and s.state.on_foot():
+			s.global_position = level.carriers[s.state.rides - 1].at(now()) + s.state.ride_at
+
+
+## The tick to draw what moves by itself at, between the last two.
+func on_screen() -> float:
+	return lerpf(was_now, now(), Engine.get_physics_interpolation_fraction())
 
 
 ## The tick that things in the air are seen at.

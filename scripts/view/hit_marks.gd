@@ -25,6 +25,8 @@ const LOOKS := {
 	"wood": [2, .16, Color(.68, .66, .64), Color(.45, .34, .22, .7)],
 	"gravel": [3, .24, Color(.56, .52, .47), Color(.42, .37, .30, .8)],
 	"sand": [3, .26, Color(1.0, .83, .60), Color(.64, .52, .37, .85)],
+	"snow": [3, .22, Color(1.0, 1.0, 1.0), Color(.86, .89, .94, .85)],
+	"slush": [3, .24, Color(.90, .90, .90), Color(.74, .75, .76, .85)],
 	"glass": [4, .34, Color.WHITE, Color(.80, .84, .86, .4)],
 	"fabric": [5, .17, Color.WHITE, Color(.50, .43, .32, .7)],
 }
@@ -33,7 +35,7 @@ const BY_KIND := {"hard": "concrete", "metal": "metal", "wood": "wood", "dirt": 
 ## The four ways a wall can end within a piece of a scorch: the two corners off it, the two
 ## across from them, along x or y, and which way.
 const ENDS := [[0, 1, 2, 3, 1, 1.0], [2, 3, 0, 1, 1, -1.0], [0, 2, 1, 3, 0, -1.0], [1, 3, 0, 2, 0, 1.0]]
-const SOFT := ["gravel", "sand"]
+const SOFT := ["gravel", "sand", "snow", "slush"]
 
 static var _shaders := {}
 

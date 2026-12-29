@@ -5,7 +5,7 @@ extends RefCounted
 ## what is solid stays the same.
 
 const SHADER := preload("res://scripts/view/scanned.gdshader")
-const TOP := 9.0  ## the light is known up to this height; above it, that of the highest layer counts
+const TOP := 9.0  ## the light is known up to this height; above it, that of the highest layer counts. `Level.light_top` can change it
 ## For each set of textures: metres a repeat covers, bump, how far damp patches show, how dark
 ## it is made, a hue, and whether the material's own colour is a coat laid over it.
 const LOOKS := {
@@ -17,6 +17,8 @@ const LOOKS := {
 	"gravel": {"tile": 2.0, "bump": 1.0, "damp": .6, "tone": .40},
 	"rock": {"tile": 7.0, "bump": 1.0},
 	"sand": {"tile": 2.6, "bump": 1.0, "hue": Color(1.0, .87, .68)},
+	"snow": {"tile": 3.0, "bump": 1.0, "tone": 1.5},
+	"slush": {"tile": 2.6, "bump": 1.0, "tone": 1.0},  # trodden and driven on
 	"plaster": {"tile": 3.2, "bump": 1.0, "coat": true, "hue": Color(.90, .84, .73)},
 	"paint": {"tile": 2.0, "bump": .8, "coat": true},
 	"metal": {"from": "paint", "tile": 1.5, "bump": .6, "coat": true},
@@ -30,9 +32,9 @@ var _mine := {}  ## plain material -> the one drawn
 var _from_above := {}  ## the same for floors
 
 
-static func make(id: String, half: Vector2) -> ScannedArea:
+static func make(id: String, half: Vector2, top := TOP) -> ScannedArea:
 	var s := ScannedArea.new()
-	s.area = AABB(Vector3(-half.x - 1, 0, -half.y - 1), Vector3(half.x * 2 + 2, TOP, half.y * 2 + 2))
+	s.area = AABB(Vector3(-half.x - 1, 0, -half.y - 1), Vector3(half.x * 2 + 2, top, half.y * 2 + 2))
 	var path := "res://data/light/%s.res" % id
 	if ResourceLoader.exists(path):
 		s._light = load(path)
