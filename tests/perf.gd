@@ -1,7 +1,7 @@
 extends Node3D
 ## Where a frame's time goes, and what happens the first time something is seen.
 ## Run headless for the processor's side of a whole round (`-- round`), or with a screen
-## for the first shot, blast and spawn (`-- firsts`).
+## for the first shot, blast and spawn (`-- firsts`, and `-- train`).
 
 class Edge extends Node:
 	var on_frame: Callable
@@ -159,6 +159,24 @@ func firsts() -> void:
 				await watch(n + "fire from above", func() -> void: game.current.support_fired.emit(sup, Vector3(-20, 8, 5), Vector3(-28, 0, 5), Vector3.UP, "hard"), 4)
 				await watch(n + "helicopter shot down", func() -> void: game.current.hurt_support(sup, 5000, game.player), 10)
 	print("%s  nothing is prepared in the middle of a round (%d)" % ["FAIL" if late else "ok  ", late])
+	failures += int(late > 0)
+	game.leave_round()
+
+
+## The first train of a round, in a level that has one.
+func train() -> void:
+	var b := pipelines()
+	game.start_round()
+	var me := Script_.new()
+	game.input.enabled = false
+	for s in game.current.soldiers:
+		game.current.brains[s] = me
+	await watch("round begins", func() -> void: game.player.spawn(Vector3(-5, .05, 0), PI), 9, b)
+	var line := game.level.train
+	late = 0
+	for i in 3:
+		await watch("train %d s" % [-3, 1, 5][i], func() -> void: game.current.tick = line.starts(0) + [-3, 1, 5][i] * 60, 5)
+	print("%s  nothing is prepared when it comes (%d)" % ["FAIL" if late else "ok  ", late])
 	failures += int(late > 0)
 	game.leave_round()
 

@@ -154,6 +154,7 @@ func _draw() -> void:
 	draw_polygon(rim, PackedColorArray([Color(1, 1, 1, .84)]), uvs, _picture.get_texture())
 	draw_arc(c, RADIUS, 0, TAU, 96, Color(0, 0, 0, .7), 5, true)
 	draw_arc(c, RADIUS, 0, TAU, 96, Color(Hud.INK, .55), 1.5, true)
+	_draw_train(c)
 	if recon_left() > 0.0:  # a line sweeping round
 		var a := fmod(recon_left() / maxf(.5, Tuning.streaks().recon_sweep), 1.0) * -TAU
 		for i in 14:
@@ -183,6 +184,26 @@ func _draw() -> void:
 		draw_circle(at, 7.0, Color(0, 0, 0, .6 * fade), true, -1, true)
 		draw_circle(at, 5.2, Color(1.0, .30, .20, fade), true, -1, true)
 	_arrow(c, 0, 8.5, Hud.INK)
+
+
+## The part of a passing train that is on the map.
+func _draw_train(c: Vector2) -> void:
+	var train := game.level.train if is_instance_valid(game.level) else null
+	if train == null or not train.about(game.now()):
+		return
+	var here := _here()
+	var aside := train.x - here.x
+	if absf(aside) >= REACH - 2.0:
+		return
+	var reach := sqrt(pow(REACH - 1.5, 2) - aside * aside)
+	var front := train.front(game.now())
+	var tail := front - train.way_at(game.now()).z * train.long
+	var low := maxf(minf(front, tail), maxf(here.z - reach, -_half.y))
+	var high := minf(maxf(front, tail), minf(here.z + reach, _half.y))
+	if low < high:
+		var w := 2.9 * RADIUS / REACH
+		draw_line(c + place(Vector3(train.x, 0, low)), c + place(Vector3(train.x, 0, high)), Color(0, 0, 0, .6), w + 3)
+		draw_line(c + place(Vector3(train.x, 0, low)), c + place(Vector3(train.x, 0, high)), Color(1, .62, .2, .95), w)
 
 
 ## Arrowhead pointing up the map at angle 0, clockwise from there.

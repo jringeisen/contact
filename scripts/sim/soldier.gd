@@ -255,10 +255,17 @@ func step(cmd: PlayerCommand, delta: float) -> void:
 	_had_sprint_down = run
 	state.yaw = cmd.yaw
 	state.pitch = clampf(cmd.pitch, -1.5, 1.5)
+	var train: Train = game.level.train if game.level else null
+	if train:  # it is where they saw it
+		train.place(game.sky_tick(cmd.seen))
 	if state.move == PlayerState.Move.ABOARD:
 		_step_aboard(cmd, delta)
 	else:
 		Mover.step(self, cmd, delta)
+		if train and train.hits(global_position, game.sky_tick(cmd.seen)):
+			game.apply_damage(self, self, PlayerState.MAX_HEALTH * 10, false, "train")
+			if not state.alive:
+				return
 		_step_action(cmd, delta)
 		if not state.alive:  # held a live grenade too long
 			return

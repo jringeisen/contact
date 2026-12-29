@@ -333,12 +333,16 @@ func _rehearse() -> void:
 			shown.rehearse(eye.origin - eye.basis.z * 2.5, eye.basis.x)
 			air.rehearse(eye.origin - eye.basis.z * 6.0)
 			ground.rehearse(eye.origin - eye.basis.z * 4.0)
+			if level.train:
+				level.train.rehearse(eye.origin - eye.basis.z * 14.0)
 		view.rehearse(true)
 		await get_tree().process_frame
 	if is_instance_valid(shown) and effects == shown and current:
 		view.rehearse(false)
 		air.rehearsed()
 		ground.rehearsed()
+		if level.train:
+			level.train.rehearsed()
 		shown.clear()
 	if is_instance_valid(cover):
 		var tw := cover.create_tween()

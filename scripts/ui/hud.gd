@@ -73,7 +73,7 @@ func setup(p_match: Match, s: Soldier, cam: Camera3D, p_input: LocalInput) -> vo
 			_killer_stars = _stars_of(killer) if how == "shot" else 0
 			var cause: String = {"airstrike": "airstrike", "helicopter": "helicopter", "barrage": "barrage", "rocket": "rocket", "minigun": "minigun"}.get(how, "")
 			if killer == soldier:
-				_killer = "your own %s" % (cause if cause else "grenade")
+				_killer = "the train" if how == "train" else "your own %s" % (cause if cause else "grenade")
 			else:
 				_killer = "%s's %s" % [killer.state.name, cause] if cause else killer.state.name)
 	game.reward_earned.connect(func(s: Soldier, kind: int) -> void:

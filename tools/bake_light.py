@@ -1,7 +1,7 @@
 """Works out the light in a level that comes from the sky, or bounces off the ground and walls,
 sunlight and lamplight included. Run it again after moving anything, or changing a light, the
 sky or a surface. Needs a screen, numpy and embreex. Takes about a minute for each level.
-Run: python3 tools/bake_light.py kestrel [crash crane]   -> writes data/light/<level>.res"""
+Run: python3 tools/bake_light.py kestrel [crash crane nightjar]   -> writes data/light/<level>.res"""
 import json
 import os
 import subprocess
@@ -18,7 +18,6 @@ GODOT = os.environ.get("GODOT", "godot")
 CELL = .5  # metres
 RAYS = 256
 BOUNCES = 3
-FILL = .13  # what the darkest corner gets, so that nobody has to play in the black
 FACES = np.array([[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]], np.float32)
 
 
@@ -118,11 +117,17 @@ def bake(folder):
     def gathered(seen):
         return np.einsum("prc,rf->pfc", seen.reshape(-1, RAYS, 3), weight, optimize=True)
 
+    def shone_on(part):
+        """The light straight from the lamps that the game itself does not draw."""
+        return np.stack([sum((lamplight(lamp, probes[part], np.tile(face, (len(part), 1))) for lamp in lamps if lamp.get("direct")),
+                             np.zeros((len(part), 3), np.float32)) for face in FACES], 1)
+
     with ThreadPoolExecutor(os.cpu_count()) as pool:
         traced = list(pool.map(trace, parts))
         solid = np.concatenate([t[4] for t in traced]) > .25
         print(f"{len(tris)} triangles, {len(probes)} places, {solid.mean():.0%} inside something, {len(lamps)} lamps")
         first = np.concatenate([t[0] for t in traced])
+        own = spread(np.concatenate(list(pool.map(shone_on, parts))), solid, n)
         light = spread(first, solid, n)
         for bounce in range(1, BOUNCES):
             last = light.reshape(-1, 3)
@@ -134,7 +139,9 @@ def bake(folder):
 
             light = spread(first + np.concatenate(list(pool.map(gather, traced))), solid, n)
             print(f"bounce {bounce}: average {light[~solid].mean():.3f}")
-    light = light + FILL * np.exp(-light.mean(2, keepdims=True) / FILL)
+    light = light + own
+    fill = about["fill"]  # what the darkest corner gets, so that nobody has to play in the black
+    light = light + fill * np.exp(-light.mean(2, keepdims=True) / fill)
     out = light.reshape(*n, 6, 3).transpose(2, 1, 3, 0, 4).reshape(n[2], n[1], 6 * n[0], 3)
     out.astype(np.float32).tofile(folder + "/baked.bin")
     json.dump({"width": int(6 * n[0]), "height": int(n[1]), "depth": int(n[2])}, open(folder + "/baked.json", "w"))

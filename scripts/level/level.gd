@@ -26,6 +26,11 @@ var lane := 12.0  ## where the outer lanes begin, in z; bots and respawns spread
 var water := -INF  ## height of the water; whoever stands lower wades. See README, "Water"
 var low := 0.0  ## the lowest ground, if some of it is flooded
 var pools: Array[Rect2] = []  ## where the water is, in x and z, for the minimap
+var dark := 1.0  ## at night, the share of their range at which bots see someone who has not just fired
+var train: Train  ## runs through the level, if it has one
+var baked_lamps := []  ## lamps that only tools/bake_light.py knows, each a row of its `lamps`
+var baked_fill := .13  ## the light that the darkest corner is given there
+
 var worn := 1.0  ## how many cracks, leaks and stains there are
 
 var spawns := [[], []]  ## Transform3D for each team, at its own end; at least six
