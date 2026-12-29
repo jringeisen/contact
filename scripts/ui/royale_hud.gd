@@ -1,0 +1,247 @@
+class_name RoyaleHud
+extends Control
+## Everything on screen that only Closing Ground has: squads left, the area's clock, the player's own squad,
+## armor, what a key would do here, and the map of the whole island.
+
+const AMBER := Color(1.0, .62, .28)
+const STEEL := Color(.45, .72, 1.0)
+const EDGE := 56.0
+
+var hud: Hud
+var game: Match
+var royale: Royale
+var soldier: Soldier
+var input: LocalInput
+var view: FirstPersonView
+var map: Minimap
+
+var _found: Royale.Loot  ## what F would pick up
+var _car: Car  ## or get into
+var _wait := 0.0
+var _time := 0.0
+var _outside := 0.0  ## how much of the warning shows
+var _in_car := 0.0  ## seconds in one
+var _drop_time := 0.0  ## seconds falling, or under the parachute
+
+
+func setup(p_hud: Hud, p_view: FirstPersonView, p_map: Minimap) -> void:
+	hud = p_hud
+	view = p_view
+	map = p_map
+	game = hud.game
+	royale = game.royale
+	soldier = hud.soldier
+	input = hud.input
+	royale.squad_out.connect(func(squad: int, place: int) -> void:
+		if squad != soldier.state.team and place > 1:
+			hud.alert("Squad %d is out.  %d left" % [squad + 1, place - 1], true))
+	royale.collected.connect(func(s: Soldier, what: String) -> void:
+		if s == soldier:
+			hud.award(Royale.NAMES[what], 0)
+			Sfx.play_ui({"ammo": "shell_in", "armor": "switch", "frag": "pin"}[what], -8))
+	royale.area_news.connect(func(what: String) -> void:
+		hud.alert("The area is closing" if what == "closing" else "The area has closed", what != "closing" or royale.safe_by(_here(), game.now()) > 0.0))
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	mouse_filter = MOUSE_FILTER_IGNORE
+
+
+## Whoever the view is with.
+func _who() -> Soldier:
+	return view.watched if view.watched else soldier
+
+
+func _here() -> Vector3:
+	return RoyaleView.shown_feet(_who())
+
+
+func _process(delta: float) -> void:
+	_time += delta
+	var st := soldier.state
+	_wait -= delta
+	if _wait <= 0.0:
+		_wait = .08
+		_found = royale.in_reach(soldier)
+		_car = royale.car_near(soldier) if _found == null and not st.in_car() else null
+	_in_car = _in_car + delta if st.in_car() and st.alive else 0.0
+	_drop_time = _drop_time + delta if st.flying() and st.alive else 0.0
+	var out := royale.safe_by(_here(), game.now()) < 0.0 and not _who().state.flying() and _who().state.alive
+	_outside = move_toward(_outside, 1.0 if out else 0.0, delta * 3)
+	map.reach = lerpf(map.reach, 230.0 if _who().state.flying() else 120.0 if _who().state.in_car() else 80.0, 1 - exp(-delta * 3))
+	queue_redraw()
+
+
+func _draw() -> void:
+	var c := size / 2
+	var st := soldier.state
+	if _outside > 0.0:
+		_warn(c)
+	_clock()
+	_squad()
+	if st.alive:
+		_armor(st)
+		_prompts(c, st)
+	elif view.watched:
+		var all := royale.squad(st.team).any(func(s: Soldier) -> bool: return s.state.alive)
+		_on(Vector2(c.x, size.y - 130), "Watching %s" % view.watched.state.name, 26, Hud.INK, HORIZONTAL_ALIGNMENT_CENTER)
+		_on(Vector2(c.x, size.y - 100), "Click for the next one" if all else "Your squad is out.  Click for the next one", 18, Color(Hud.INK, .75), HORIZONTAL_ALIGNMENT_CENTER)
+
+
+static func _minutes(s: float) -> String:
+	return "%d:%02d" % [ceili(s) / 60, ceili(s) % 60]
+
+
+## Who is left, and what the area does next.
+func _clock() -> void:
+	var c := Vector2(size.x / 2, 52)
+	var squads := royale.squads_left()
+	var people := royale.people_left()
+	_on(c + Vector2(-14, 0), "%d squads" % squads if squads != 1 else "1 squad", 28, Hud.INK, HORIZONTAL_ALIGNMENT_RIGHT)
+	_on(c + Vector2(14, 0), "%d left" % people, 28, Hud.INK, HORIZONTAL_ALIGNMENT_LEFT)
+	draw_line(c + Vector2(0, -20), c + Vector2(0, 2), Color(Hud.INK, .4), 1.5)
+	var now := game.now()
+	if now / Royale.TICKS < royale.off_land:
+		return
+	var a := royale.next_area(now)
+	if a[1] <= 0.0 and a[2] <= 0.0:
+		_on(c + Vector2(0, 28), "No safe ground left", 18, AMBER, HORIZONTAL_ALIGNMENT_CENTER)
+	elif a[3]:
+		_on(c + Vector2(0, 28), "Area closing  %s" % _minutes(a[2]), 18, AMBER.lerp(Color.WHITE, .25 + .25 * sin(_time * 6)), HORIZONTAL_ALIGNMENT_CENTER)
+	else:
+		_on(c + Vector2(0, 28), "Area closes in %s" % _minutes(a[2]), 18, Color(Hud.INK, .8), HORIZONTAL_ALIGNMENT_CENTER)
+	# How far it is to where the next one will be.
+	if not a[1] <= 0.0 and _who().state.alive:
+		var here := _here()
+		var far: float = Vector2(here.x - a[0].x, here.z - a[0].z).length() - a[1]
+		if far > 0.0:
+			var to: Vector3 = a[0] - here
+			var way := Vector2.UP.rotated(input.yaw - atan2(-to.x, -to.z))
+			var at := c + Vector2(-68, 52)
+			draw_colored_polygon(PackedVector2Array([at + way * 9, at - way * 7 + way.orthogonal() * 6, at - way * 3, at - way * 7 - way.orthogonal() * 6]), Hud.INK)
+			_on(c + Vector2(-52, 58), "%d m to the next area" % ceili(far), 16, Color(Hud.INK, .8), HORIZONTAL_ALIGNMENT_LEFT)
+
+
+func _on(at: Vector2, s: String, px: int, color: Color, align := HORIZONTAL_ALIGNMENT_LEFT) -> void:
+	var f := hud._bold
+	var w := f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+	if align == HORIZONTAL_ALIGNMENT_CENTER:
+		at.x -= w / 2
+	elif align == HORIZONTAL_ALIGNMENT_RIGHT:
+		at.x -= w
+	draw_string(f, at + Vector2(1, 2), s, HORIZONTAL_ALIGNMENT_LEFT, -1, px, Color(0, 0, 0, .6 * color.a))
+	draw_string(f, at, s, HORIZONTAL_ALIGNMENT_LEFT, -1, px, color)
+
+
+## Outside the area: colour at the edges of the screen, and which way is back.
+func _warn(c: Vector2) -> void:
+	var beat := .75 + .25 * sin(_time * 5)
+	var tint := Color(.85, .36, .08, .42 * _outside * beat)
+	var clear := Color(tint, 0)
+	var m := size * Vector2(.24, .30)
+	for q: Array in [[Vector2.ZERO, Vector2(size.x, 0), Vector2(size.x - m.x, m.y), m], [Vector2(0, size.y), size, size - m, Vector2(m.x, size.y - m.y)],
+			[Vector2.ZERO, Vector2(0, size.y), Vector2(m.x, size.y - m.y), m], [Vector2(size.x, 0), size, size - m, Vector2(size.x - m.x, m.y)]]:
+		draw_polygon(PackedVector2Array(q), PackedColorArray([tint, tint, clear, clear]))
+	var here := _here()
+	var a := royale.area(game.now())
+	var to: Vector3 = a[0] - here
+	var way := Vector2.UP.rotated(input.yaw - atan2(-to.x, -to.z))
+	var at := c + way * 150
+	var ink := Color(AMBER, _outside)
+	draw_colored_polygon(PackedVector2Array([at + way * 26, at - way * 14 + way.orthogonal() * 18, at - way * 5, at - way * 14 - way.orthogonal() * 18]), ink)
+	_on(Vector2(c.x, c.y - 196), "Outside the area", 30, ink, HORIZONTAL_ALIGNMENT_CENTER)
+	_on(Vector2(c.x, c.y - 168), "%d m back" % maxi(1, ceili(-royale.safe_by(here, game.now()))), 20, Color(Hud.INK, _outside), HORIZONTAL_ALIGNMENT_CENTER)
+
+
+## The others in the player's squad: how they are.
+func _squad() -> void:
+	var y := size.y - 126.0
+	for s: Soldier in royale.squad(soldier.state.team):
+		if s == soldier:
+			continue
+		var st := s.state
+		var ink := Hud.ALLY if st.alive else Color(Hud.INK, .4)
+		var words := st.name
+		if not st.alive:
+			words += "   out"
+		elif st.in_car():
+			words += "   in a car"
+		elif st.flying():
+			words += "   in the air"
+		elif s.weapon.unarmed():
+			words += "   unarmed"
+		_on(Vector2(EDGE, y), words, 17, ink)
+		draw_rect(Rect2(EDGE, y + 6, 130, 4), Hud.SHADE)
+		if st.alive:
+			draw_rect(Rect2(EDGE, y + 6, 130 * clampf(st.health / PlayerState.MAX_HEALTH, 0, 1), 4), ink)
+		y -= 34
+
+
+func _armor(st: PlayerState) -> void:
+	var at := Vector2(EDGE, size.y - 51)
+	for i in 2:
+		var share := clampf(st.armor / Royale.PLATE - i, 0, 1)
+		draw_rect(Rect2(at + Vector2(i * 112, 0), Vector2(108, 6)), Hud.SHADE)
+		draw_rect(Rect2(at + Vector2(i * 112, 0), Vector2(108 * share, 6)), STEEL)
+
+
+## A key in a box, and what it does.
+func _key(c: Vector2, key: String, what: String, alpha := 1.0) -> void:
+	var px := 20
+	var kw := hud._bold.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x + 16
+	var w := kw + 12 + hud._bold.get_string_size(what, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+	var x := c.x - w / 2
+	draw_rect(Rect2(x, c.y - 21, kw, 29), Color(0, 0, 0, .55 * alpha))
+	draw_rect(Rect2(x, c.y - 21, kw, 29), Color(Hud.INK, .8 * alpha), false, 1.5)
+	_on(Vector2(x + 8, c.y), key, px, Color(Hud.INK, alpha))
+	_on(Vector2(x + kw + 12, c.y), what, px, Color(Hud.INK, alpha))
+
+
+func _prompts(c: Vector2, st: PlayerState) -> void:
+	var low := c + Vector2(0, size.y * .5 - 190)
+	match st.move:
+		PlayerState.Move.RIDE:
+			var s := game.now() / Royale.TICKS
+			if royale.may_jump(game.now()):
+				_key(low, KeyBindings.key("jump"), "Jump")
+				_on(low + Vector2(0, 34), "Last chance in %d" % maxi(0, ceili(royale.off_land - s)), 17, Color(Hud.INK, .8), HORIZONTAL_ALIGNMENT_CENTER)
+			else:
+				_on(low, "Over the island in %d" % ceili(royale.over_land - s), 22, Hud.INK, HORIZONTAL_ALIGNMENT_CENTER)
+			_on(low + Vector2(0, 62), "%s  the whole map" % KeyBindings.key("map"), 16, Color(Hud.INK, .65), HORIZONTAL_ALIGNMENT_CENTER)
+			return
+		PlayerState.Move.FALL, PlayerState.Move.CHUTE:
+			var up := soldier.global_position.y - maxf(0.0, game.level.floor_at(soldier.global_position))
+			_on(c + Vector2(150, 6), "%d m" % maxi(0, roundi(up)), 26, Hud.INK)
+			draw_line(c + Vector2(138, -40), c + Vector2(138, 40), Color(Hud.INK, .4), 2)
+			var k := clampf(up / 250.0, 0, 1)
+			draw_circle(c + Vector2(138, 40 - 80 * k), 5, Hud.INK, true, -1, true)
+			if st.move == PlayerState.Move.FALL:
+				_key(low, KeyBindings.key("jump"), "Open the parachute")
+				_on(low + Vector2(0, 34), "It opens by itself close to the ground", 16, Color(Hud.INK, .7 * clampf(7.0 - _drop_time, 0, 1)), HORIZONTAL_ALIGNMENT_CENTER)
+			elif _drop_time < 14.0:
+				_on(low, "Look down and hold W to drop faster", 18, Color(Hud.INK, .8), HORIZONTAL_ALIGNMENT_CENTER)
+			return
+	if st.in_car():
+		var fade := clampf(7.0 - _in_car, 0, 1)
+		if st.move == PlayerState.Move.DRIVE:
+			_on(Vector2(size.x - EDGE, size.y - 58), "%d km/h" % roundi(royale.cars[st.car - 1].speed() * 3.6), 34, Hud.INK, HORIZONTAL_ALIGNMENT_RIGHT)
+			if fade > 0.0:
+				_on(low + Vector2(0, -34), "%s %s %s %s  drive      %s  brake" % ["forward", "left", "back", "right", "jump"].map(KeyBindings.short), 18, Color(Hud.INK, fade), HORIZONTAL_ALIGNMENT_CENTER)
+		if fade > 0.0:
+			_key(low, KeyBindings.key("use"), "Get out", fade)
+		var whole := clampf(royale.cars[st.car - 1].health / float(Tuning.royale().car_health), 0, 1)
+		var at := Vector2(size.x - EDGE - 180, size.y - 40)
+		draw_rect(Rect2(at, Vector2(180, 6)), Hud.SHADE)
+		draw_rect(Rect2(at, Vector2(180 * whole, 6)), Hud.ENEMY if whole < .4 else Hud.INK)
+		return
+	if _found and royale.loot.get(_found.id) == _found:
+		var what := _found.title()
+		var parts: int = _found.build.get("attachments", {}).size()
+		_key(low, KeyBindings.key("use"), "%s   %d / %d%s" % [what, _found.ammo, _found.reserve, "   %d attachment%s" % [parts, "" if parts == 1 else "s"] if parts else ""])
+		if not soldier.guns[0].unarmed() and not soldier.guns[1].unarmed():
+			_on(low + Vector2(0, 32), "in place of the %s" % soldier.weapon.display_name, 16, Color(Hud.INK, .7), HORIZONTAL_ALIGNMENT_CENTER)
+	elif _car and not _car.gone:
+		_key(low, KeyBindings.key("use"), "Drive" if _car.free_seat(soldier) == 0 else "Get in")
+	elif soldier.guns[0].unarmed() and soldier.guns[1].unarmed() and st.on_floor:
+		_on(low, "Find a gun.  They lie in and around the buildings", 18, Color(Hud.INK, .75), HORIZONTAL_ALIGNMENT_CENTER)

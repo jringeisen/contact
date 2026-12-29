@@ -8,6 +8,7 @@ const TRAIL_LIFE := 1.7
 const BLAST_LIFE := 2.1  ## seconds from the bang to the last of the smoke
 
 var marks := HitMarks.new()  ## bullet holes and scorches
+var _ripples: Ripples  ## in a level with water
 var _tracer_mesh := BoxMesh.new()
 var _tracer_mat := StandardMaterial3D.new()
 var _flash_mat := StandardMaterial3D.new()
@@ -77,6 +78,7 @@ func rehearse(at: Vector3, right: Vector3) -> void:
 	for kind: String in ["metal", "wood", "dirt", "hard", "body"]:
 		impact(at, Vector3.UP, kind, true, false)
 	marks.rehearse(at)
+	splash(at, 1.0, false)
 	explode(at)
 	eject_shell(Transform3D(Basis.IDENTITY, at))
 	for kind: String in ["frag", "smoke", "flash"]:
@@ -97,7 +99,7 @@ func rehearse(at: Vector3, right: Vector3) -> void:
 ## Takes away everything there is, but for smoke that is really there.
 func clear() -> void:
 	for c in get_children():
-		if not c is SmokeView and c != marks:
+		if not c is SmokeView and c != marks and c != _ripples:
 			c.queue_free()
 	marks.clear()
 	_shells.clear()
@@ -178,7 +180,7 @@ func impact(point: Vector3, normal: Vector3, kind: String, bullet := true, heard
 		match what:
 			"metal":
 				_sparks(point, normal)
-			"gravel", "sand":  # clods thrown up
+			"gravel", "sand", "snow", "slush":  # clods thrown up
 				_puff(point, normal, Color(look[3].darkened(.2), .9), 6, .5, 4.5, .45)
 			"wood":  # splinters
 				_chips(point, normal, Color(.62, .47, .30))
@@ -189,7 +191,25 @@ func impact(point: Vector3, normal: Vector3, kind: String, bullet := true, heard
 	if not bullet:
 		return
 	if heard:
-		Sfx.play_at("impact_" + (kind if kind in ["body", "metal", "wood", "dirt"] else "hard"), point, -9, 32)
+		Sfx.play_at("impact_" + (kind if kind in ["body", "metal", "wood", "dirt"] else "dirt" if kind == "snow" else "hard"), point, -9, 32)
+
+
+## For a level with water, before the first splash.
+func wet(level: Level) -> void:
+	_ripples = Ripples.new(level)
+	add_child(_ripples)
+
+
+## Rings and drops where something goes into the water. Size 1 is someone wading at a run.
+func splash(at: Vector3, size := 1.0, heard := true) -> void:
+	if _ripples == null:
+		return
+	_ripples.ring(at, size)
+	if heard:
+		Sfx.play_at("splash", at, -6 + minf(6, size * 1.5), 30 + size * 8, 1.25 - minf(.5, size * .1))
+	var eye := get_viewport().get_camera_3d()
+	if size >= .5 and (size > 2.0 or eye == null or eye.global_position.distance_to(at) < 35.0):
+		_ripples.drops(at, size)
 
 
 ## Gives a live grenade a body, and a sound when it bounces.
@@ -202,6 +222,7 @@ func show_grenade(g: Grenade) -> void:
 	if g.velocity.length() > 1.0:
 		_spring_lever(g)
 	g.bounced.connect(func(speed: float) -> void: Sfx.play_at("grenade_bounce", g.global_position, minf(0, speed * 1.5 - 12), 22))
+	g.plunged.connect(func() -> void: splash(g.global_position, .8))
 
 
 ## Gives a rocket a body. `muzzle` is where to show it setting out from, if not from the shooter's eye.
@@ -291,6 +312,11 @@ func _drift(delta: float) -> void:
 ## A trail of smoke behind something burning.
 func smoke(at: Vector3) -> void:
 	_puff(at, Vector3.UP, Color(.12, .12, .12, .8), 3, 7.0, 1.5, 1.6)
+
+
+## Kicked up by a wheel.
+func dust(at: Vector3) -> void:
+	_puff(at, Vector3.UP, Color(.36, .32, .25, .45), 2, 7.0, 1.2, 1.1)
 
 
 ## Size 1 is a frag grenade. In the air it throws up no dirt.

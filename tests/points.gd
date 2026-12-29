@@ -80,7 +80,7 @@ func places() -> void:
 		for i in 200:
 			var at := p.at + Vector3.FORWARD.rotated(Vector3.UP, i * 2.4) * sqrt(i / 200.0) * p.reach
 			var walk := NavigationServer3D.map_get_closest_point(map, at + Vector3.UP * .1)
-			room += int(Vector2(walk.x - at.x, walk.z - at.z).length() < .25 and walk.y < 1.0)
+			room += int(Vector2(walk.x - at.x, walk.z - at.z).length() < .25 and absf(walk.y - p.at.y) < 1.0)
 		check(room > 100, "%s: %d%% of it is free to stand on" % [p.letter(), room / 2])
 	print("      walk to A, B, C: %s m for one team, %s m for the other" % [walks.map(func(w: Array) -> int: return roundi(w[0])), walks.map(func(w: Array) -> int: return roundi(w[1]))])
 	check(absf(walks[0][0] - walks[2][1]) < 6 and absf(walks[1][0] - walks[1][1]) < 6 and absf(walks[2][0] - walks[0][1]) < 6, "neither team has the shorter way")
@@ -172,7 +172,7 @@ func wire() -> void:
 	var data := Wire.pack_match(9, game, a, 4)
 	var got := Wire.unpack_match(data, 9, 1)
 	check(got.points.size() == 3 and got.points[0].team == 1 and got.points[0].hold == -1.0 and got.points[2].here == [1, 0]
-			and absf(got.points[2].hold - game.points[2].hold) < .001 and got.done == 4 and got.me.size() == 7, "the points arrive as they are (%d bytes)" % data.size())
+			and absf(got.points[2].hold - game.points[2].hold) < .001 and got.done == 4 and got.me.size() == 8, "the points arrive as they are (%d bytes)" % data.size())
 	check(Wire.unpack_match(data.slice(0, 48), 9, 1).is_empty(), "a packet cut short is thrown away")
 
 

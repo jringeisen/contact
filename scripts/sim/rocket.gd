@@ -57,6 +57,12 @@ func step(m: Match, delta: float) -> Dictionary:
 		if d < go:
 			go = d
 			out = {"normal": -way, "soldier": null, "support": sup}
+	if m.royale:
+		for c: Car in m.royale.cars:
+			var d := c.meet(from, way)
+			if d < go and flown + d > 3.0:
+				go = d
+				out = {"normal": -way, "soldier": null, "support": null}
 	flown += go
 	global_position = from + way * go
 	if out:

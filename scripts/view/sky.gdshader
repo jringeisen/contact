@@ -10,6 +10,7 @@ uniform float energy = 1.0;
 uniform vec4 haze : source_color = vec4(0.7, 0.7, 0.68, 1.0);
 uniform float haze_top = 0.2; // how far up the haze reaches, as the sine of the angle
 uniform vec4 ground : source_color = vec4(0.28, 0.26, 0.23, 1.0);
+uniform float sea = 0.0; // 1 where one looks down on a sea that fades into the haze: that goes on below the horizon
 
 void sky() {
 	vec2 way = EYEDIR.xz;
@@ -20,5 +21,5 @@ void sky() {
 	vec3 c = textureLod(picture, vec2(u, 0.999 - up * 0.998), AT_CUBEMAP_PASS ? 3.0 : 0.0).rgb * tint.rgb * energy;
 	float thick = 1.0 - smoothstep(0.0, haze_top, EYEDIR.y);
 	c = mix(c, haze.rgb, thick * thick * haze.a);
-	COLOR = mix(c, ground.rgb, smoothstep(0.0, 0.35, -EYEDIR.y));
+	COLOR = mix(c, AT_CUBEMAP_PASS ? ground.rgb : mix(ground.rgb, haze.rgb, sea), smoothstep(0.0, 0.35, -EYEDIR.y));
 }

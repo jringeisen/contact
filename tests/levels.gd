@@ -14,7 +14,7 @@ func _ready() -> void:
 	add_child(g)
 	while g.level == null or not g.menu.visible or g.menu._box.get_child_count() < 5: await get_tree().process_frame
 	for turn in 3:
-		for id: String in ["crash", "kestrel"]:
+		for id: String in Levels.ALL.keys().slice(1) + ["kestrel"] if turn == 0 else ["crash", "silo", "kestrel"]:
 			g.menu.show_levels()
 			await wait(2)
 			var card: Button = g.menu._box.find_child(id, true, false)
@@ -39,8 +39,18 @@ func _ready() -> void:
 			await wait(randi() % 40)
 	while g.level.survey == null: await get_tree().process_frame
 	var spots: int = g.level.survey.spots.size()
-	check(g.level.id == "kestrel" and spots == 760, "Kestrel Yard measured as when alone: %d" % spots)
+	check(g.level.id == "kestrel" and spots == 749, "Kestrel Yard measured as when alone: %d" % spots)
 	var links := NavigationServer3D.map_get_links(get_world_3d().navigation_map).size()
 	check(links == g.level.survey.ways.size() and NavigationServer3D.map_get_regions(get_world_3d().navigation_map).size() == 1, "no ways left over (%d links, %d ways)" % [links, g.level.survey.ways.size()])
+	Settings.level = "island"
+	Settings.mode = "walk"
+	g.start_round()
+	await wait(8)
+	check(g.level.id == "island" and g.current.soldiers.size() == 1, "nobody else on the island")
+	var was := g.player.global_position
+	g._next_stop()
+	await wait(3)
+	check(g.player.global_position.distance_to(was) > 50 and g.player.global_position.distance_to(g.level.stop(1)[1]) < 1, "N goes to the next place")
+	g.leave_round()
 	print("%d failures" % fails)
 	get_tree().quit(1 if fails else 0)

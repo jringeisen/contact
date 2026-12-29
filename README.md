@@ -3,7 +3,7 @@
 **To play:** download the newest zip from the Releases page of this repository, open it, and open Contact. It offers to move itself to your Applications folder, and from there it updates itself. It needs a Mac, Apple or Intel.
 
 A first-person shooter for the Mac, built with [Godot 4.7.2](https://godotengine.org) and GDScript.
-This version has three levels (Kestrel Yard, a rail freight yard, Talon Down, a desert town with a downed helicopter, and Kingpost, a building site with a tower crane to climb), thirteen long guns, three pistols and a rocket launcher to buy and upgrade, grenades, smoke, melee, rewards for kills in a row, bots, things to spend money on after that (gun finishes, starting a gun over for a star, soldier gear and boosts), two kinds of round (team deathmatch, and capturing three points), and play together over a network.
+This version has nine levels (Kestrel Yard, a rail freight yard; Talon Down, a desert town with a downed helicopter; Kingpost, a building site with a tower crane to climb; Undertow, a flooded market under a highway; Nightjar Junction, a rail yard at night with a train running through; Deadweight, a cargo ship in a thunderstorm; Highline, a snowy mountain base on three terraces with cable cars to ride; Blackwell, a missile silo with moving blast doors; and Gannet Island, 800 m across, for Closing Ground), thirteen long guns, three pistols and a rocket launcher to buy and upgrade, grenades, smoke, melee, rewards for kills in a row, bots, things to spend money on after that (gun finishes, starting a gun over for a star, soldier gear and boosts), three kinds of round (team deathmatch, capturing three points, and on the island Closing Ground: parachute in with empty hands, the last squad wins), and play together over a network.
 
 ## Work on it
 
@@ -34,10 +34,13 @@ and `PLACES` in `scripts/view/rifle_model.gd` says where hands, sights and attac
 
 ## Controls
 
-`LocalInput` holds every key. They follow the PC defaults of Call of Duty: right click aims, left click fires, C crouches or slides, Ctrl lies down, E throws a grenade, Q smoke or flash, V strikes, R reloads, 3 to 6 call in rewards, Tab held shows the scores. Z, G and F, the keys before 0.26.0, still work for lying down and the two grenades.
+`KeyBindings.ACTIONS` lists everything there is to press, with its keys. Something new belongs there and asks `LocalInput._held` or `_press`, never for a key itself; texts on the screen get the key's name from `KeyBindings.key`. The player changes them under Settings, "Change keys": up to two keys or mouse buttons each, kept in `Settings.keys`. A key does one thing only, so giving it to something takes it from what had it. The one exception is "use" (F), which picks up guns and gets into cars on Gannet Island and throws smoke, like "special", everywhere else.
+
+The keys at first follow the PC defaults of Call of Duty: right click aims, left click fires, C crouches or slides, Ctrl lies down, E throws a grenade, Q smoke or flash, V strikes, R reloads, 3 to 6 call in rewards, Tab held shows the scores. Z, G and F, the keys before 0.26.0, still work for lying down and the two grenades.
 
 - "Aim" is set to "Click" at first: one right click aims until the next one, or until Shift. Apple's Magic Mouse cannot hold right while clicking left, so it needs this. "Hold" aims only while right is held, as Call of Duty does at first.
-- macOS turns Ctrl and a left click into a right click. `LocalInput._button` turns it back, so firing works while Ctrl is held.
+- macOS turns Ctrl and a left click into a right click. `LocalInput._button` turns it back, so firing works while Ctrl is held. Once the player takes Ctrl off everything, it is left as a right click.
+- So on a trackpad, Ctrl and a click does not aim. A click with two fingers does, and so does X, for which no button is needed at all.
 
 ## Movement, gunplay and tuning
 
@@ -101,8 +104,100 @@ Z lies down and gets up again; C goes from lying to crouching; Space and Shift g
 - `LEVEL=<id>` before a test runs it there. `flow`, `map`, `bench`, `perf`, `enemies.tscn -- ways high`, `streaks.tscn -- worth 14` and `together.py` suit any level; the others stand soldiers at places in Kestrel Yard. `levels` goes back and forth between all of them.
 - To see a place as a player does: `res://tests/shots.tscn -- <folder> at=<name>:<x>,<y>,<z>,<yaw>,<pitch>`, with `--fixed-fps 60`.
 - For small round things such as sandbags, turn `casts` off and add a `shade`, a box that only casts the shadow. They cost far less that way.
+- A level with a floor below the ground sets `low`. One with many lamps sets `b.region`, or Intel Macs show only eight of them on each material.
+- `sight` and `hush` say how far people are made out and how far sounds carry at a tick, and `step_reach` how far bots hear running feet. `begin` is told of each new round. All of them may only depend on the tick and `Match.salt`, which every computer in a round shares, so nothing has to be sent.
+
+### The train
+
+Nightjar Junction has a `Train` (`scripts/level/train.gd`), made in the level's `_ready` as `Level.train`. Others can have one too: give it an x to run along z at, keep 3.4 m on both sides free, and leave a tunnel of 40 m at both ends.
+
+- **Where it is depends only on the match tick and the match's `salt`**, so it needs no messages: `front(tick)`, `due(z, tick)`, `hits(feet, tick)`. One comes in every 60 s or so, never at the same moment of the minute, from either end.
+- `Soldier.step` puts its solid part where that player saw it (`sky_tick`), for walking and for shots, and `Match` puts it back to now afterwards. `place` goes straight to the physics server, which takes effect at once.
+- Whoever is under it, in front of it or on top dies, by the host's word only. It counts like one's own grenade: a life lost, no point for anyone.
+- The bells ring 6 s ahead and the horn sounds a moment before it comes in. Bots stop at the track 3 s ahead (`BotBrain._mind_train`), and nobody is put there when they come back.
+- `Wagons` builds its cars, and the parked ones.
+- `tests/train.tscn` checks all of this, and lets bots play around it.
+
+### Night
+
+- `Level.dark` shortens how far bots see someone who has not just fired a loud gun. Anyone who has is seen from as far as by day.
+- OpenGL draws few lamps at once, so the lamps of a night level are in `Level.baked_lamps`, which only `tools/bake_light.py` reads: both their own light and what bounces is baked. `baked_fill` is the light in the darkest corner. Too little of it makes soldiers in the shade impossible to see.
+
+### The storm on Deadweight
+
+`Storm` (`scripts/level/storm.gd`) is the lightning, thunder, rain and sea of the cargo ship.
+
+- `strike_at` works out every strike of a round from `Match.salt`, 12 to 24 seconds apart, so all computers see and hear each at the same tick. Nearer ones thunder sooner. A strike flickers twice, at most three flashes in any second.
+- Between strikes bots make people out up to `dim` metres on deck; in a flash, as far as anywhere. Thunder lets sounds carry only a fifth as far for bots, and quiets the steps of others for the player.
+- The global shader value `lightning` lights the shade too (`bounce.gdshaderinc`), but nothing below deck.
+- The ship stays level and the sea and sky roll. Rain falls round the camera, only where a map of what is overhead says it is open.
+- `godot --headless --fixed-fps 60 --path . res://tests/storm.tscn` checks it. With a folder and places after `--`, it takes pictures between strikes and in one.
+
+### Under a roof, and things that move by the clock
+
+Blackwell (`silo.gd`) is the missile silo: all of it is under ground, and nine blast doors open and shut each time a countdown of 45 seconds reaches zero. A level with either sets these:
+
+- `keep_time(tick)` puts everything that moves by itself where it belongs at a tick. The host calls it with its own tick and a joiner with the tick on their screen, so it may depend on nothing else. No message is sent for a door.
+- `doors` are drawn on the minimap in the colour of their lamps, and `news()` is the line under it. `BlastDoor.mind` makes whoever is under a falling door duck, then pushes them out. Doors hurt nobody.
+- `Silo.PHASES` says which doors are open in each arrangement. There must always be two separate ways from end to end, and `tests/silo` checks that. Doors open before others shut.
+- Bots: a doorway is cut out of the ways and joined again by links that a shut door takes away. When `Level.routes` changes, bots look for their way again. They stop counting on a door 3.5 seconds before it goes.
+- `deadly(at)` says where a fall kills. It counts as a death and as nobody's kill.
+- `indoors` changes the rewards, which keep their keys, prices and rules. The airstrike is a drone strike: six small drones that fly at people near the target, or along the line, and stay in that room. The helicopter is a gun drone that circles the hall (`circle`), smaller and slower, with the same minigun. The barrage is bunker busters, which come through any ceiling. `Support.INDOOR_NAMES` has their names.
+- `lamps` are lights that exist only in the baked light, so that a level can have a hundred of them on an Intel Mac. Bake again after changing one. Real lights in the group `alarm` are left out of the baking.
+
+      godot --headless --fixed-fps 60 --path . res://tests/silo.tscn
+      godot --headless --fixed-fps 60 --path . res://tests/silo.tscn -- round 180 1
+
+`TICK=<n>` before `look` shows a level as it is at that tick. `shots` with `silo` and `silo_rewards` takes pictures of doors and rewards.
+
+Three things follow the clock in their own way: `Train.be`, `Level.hold` (cable cars) and `Level.keep_time` (blast doors). The first two are put where each person saw them while that person moves and shoots; doors are not.
 
 Only one level exists at a time. `Game._use_level` swaps it, behind the menu when one is picked. When playing together the host picks, and everyone else's game builds the same one.
+
+## Water
+
+Undertow stands 70 cm deep in water. A level that has any sets `water` (the height of its surface), `low` (the ground below it) and `pools` (where it is, for the minimap) in `_init`, and draws the surface itself; its `_surface` does so with `scripts/view/water.gdshader`.
+
+- `Soldier.wading()` says how deep someone stands in it, from 0 to 1 at the thighs. Wading goes at `wade_scale` of the usual speed, jumps reach `wade_jump` as high, and there is no sliding or lying down (`data/tuning.json`).
+- `Match._step_water` counts strides. Each one is heard within `wade_heard_m`: bots learn where it was, and the enemy shows on a player's minimap, as after a shot. Crouched or slow (`WADE_QUIET`), it makes no noise that carries. The other computer in a game online works this out for itself from how everyone moves.
+- Ways through water are a region of their own, which counts as longer, so bots go round where that is quicker. Nobody comes back to life in it.
+- Bullets, grenades, blasts and strides leave rings and spray (`scripts/view/ripples.gd`). Grenades sink and still go off.
+- The mirror image comes from a `ReflectionProbe` over each pool, taken from just above the surface with the water left out. The pictures of the waves are made by `tools/make_water.py`.
+- `tests/water.tscn` checks all of it but the looks:
+
+      godot --headless --fixed-fps 60 --path . res://tests/water.tscn
+
+## Gannet Island
+
+The large map (800 m across) for Closing Ground, below. It can also be walked round alone: `walk` in `Modes` leaves the bots out, and N goes to the next of its places. Every tower has a ladder to the top, and every window in a wall can be climbed out of.
+
+- `IslandGround` is the shape of the land: the coast, the level places and the roads are lists of points at the top. Heights are kept every 2 m. `height` gives the ground anywhere, exactly as it is drawn and stood on.
+- The ground is drawn in pieces of 100 m, the far ones with a twenty-fifth of the triangles. `island_ground.gdshader` picks grass, sand, rock, gravel or asphalt for each spot.
+- `gannet_island.gd` gathers buildings, walls and rocks in squares of 50 m, so that what is behind the player is not drawn. Only small things and what is inside a building stop being drawn, at `DETAIL` metres. Trees have fewer leaves from `TREE_NEAR` on. Nothing solid ever goes away.
+- `measured` is off, so nobody works out cover for bots, and it has no baked light. Where bots can walk is worked out beforehand and kept in `models/island_ways.res`. **Make it again after moving anything solid there**, which takes about 40 seconds; `tests/royale` fails if that was forgotten:
+
+      godot --headless --path . res://tools/bake_ways.tscn
+
+- `island` runs along every road, up the stairs of every house that has them, up every ladder (`-- climb`), out of the windows, and into the sea, and `bench` knows its places:
+
+      godot --headless --fixed-fps 60 --path . res://tests/island.tscn
+      LEVEL=island godot --path . res://tests/bench.tscn -- 1
+
+## Closing Ground
+
+Eight squads of three fly over the island, jump, look for guns, and fight inside an area that shrinks to nothing. One life each; the last squad with anyone alive wins. People fill the first squads and bots the rest. Nothing bought gives an advantage: everyone lands with empty hands, and only the finishes for a gun come along when that gun is picked up. F picks up a gun and gets in and out of a car, Space jumps and opens the parachute, M shows the whole map.
+
+- `Royale` (`Match.royale`, null in every other mode) has the rules. The flight, the areas, and what lies where at the start follow from the round's `salt`, the tick, and the level's `loot_spots` and `car_spots`, so nothing of that is sent when playing together. What happens to things later is told by its signals. The areas are in `AREAS`, the rest in `royale` in `data/tuning.json`.
+- `Drop` moves someone falling or under a parachute, and `Car.drive` a car. Like `Mover`, they keep all they need in `PlayerState`, so a tick can be played again after the host corrects it. A car with a driver is wherever its driver is.
+- `RoyaleBrain` is a `BotBrain` that agrees with its squad on a landing place, finds a gun, stays near a person in its squad, rides along when they drive, and leaves for the next area in time. Bots do not drive, and do not climb towers.
+- `RoyaleView` draws helicopters, parachutes, things on the ground, cars and the edge of the area; `RoyaleHud` and `BigMap` are the screen.
+- The jeep and the transport helicopter are made by `tools/make_vehicles.py` from two downloads, which are too large for this repository: their pages are in `CREDITS.md`. It thins them out, packs the jeep's pictures together and paints the helicopter, and prints where wheels, steering wheel and rotors are for `FieldModels`. It needs `numpy`, `scipy`, `pillow`, Node and a folder with `meshoptimizer` in `NODE_MODULES`. Run `godot --headless --import` afterwards. People sit where `Car.SEATS` and `Royale.DOOR` say.
+- Tests: the rules, whole rounds between bots, two computers in one squad, and pictures.
+
+      godot --headless --fixed-fps 60 --path . res://tests/royale.tscn
+      SALTS=1,2 godot --headless --fixed-fps 60 --path . res://tests/royale.tscn -- bots
+      SCENE=together_royale python3 tests/together.py 40 10 0.01
+      godot --path . --fixed-fps 60 --resolution 960x540 res://tests/royale_shots.tscn -- <folder> [fly fall chute ground loot car edge watch map end]
 
 ## Realistic surfaces
 
@@ -115,7 +210,7 @@ Every level is drawn with photographed surfaces and light that was worked out be
 - The reflection probes in rooms give no light of their own where the baked light is known, or they would hide it.
 - After moving anything in a level, or changing its sun, sky, lamps or a surface, work its light out again, or old shadows stay behind. It takes about a minute a level and needs a screen, `numpy` and `embreex`. A level without the file still works, with plain light from the sky:
 
-      python3 tools/bake_light.py kestrel crash crane
+      python3 tools/bake_light.py kestrel crash crane market nightjar ship highline silo
       godot --headless --import
 
 - `tools/make_scanned.py` downloads the photographs from Poly Haven (CC0) and makes `textures/scanned/`. New files there need the import settings of the others: VRAM compression, mipmaps, and for normals `normal_map=1`.
@@ -180,6 +275,24 @@ The crates, barrels, barriers, furniture, market goods and clutter in the levels
 
 `tools/make_wrecks.py` makes a van and a jeep (`wreck_van`, `wreck_jeep`) from two CC0 models on OpenGameArt: glass and tyres off, metal dented, rust and soot from photographs. It needs Blender's `bpy`. `Level._wreck` puts one down, with soot on the ground under it. Out of reach, pass `solid` as false. A solid one can be shot through at its windows.
 
+## Things that carry people
+
+A level adds a `Carrier` to `carriers`: where it stops, how long it travels and rests, its floor (`size`), its solid parts (`body`) and what is drawn (`view`). `Carrier.at(tick)` is the only place that says where it is, so the host, everyone who joined, and a shot judged as of an earlier tick all agree, and nothing about it is sent. Highline's two cable cars are the first.
+
+- Someone on board has `PlayerState.rides` set and is worked out in the car's own terms; `Soldier._change_carrier` takes them on and off. Jumping out keeps the car's speed. Grenades ride along too.
+- Riders of one car do not block each other. They are moved with the car, and the physics only knows of that one tick later, which online would make them push each other about.
+- `LevelSurvey` makes a ride between the two `decks` of a carrier, so bots find it like any other way. One that sees nobody takes a ride now and then (`bot_ride_chance`).
+- `cars` checks riding, shooting, jumping out, grenades and bots. `together.py` with `LEVEL=highline` rides and shoots between two computers:
+
+      LEVEL=highline godot --headless --fixed-fps 60 --path . res://tests/cars.tscn
+      LEVEL=highline python3 tests/together.py 40 10 0.01
+
+## Snow and terraces
+
+- `LevelBuilder.snow` is a material laid on the upper faces of what is built while it is set. Snow has its own footsteps, bullet marks and puffs.
+- A level whose ground is not flat overrides `floor_at`, which bots, the minimap and the survey ask, and sets `light_top` so that the baked light covers its height.
+- `tools/make_firs.tscn` draws the firs once into `textures/firs.png`; `Firs` puts them on the mountains as flat pictures. `scripts/view/snowfall.gdshader` moves the falling snow on the graphics card, round whoever looks.
+
 ## Ladders
 
 A level adds a `Ladder` (foot, height of the floor above, the way out from the rungs) to `ladders` and draws it itself; Kingpost's `_ladder` does both. The floor needs a gap in its rail there.
@@ -226,7 +339,7 @@ Kills without dying earn support: a recon sweep at 3, an airstrike at 5, an atta
 - When a person calls the helicopter they ride in it (`Support.crewed`), at a minigun in the right-hand door. `Soldier.board`, `_step_aboard` and `alight` are the way in, the ride and the way out; meanwhile `state.move` is `ABOARD`. Use `state.on_foot()` instead of `alive` for anything that needs them on the ground. The numbers are `gunner_*`.
 - Where the gunner is and what they hit follow from the tick they saw (`PlayerCommand.seen`), so their own computer shows every shot at once and the host agrees. `LocalInput` keeps the sight on the place it points at while the helicopter flies on, and moves it `gunner_follow` of the way with an enemy in sight within `gunner_follow_m` of it. A round that passes within `gunner_near_m` of an enemy hits. `tests/streaks.tscn -- ride 8` counts the kills of someone who aims about as well as a person.
 - Nothing hurts the gunner but losing the helicopter. If it lasts, `Match.put_down` puts them back where they were, or at a safe place if an enemy can see that one. A bot's helicopter, and that of someone who left, fires by itself.
-- `AirView` draws all of it from the shapes in `AirModels`. The keys are `REWARD_KEYS` in `LocalInput`.
+- `AirView` draws all of it from the shapes in `AirModels`. The keys are in `KeyBindings`.
 
 ## Ranks and badges
 
@@ -331,6 +444,7 @@ One player hosts and the others join; there is no server elsewhere. `Session` is
     godot --headless --path . res://tests/map.tscn
     godot --headless --fixed-fps 60 --path . res://tests/shop.tscn
     godot --headless --path . res://tests/hits.tscn
+    godot --headless --fixed-fps 60 --path . res://tests/train.tscn
 
 `prone` checks lying down, the room it needs, what bullets hit, the bipod on every gun that takes one, and both online. Name parts to run only those (`down room bullets bipod looks online`):
 

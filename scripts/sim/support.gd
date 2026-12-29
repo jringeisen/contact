@@ -8,6 +8,7 @@ enum Kind { RECON, AIRSTRIKE, HELICOPTER, BARRAGE }
 
 const KEYS := ["recon", "airstrike", "helicopter", "barrage"]  ## in the tuning file, and as a cause of death
 const NAMES := ["Recon sweep", "Airstrike", "Attack helicopter", "Artillery barrage"]
+const INDOOR_NAMES := ["Recon sweep", "Drone strike", "Gun drone", "Bunker busters"]  ## in a level with a roof over all of it
 const HOW := ["airstrike", "helicopter", "minigun", "barrage"]  ## deaths these cause
 const TICKS := 60.0
 
@@ -23,6 +24,8 @@ const GUN_BELOW := 1.5
 const MOUNT := Vector3(1.35, -.15, -.95)  ## what the minigun turns on
 const EYE_BEHIND := Vector3(0, .30, .80)  ## the eye from there, turned with the gun
 const SWING := 1.5  ## radians the gun turns to either side of straight out
+const DRONE_MOUNT := Vector3(0, -.78, -.2)  ## the same under a gun drone
+const DRONE_SEES := 9.0  ## how far from its target an attack drone finds people
 const LOWEST := -1.25
 const HIGHEST := .20
 
@@ -52,6 +55,26 @@ var _wait := 0.0
 var _burst := 0
 
 
+static func name_of(k: int, indoors: bool) -> String:
+	return INDOOR_NAMES[k] if indoors else NAMES[k]
+
+
+## What to call a cause of death, or "" if it is none of these.
+static func cause(how: String, indoors: bool) -> String:
+	if indoors and how in HOW:
+		return {"airstrike": "attack drone", "helicopter": "gun drone", "minigun": "gun drone", "barrage": "bunker buster"}[how]
+	return how if how in HOW else ""
+
+
+## Under a roof a drone does the helicopter's work: smaller, slower, and it comes down from the roof.
+func small() -> bool:
+	return owner.game.level.indoors
+
+
+func mount() -> Vector3:
+	return DRONE_MOUNT if small() else MOUNT
+
+
 static func kills_for(k: int) -> int:
 	return int(Tuning.streaks()[KEYS[k] + "_kills"])
 
@@ -62,8 +85,13 @@ func start(m: Match) -> void:
 	_next = t.barrage_delay
 	if kind == Kind.AIRSTRIKE:
 		var n := int(t.airstrike_bombs)
+		var near := []
+		if small():
+			near = _enemies(m).filter(func(s: Soldier) -> bool: return s.global_position.distance_to(at) < DRONE_SEES and m.clear(at + Vector3.UP * 1.2, s.heart(.7)))
 		for i in n:
-			var spot := at + along * (i - (n - 1) / 2.0) * float(t.airstrike_spacing)
+			var spot := at + along * (i - (n - 1) / 2.0) * float(t.airstrike_spacing) * (.6 if small() else 1.0)
+			if i < near.size():  # a drone flies at someone it can see from where it was sent
+				spot = near[i].global_position + near[i].velocity * float(t.airstrike_delay) * .35
 			m.drop(self, spot, t.airstrike_delay + i * t.airstrike_gap)
 
 
@@ -88,8 +116,10 @@ func age(tick: float) -> float:
 func place(tick: float) -> Vector3:
 	var a := age(tick)
 	var circle: Vector3 = owner.game.level.circle
-	var angle := (PI if owner.state.team == 0 else 0.0) + PACE * a / ((circle.x + circle.z) / 2)
+	var angle := (PI if owner.state.team == 0 else 0.0) + (PACE * .45 if small() else PACE) * a / ((circle.x + circle.z) / 2)
 	var away := 1 - smoothstep(0, ARRIVE, a) + smoothstep(lasts() - ARRIVE, lasts(), a)
+	if small():
+		return Vector3(cos(angle) * circle.x, circle.y + away * 7, sin(angle) * circle.z)
 	return Vector3(cos(angle) * circle.x, circle.y + away * 12, sin(angle) * circle.z) * Vector3(1 + away * 2.5, 1, 1 + away * 2.5)
 
 
@@ -115,7 +145,7 @@ func hold_aim(yaw: float, pitch: float, tick: float) -> Vector2:
 
 ## The minigun as it points at a tick. Its line of fire is the gunner's line of sight.
 func gun_pose(tick: float, yaw: float, pitch: float) -> Transform3D:
-	return Transform3D(Basis.from_euler(Vector3(pitch, yaw, 0)), pose(tick) * MOUNT)
+	return Transform3D(Basis.from_euler(Vector3(pitch, yaw, 0)), pose(tick) * mount())
 
 
 func gunner_eye(tick: float, yaw: float, pitch: float) -> Vector3:
@@ -138,8 +168,8 @@ func meet(from: Vector3, dir: Vector3, tick: float) -> float:
 	if kind != Kind.HELICOPTER:
 		return INF
 	var p := pose(tick)
-	var near := Geometry3D.get_closest_points_between_segments(from, from + dir * 200.0, p * Vector3(0, 0, -NOSE), p * Vector3(0, 0, TAIL))
-	return from.distance_to(near[0]) if near[0].distance_to(near[1]) < GIRTH else INF
+	var near := Geometry3D.get_closest_points_between_segments(from, from + dir * 200.0, p * Vector3(0, 0, -.7 if small() else -NOSE), p * Vector3(0, 0, .7 if small() else TAIL))
+	return from.distance_to(near[0]) if near[0].distance_to(near[1]) < (.75 if small() else GIRTH) else INF
 
 
 ## Host only. Returns true when it is over.
@@ -211,7 +241,7 @@ func _outdoors(m: Match, at: Vector3) -> bool:
 ## Looks for someone to shoot at, and fires in bursts.
 func _hunt(m: Match, delta: float) -> void:
 	var t := Tuning.streaks()
-	var gun := pose(m.tick) * Vector3(0, -GUN_BELOW, -NOSE + .6)
+	var gun := pose(m.tick) * (DRONE_MOUNT if small() else Vector3(0, -GUN_BELOW, -NOSE + .6))
 	_look -= delta
 	if _look <= 0.0:
 		_look = .2

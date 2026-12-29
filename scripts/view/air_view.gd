@@ -7,6 +7,7 @@ const JET_SPEED := 150.0
 const JET_SEEN := 2.6  ## seconds either side of passing over
 const BOMB_TIME := 1.15  ## seconds a bomb is seen falling
 const SHELL_TIME := .5
+const SHELL_INSIDE := .12  ## the same for one that has come through a ceiling
 const GOOD := Color(.55, .85, 1.0, .85)
 
 var game: Match
@@ -28,6 +29,11 @@ func setup(p_match: Match, p_player: Soldier, p_input: LocalInput, p_effects: Ef
 	player = p_player
 	input = p_input
 	effects = p_effects
+	if game.level.indoors:
+		for key: String in ["helicopter", "gunship"]:
+			_models[key].queue_free()
+			_models[key] = AirModels.gun_drone(key == "gunship")
+		_models.attack_drone = AirModels.drone()
 	game.support_called.connect(_on_called)
 	game.support_ended.connect(_on_ended)
 	game.support_fired.connect(_on_fired)
@@ -104,11 +110,13 @@ func _on_called(sup: Support) -> void:
 		Support.Kind.HELICOPTER:
 			n = _models["gunship" if sup.crewed else "helicopter"].duplicate()
 			var own := sup.crewed and sup.owner == player
-			_add_sound(n, "rotor", -9.0 if own else 2.0, 45.0, true)
+			_add_sound(n, "drone" if sup.small() else "rotor", -9.0 if own else 2.0, 25.0 if sup.small() else 45.0, true)
 			if sup.crewed:
 				var gun: Node3D = n.get_node("minigun")
 				_guns[sup] = [9.0, 0, 0.0, _add_sound(gun, "minigun", 0.0 if own else 5.0, 80.0, true, false), _add_sound(gun, "minigun_spin", -11.0 if own else -6.0, 25.0, true, false)]
 		Support.Kind.AIRSTRIKE:
+			if sup.small():
+				return  # the drones themselves are what falls
 			n = _models.jet.duplicate()
 			_add_sound(n, "jet", 6.0, 70.0, false)
 		_:
@@ -185,6 +193,8 @@ func _work_minigun(sup: Support, n: Node3D, now: float, delta: float) -> void:
 	var turning := firing or (aboard and sup.owner == player and player.state.spin > 0.0)
 	g[2] = move_toward(g[2], 1.0 if turning else 0.0, delta / (.3 if turning else .9))
 	var gun: Node3D = n.get_node("minigun")
+	if n.has_node("mast"):
+		n.get_node("mast").visible = not (aboard and sup.owner == player)
 	if aboard:
 		var own := sup.owner == player
 		var aim := Vector2(input.yaw, input.pitch) if own else sup.hold_aim(sup.owner.state.yaw, sup.owner.state.pitch, now)
@@ -201,6 +211,9 @@ func _work_minigun(sup: Support, n: Node3D, now: float, delta: float) -> void:
 
 func _on_incoming(f: Support.Falling) -> void:
 	var left := (f.lands - game.now()) / 60.0
+	if game.level.indoors:
+		_come_inside(f, left)
+		return
 	if f.kind == Support.Kind.BARRAGE:
 		Sfx.play_at("incoming", f.at + Vector3.UP * 2, 0, 45)
 	elif f.at.distance_to(player.global_position) < 40.0:
@@ -209,6 +222,50 @@ func _on_incoming(f: Support.Falling) -> void:
 	n.hide()
 	add_child(n)
 	_bombs[f] = n
+
+
+## Under a roof: attack drones that whoever called them lets go, or shells that break through the ceiling.
+func _come_inside(f: Support.Falling, left: float) -> void:
+	var up := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(f.at + Vector3.UP, f.at + Vector3.UP * 25.0, Soldier.LAYER_WORLD))
+	var roof: float = up.position.y - f.at.y if up else 4.0
+	var n: Node3D
+	if f.kind == Support.Kind.BARRAGE:
+		Sfx.play_at("incoming", f.at + Vector3.UP * 2, 0, 45)
+		n = _models.shell.duplicate()
+		n.set_meta("roof", roof)
+		get_tree().create_timer(maxf(.01, left - SHELL_INSIDE), false).timeout.connect(func() -> void:
+			effects.impact(f.at + Vector3.UP * roof, Vector3.DOWN, "hard", false)
+			Sfx.play_at("impact_hard", f.at + Vector3.UP * roof, 4, 40, .6))
+	else:
+		n = _models.attack_drone.duplicate()
+		n.set_meta("from", f.by.global_position + Vector3.UP * 2.1)
+		n.set_meta("takes", left)
+		_add_sound(n, "drone", -4, 18, true)
+	n.hide()
+	add_child(n)
+	_bombs[f] = n
+
+
+func _show_inside(f: Support.Falling, n: Node3D, left: float) -> void:
+	if f.kind == Support.Kind.BARRAGE:
+		n.visible = left < SHELL_INSIDE
+		n.global_position = f.at + Vector3.UP * n.get_meta("roof") * left / SHELL_INSIDE
+		n.look_at(f.at + Vector3(.01, -1, 0), Vector3.RIGHT)
+		return
+	# Off over the caller's head, then down on the target.
+	var from: Vector3 = n.get_meta("from")
+	var t := clampf(1 - left / float(n.get_meta("takes")), 0, 1)
+	n.visible = true
+	var at := func(k: float) -> Vector3:
+		var p := from.lerp(f.at, smoothstep(0, 1, k))
+		p.y = lerpf(from.y + .5 * sin(PI * minf(1, k * 1.4)), f.at.y, pow(k, 5))
+		return p
+	n.global_position = at.call(t)
+	var way: Vector3 = at.call(minf(1, t + .03)) - at.call(maxf(0, t - .03))
+	if Vector2(way.x, way.z).length() > .01:
+		n.look_at(n.global_position + way, Vector3.UP)
+	for r: Node3D in n.get_node("rotors").get_children():
+		r.rotation.y = fmod(left * 90.0, TAU)
 
 
 func _jet_height() -> float:
@@ -232,8 +289,12 @@ func _process(delta: float) -> void:
 		var n: Node3D = _craft[sup]
 		_place(sup, n)
 		if sup.kind == Support.Kind.HELICOPTER:
-			n.get_node("rotor").rotation.y += delta * 31.0
-			n.get_node("tail_rotor").rotation.x += delta * 60.0
+			if sup.small():
+				for r: Node3D in n.get_node("rotors").get_children():
+					r.rotation.y += delta * 60.0
+			else:
+				n.get_node("rotor").rotation.y += delta * 31.0
+				n.get_node("tail_rotor").rotation.x += delta * 60.0
 			if _guns.has(sup):
 				_work_minigun(sup, n, now, delta)
 	for f: Support.Falling in _bombs.keys():
@@ -242,6 +303,9 @@ func _process(delta: float) -> void:
 		if left <= 0.0:
 			n.queue_free()
 			_bombs.erase(f)
+			continue
+		if game.level.indoors:
+			_show_inside(f, n, left)
 			continue
 		var shell: bool = f.kind == Support.Kind.BARRAGE
 		var share := left / (SHELL_TIME if shell else BOMB_TIME)

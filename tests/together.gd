@@ -9,6 +9,28 @@ var game: Game
 var aim_at: Soldier  ## joiner: keeps the sights on them
 
 
+## A place in Kestrel Yard, or as near the same corner of a smaller level.
+func fit(x: float, z: float) -> Vector3:
+	var h := game.level.half - Vector2(3.5, 3.0)
+	return Vector3(clampf(x, -h.x, h.x), .05, clampf(z, -h.y, h.y))
+
+
+## Where a straight way north begins, with nothing on it.
+func long_walk() -> Vector3:
+	match game.level.id:
+		"ship": return Vector3(-47.4, .05, 16.5)
+		"silo": return Vector3(-36.4, .05, 18.5)
+	return fit(-44.5, 25)
+
+
+## Far apart at opposite ends, in sight of whatever flies there.
+func corner(side: int) -> Vector3:
+	match game.level.id:
+		"ship": return Vector3(47.4, .05, 16.5) if side > 0 else Vector3(-47.4, .05, -10)
+		"silo": return Vector3(side * 8, .05, side * 2.2)
+	return fit(44, 25) if side > 0 else fit(-44, -28)
+
+
 func check(ok: bool, what: String) -> void:
 	print("%s %s: %s" % ["ok   " if ok else "FAIL ", role, what])
 	failures += 0 if ok else 1
@@ -71,10 +93,15 @@ func finish() -> void:
 ## Where two can face each other 20 m apart, and step 2 m aside with nothing between them.
 func clear_strip() -> Array:
 	var space := get_viewport().world_3d.direct_space_state
-	var tries := [[Vector3(-44, .05, -28), Vector3(-44, .05, -8)]]
+	var tries := [[corner(-1), corner(-1) + Vector3(0, 0, 20)]]
 	for x in range(-44, 25):
-		for z in range(-28, 29):
+		for z in range(maxi(-28, int(-game.level.half.y) + 3), mini(29, int(game.level.half.y) - 2)):
 			tries.append([Vector3(x, .05, z), Vector3(x + 20, .05, z)])
+	if game.level.indoors:  # along the ends, where no door comes between
+		tries.clear()
+		for x in range(62, 80):
+			for z in range(-25, 5):
+				tries.append([Vector3(x * .5, .05, z), Vector3(x * .5, .05, z + 20)])
 	for pair: Array in tries:
 		var along: Vector3 = (pair[1] - pair[0]).normalized()
 		var side := along.cross(Vector3.UP)
@@ -115,7 +142,8 @@ func _ready() -> void:
 	DirAccess.remove_absolute(Profile.path)
 	Profile.load_from_disk()
 	# The one who joins has picked another level, which must give way to the host's.
-	Settings.level = Levels.known(OS.get_environment("LEVEL")) if role == "host" else Levels.ALL.keys()[-1]
+	var hosted := Levels.known(OS.get_environment("LEVEL"))
+	Settings.level = hosted if role == "host" else ("crane" if hosted == "crash" else "crash")
 	game = load("res://main.tscn").instantiate()
 	add_child(game)
 	while game.level == null:
@@ -158,13 +186,16 @@ func host() -> void:
 	var me := game.player
 	var her := m.soldiers[1]
 	check(m.soldiers.size() == 2 and not her.state.is_bot, "a round for two")
+	if game.level.carriers:
+		await host_ride(m, me, her)
+		return
 
 	# Walking about.
-	put(me, Vector3(44, .05, 25), 0)
-	put(her, Vector3(-44.5, .05, 25), 0)
+	put(me, long_walk() * Vector3(-1, 1, 1), 0)
+	put(her, long_walk(), 0)
 	say("walk")
 	var lies: Array = await hear("lying")
-	check(her.state.prone_amount > .99 and absf(angle_difference(her.state.lie_yaw, lies[1])) < .05, "sees them lie down")
+	check(her.wading() > 0.0 and her.state.prone_amount == 0.0 or her.state.prone_amount > .99 and absf(angle_difference(her.state.lie_yaw, lies[1])) < .05, "sees them lie down, unless in water")
 	check(her.global_position.distance_to(lies[0]) < .05, "agrees where they crawled to (%.3f m apart)" % her.global_position.distance_to(lies[0]))
 	say("saw_lying")
 	var ended: Vector3 = await hear("walked")
@@ -201,14 +232,14 @@ func host() -> void:
 	var thrown := [0, 0]
 	m.grenade_thrown.connect(func(_g: Grenade) -> void: thrown[0] += 1)
 	m.exploded.connect(func(_a: Vector3, _size: float) -> void: thrown[1] += 1)
-	put(me, Vector3(44, .05, 25), 0)
+	put(me, corner(1), 0)
 	say("throw")
 	await hear("threw")
 	check(thrown == [1, 1], "sees their grenade fly and go off")
 
 	# Smoke and flash. They choose smoke, pay for it as they throw it, and both have the same cloud.
 	await hear("chose_smoke")
-	put(her, Vector3(-44, .05, -28), PI)
+	put(her, corner(-1), PI)
 	say("smoke")
 	await hear("smoked")
 	check(m.smokes.size() == 1 and her.state.specials == 0 and her.state.grenades == 1, "they throw smoke")
@@ -222,8 +253,8 @@ func host() -> void:
 	await hear("saw_flash")
 
 	# A rocket each way: theirs brings down a helicopter, and then ours is seen by them.
-	put(her, Vector3(-44, .05, -28), PI)
-	put(me, Vector3(44, .05, 25), 0)
+	put(her, corner(-1), PI)
+	put(me, corner(1), 0)
 	me.state.rewards = [0, 0, 1, 0]
 	m.use_reward(me, 2)
 	var target := m.supports[-1]
@@ -233,11 +264,11 @@ func host() -> void:
 	her.damaged.connect(keep)
 	say("launcher")
 	await hear("fitted")
-	put(her, Vector3(-44, .05, -28), PI)
+	put(her, corner(-1), PI)
 	await hear("launched", 45)
 	check(flights == [[her, Rocket.End.BLAST]] and target not in m.supports, "their rocket hits the helicopter (%s)" % [flights])
 	put(me, strip[0], atan2(-to_me.x, -to_me.z))
-	put(her, Vector3(44, .05, 25), 0)
+	put(her, corner(1), 0)
 	me.next_sidearm = WeaponStats.from_table("rpg7")
 	put(me, strip[0], atan2(-to_me.x, -to_me.z))
 	say("yours")
@@ -247,7 +278,7 @@ func host() -> void:
 	her.damaged.disconnect(keep)
 
 	# Rewards for kills in a row, called in from the other computer.
-	her.spawn(Vector3(-44, .05, -28), PI)
+	her.spawn(corner(-1), PI)
 	m.spawned.emit(her)
 	var calls := []
 	m.support_called.connect(func(sup: Support) -> void: calls.append([sup.kind, sup.began, sup.at, sup.place(sup.began + 400)]))
@@ -259,7 +290,7 @@ func host() -> void:
 	say("calls", calls)
 	await hear("saw_calls")
 	if not me.state.alive:
-		put(me, Vector3(44, .05, 25), 0)
+		put(me, corner(1), 0)
 	heals[0] = false
 	her.state.streak = 9
 	m.apply_damage(me, her, 500, false)
@@ -268,8 +299,8 @@ func host() -> void:
 	check(her.state.rewards == [0, 0, 1, 0], "and the last one after the tenth kill")
 
 	# They ride in the helicopter and fire at us; then we shoot it down.
-	put(me, Vector3(44, .05, 25), 0)
-	put(her, Vector3(-44, .05, -28), PI)
+	put(me, corner(1), 0)
+	put(her, corner(-1), PI)
 	var home := her.global_position
 	var struck := [0]
 	var rounds := [0]
@@ -319,7 +350,7 @@ func host() -> void:
 	await hear("returned")
 
 	# The end.
-	put(me, Vector3(44, .05, 25), 0)
+	put(me, corner(1), 0)
 	m.score[0] = 29
 	m.apply_damage(her, me, 500, false)
 	await wait(2.5)
@@ -370,6 +401,75 @@ func host() -> void:
 	await hear("closed")
 
 
+## On a level with cable cars: the joiner rides one, and shoots from it at the host, who stands still.
+func host_ride(m: Match, me: Soldier, her: Soldier) -> void:
+	var car := game.level.carriers[0]
+	put(me, Vector3(-8, 6.05, -18), 0)
+	put(her, car.decks[0] + Vector3.UP * .05, -PI / 2)
+	me.damaged.connect(func(_a: float, _f: Vector3) -> void: me.state.health = 100.0)
+	var hits := [0]
+	me.damaged.connect(func(_a: float, _f: Vector3) -> void: hits[0] += 1)
+	say("ride")
+	var there: Array = await hear("riding", 70)
+	check(her.state.rides == 1, "they ride in the car")
+	var shots: int = await hear("shot", 30)
+	await wait(.5)
+	check(shots > 3 and hits[0] >= shots * .8, "%d of %d shots from the moving car hit" % [hits[0], shots])
+	var stood: Vector3 = await hear("stood", 40)
+	check(her.state.ride_at.distance_to(stood) < .05, "agrees where in it they stand (%.3f m apart)" % her.state.ride_at.distance_to(stood))
+	check(there[0] == 1 and car.stop(m.now()) == 1, "at the upper stop")
+	# Now they watch the host ride down, standing still in the other half of the car.
+	put(me, car.at(m.now()) + Vector3(0, .05, -1.6), 0)
+	say("both")
+	await hear("rode", 60)
+
+
+func join_ride(r: Replica, me: Soldier, ann: Soldier) -> void:
+	var car := game.level.carriers[0]
+	await hear("ride")
+	check(await until(func() -> bool: return me.global_position.distance_to(car.decks[0]) < 1.0), "is put on the dock")
+	await wait(1.0)  # being put somewhere is put right once or twice
+	game.input.yaw = -PI / 2
+	await until(func() -> bool: return car.stop(r.now()) == 0 and car.left(r.now()) > 3.0, 50)
+	var before := r.corrections
+	key(KEY_W, true)
+	check(await until(func() -> bool: return me.state.rides == 1, 3), "walks into the car")
+	await wait(.2)
+	key(KEY_W, false)
+	await until(func() -> bool: return car.stop(r.now()) < 0, 10)
+	say("riding", [me.state.rides])
+	await wait(3.0)
+	tap(KEY_SPACE)
+	await wait(4.0)
+	aim_at = ann
+	mouse(MOUSE_BUTTON_RIGHT, true)
+	await wait(1.0)
+	var shots := me.state.shots_fired
+	for i in 8:
+		mouse(MOUSE_BUTTON_LEFT, true)
+		await wait(.05)
+		mouse(MOUSE_BUTTON_LEFT, false)
+		await wait(.3)
+	mouse(MOUSE_BUTTON_RIGHT, false)
+	aim_at = null
+	say("shot", me.state.shots_fired - shots)
+	await until(func() -> bool: return car.stop(r.now()) == 1, 20)
+	await wait(.3)
+	say("stood", me.state.ride_at)
+	check(r.corrections - before <= 1, "put right %d times on the way (%d guesses right)" % [r.corrections - before, r.agreed])
+	await hear("both")
+	await wait(.5)
+	var off := 0.0
+	var began := ann.global_position - car.at(r.now())
+	await until(func() -> bool: return car.stop(r.now()) < 0, 12)
+	for i in 300:
+		await get_tree().physics_frame
+		off = maxf(off, (ann.global_position - car.at(r.now())).distance_to(began))
+	check(r.corrections - before <= 1, "and is put right no more beside someone else")
+	check(off < .06, "sees the host stand still in the moving car (%.3f m at most)" % off)
+	say("rode")
+
+
 func join(args: PackedStringArray) -> void:
 	Settings.player_name = "Bea"
 	Profile.rank_xp = Ranks.xp_at(8) - 10  # one kill from the next
@@ -396,10 +496,15 @@ func join(args: PackedStringArray) -> void:
 	check(me.state.team == 1 and ann.state.name == "Ann" and r.sides == ["us", "russia"], "on the other side")
 	check(s.lobby.people[0].card.rank == 12 and Ranks.card_of(ann).rank == 12, "sees the host's rank")
 	say("in_round")
+	if game.level.carriers:
+		await join_ride(r, me, ann)
+		return
 
 	await hear("walk")
-	check(await until(func() -> bool: return me.global_position.distance_to(Vector3(-44.5, .05, 25)) < .5), "is put where the host says")
+	check(await until(func() -> bool: return me.global_position.distance_to(long_walk()) < .5), "is put where the host says")
 	await wait(.5)
+	if game.level.doors:
+		check(game.level._last > 0.0 and absf(game.level._last - r.now()) < 3.0, "doors stand as the host's clock says (%.1f ticks off)" % (game.level._last - r.now()))
 	var before := r.corrections
 	var from := me.global_position
 	var used := {}
@@ -446,7 +551,7 @@ func join(args: PackedStringArray) -> void:
 	await wait(.6)
 	key(KEY_W, false)
 	await wait(1.0)
-	check(me.state.prone_amount > .99, "lies down")
+	check((me.state.prone_amount > .99) != (me.wading() > 0.0), "lies down, unless in water")
 	say("lying", [me.global_position, me.state.lie_yaw])
 	await hear("saw_lying")
 	tap(KEY_Z)
@@ -623,7 +728,7 @@ func join(args: PackedStringArray) -> void:
 	say("saw_fall")
 
 	await hear("ride")
-	await until(func() -> bool: return me.global_position.distance_to(Vector3(-44, .05, -28)) < 1.0)
+	await until(func() -> bool: return me.global_position.distance_to(corner(-1)) < 1.0)
 	await wait(.5)
 	var rounds := [0, 0]
 	marks[0] = 0

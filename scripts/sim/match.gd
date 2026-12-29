@@ -4,7 +4,7 @@ extends Node3D
 ## Knows nothing about cameras, menus or sound. In a networked version this is
 ## the part that would run on the host.
 
-signal killed(victim: Soldier, killer: Soldier, headshot: bool, how: String)  ## how: shot, grenade or melee
+signal killed(victim: Soldier, killer: Soldier, headshot: bool, how: String)  ## how: shot, grenade, melee, train and so on
 signal assisted(helper: Soldier, victim: Soldier)
 signal hit_landed(shooter: Soldier, victim: Soldier, headshot: bool, lethal: bool, amount: float)
 signal spawned(soldier: Soldier)
@@ -24,7 +24,13 @@ signal support_fired(sup: Support, from: Vector3, to: Vector3, normal: Vector3, 
 signal incoming(f: Support.Falling)
 signal rocket_launched(rocket: Rocket)
 signal rocket_ended(rocket: Rocket, how: Rocket.End, normal: Vector3)
+signal waded(soldier: Soldier, loud: bool)  ## a stride through water, or a jump into it
+signal car_moved(c: Car)  ## left somewhere, or hurt
+signal car_wrecked(c: Car)
 signal ticked  ## after everyone has moved
+
+const STRIDE := 1.3  ## metres waded for each splash
+const WADE_QUIET := 1.7  ## m/s through water that nobody hears
 
 const REMEMBER := 24  ## ticks of past positions kept, so .4 s of delay is made up for
 
@@ -38,15 +44,18 @@ var supports: Array[Support] = []  ## called in and not over yet
 var falling: Array = []  ## Support.Falling
 var score := [0, 0]
 var points: Array[ControlPoint] = []  ## to capture; none when kills score
+var royale: Royale  ## the rules of Closing Ground, in that mode
 var sides := ["us", "russia"]  ## which side each team is; keys of Sides.ALL
 var score_limit := 30
 var over := false
 var last_blast := Vector3.INF  ## where the newest explosion was
 var tick := 0
+var was_now := 0.0  ## what `now` was a tick ago
 var salt := randi()  ## makes the scatter of shots differ between rounds
 var _support_count := 0
 var _until_score := 0.0
 var past := {}  ## Soldier -> their last [feet, height], newest last
+var _strides := {}  ## Soldier -> metres waded since the last splash
 var rescues := 0  ## times the out-of-bounds safety net was needed (should stay 0)
 
 
@@ -73,6 +82,12 @@ func outfit(s: Soldier, kit: Dictionary) -> void:
 ## One of Modes.ALL. Set before anyone spawns, once there is a level.
 func set_mode(mode: String) -> void:
 	points.clear()
+	royale = null
+	if mode == "royale":
+		royale = Royale.new(self)
+		score = []
+		score.resize(Royale.SQUADS)
+		score.fill(0)
 	if mode == "points":
 		for p: Array in level.points:
 			points.append(ControlPoint.new(points.size(), p[0], p[1]))
@@ -80,6 +95,12 @@ func set_mode(mode: String) -> void:
 
 
 func respawn(s: Soldier) -> void:
+	if royale:
+		s.born = tick
+		s.spawn(royale.rider_at(s, tick), 0.0)
+		s.fly_in()
+		spawned.emit(s)
+		return
 	var spot := _pick_spawn(s)
 	s.state.streak = 0
 	s.born = tick
@@ -91,7 +112,7 @@ func respawn(s: Soldier) -> void:
 func where(s: Soldier, at: float) -> Array:
 	var trail: Array = past.get(s, [])
 	if at < 0.0 or trail.is_empty():
-		return [s.global_position, s.height(), s.lie()]
+		return [s.feet(), s.height(), s.lie()]
 	var i := clampf(trail.size() - 1 - (tick - 1 - at), 0, trail.size() - 1)
 	var a: Array = trail[floori(i)]
 	var b: Array = trail[ceili(i)]
@@ -102,11 +123,16 @@ func where(s: Soldier, at: float) -> Array:
 
 
 func _physics_process(delta: float) -> void:
+	was_now = now()
 	tick += 1
+	if level.train:
+		level.train.be(now(), salt)
+	take_along()
 	if not over:
+		level.keep_time(tick)
 		_step(delta)
 		for s: Soldier in past:
-			past[s].append([s.global_position, s.height(), s.lie()])
+			past[s].append([s.feet(), s.height(), s.lie()])
 			if past[s].size() > REMEMBER:
 				past[s].pop_front()
 	ticked.emit()
@@ -125,16 +151,32 @@ func _step(delta: float) -> void:
 				if s.state.move == PlayerState.Move.ABOARD and brain is BotBrain:
 					cmd = PlayerCommand.new()  # it sits still until it is put down
 				s.step(cmd, delta)
-			if s.state.move != PlayerState.Move.ABOARD and not level.has_room(s.global_position):
+			if s.state.move != PlayerState.Move.ABOARD and not s.state.flying() and not level.has_room(s.global_position):
 				rescues += 1
-				respawn(s)
+				if royale:
+					s.alight(royale.ground_near(s.global_position), s.state.yaw)
+				else:
+					respawn(s)
+			elif s.state.on_foot() and level.deadly(s.global_position):
+				apply_damage(s, s, PlayerState.MAX_HEALTH * 10, false, "fall")
 		else:
 			if brains.get(s) is RemoteBrain:
 				brains[s].due(s)  # what they press while down counts for nothing
+			if royale:
+				continue
 			s.state.respawn_in -= delta
 			if s.state.respawn_in <= 0.0:
 				respawn(s)
+	if level.train:  # some have just seen it a moment ago
+		level.train.place(now())
 
+	_step_water(delta)
+	if over:
+		return
+	if royale:
+		royale.step(delta)
+		if over:
+			return
 	if points:
 		_step_points(delta)
 		if over:
@@ -155,6 +197,7 @@ func _step(delta: float) -> void:
 		if hit or r.flown > Rocket.LEVEL_EDGE:
 			_end_rocket(r, hit)
 	for g: Grenade in grenades.duplicate():
+		_carry(g)
 		if g.step(delta):
 			grenades.erase(g)
 			go_off(g.kind, g.global_position, g.thrower)
@@ -183,17 +226,57 @@ func _step_points(delta: float) -> void:
 		finished.emit(0 if score[0] > score[1] else 1)
 
 
+## Wading is heard: by bots, who then know where it was, and it shows on the minimap of players. Going
+## slowly or crouched makes no noise that carries.
+func _step_water(delta: float) -> void:
+	if level.water == -INF:
+		return
+	for s in soldiers:
+		if not s.state.on_foot() or s.wading() < .25:
+			_strides.erase(s)
+			continue
+		var speed := Vector2(s.velocity.x, s.velocity.z).length()
+		var plunged := not _strides.has(s) and s.velocity.y < -2.0
+		_strides[s] = _strides.get(s, 0.0) + speed * delta
+		if _strides[s] < STRIDE and not plunged:
+			continue
+		_strides[s] = 0.0
+		var loud := plunged or speed > WADE_QUIET and s.state.crouch_amount < .5
+		waded.emit(s, loud)
+		if loud:
+			for other: Soldier in brains:
+				if brains[other] is BotBrain and other.state.alive:
+					brains[other].hear(s.global_position, s.state.team, Tuning.rounds().wade_heard_m)
+
+
 func throw_grenade(by: Soldier, from: Vector3, speed: Vector3, fuse: float, kind := "frag") -> void:
 	var g := Grenade.new()
 	g.kind = kind
 	g.thrower = by
 	g.fuse = fuse
 	g.velocity = speed
+	g.water = level.water
 	add_child(g)
 	g.global_position = from
 	g.reset_physics_interpolation()
 	grenades.append(g)
 	grenade_thrown.emit(g)
+
+
+## One that lies or flies about in something that moves goes along, as people do.
+func _carry(g: Grenade) -> void:
+	if level.carriers.is_empty():
+		return
+	var on := Carrier.under(level.carriers, g.global_position, was_now)
+	if on != g.rides:
+		if g.rides:
+			g.velocity += level.carriers[g.rides - 1].speed(was_now)
+		if on and g.age > 0.0:  # thrown in there, its speed is within it already
+			g.velocity -= level.carriers[on - 1].speed(was_now)
+		g.rides = on
+	if on:
+		g.global_position += level.carriers[on - 1].at(now()) - level.carriers[on - 1].at(was_now)
+	g.age += 1.0
 
 
 ## What a grenade does when its time is up.
@@ -279,6 +362,21 @@ func _end_rocket(r: Rocket, hit: Dictionary) -> void:
 	explode(hit.at + hit.normal * .15, r.by, {"damage": r.gun.damage_at(0), "damage_at_edge": rule.damage_at_edge, "full_damage_m": rule.full_damage_m, "radius_m": rule.radius_m}, "rocket")
 
 
+## Moves on what carries people, and them with it.
+func take_along() -> void:
+	if level.carriers.is_empty():
+		return
+	level.hold(now())
+	for s in soldiers:
+		if s.state.rides and s.state.on_foot():
+			s.global_position = level.carriers[s.state.rides - 1].at(now()) + s.state.ride_at
+
+
+## The tick to draw what moves by itself at, between the last two.
+func on_screen() -> float:
+	return lerpf(was_now, now(), Engine.get_physics_interpolation_fraction())
+
+
 ## The tick that things in the air are seen at.
 func now() -> float:
 	return tick
@@ -318,10 +416,22 @@ func use_reward(s: Soldier, kind: int) -> void:
 		s.board()
 
 
+## The use key; see Royale.
+func use(s: Soldier) -> void:
+	if royale and not over and s.state.alive:
+		royale.use(s)
+
+
+func hurt_car(c: Car, amount: float, by: Soldier) -> void:
+	if not over:
+		c.hurt(amount, by)
+
+
 ## Sets a gunner down where they got on, or at a safe place if that one is taken or watched.
 func put_down(s: Soldier) -> void:
 	var spot := Transform3D(Basis(Vector3.UP, s.left_yaw), s.left_at)
-	if s.left_at == Vector3.INF or _watched(s.left_at, s.state.team) or not s.fits(s.left_at, Soldier.STAND_HEIGHT, Soldier.LAYER_WORLD | Soldier.LAYER_SOLDIER):
+	var on_track := level.train != null and level.train.on_track(s.left_at)
+	if s.left_at == Vector3.INF or on_track or _watched(s.left_at, s.state.team) or not s.fits(s.left_at, Soldier.STAND_HEIGHT, Soldier.LAYER_WORLD | Soldier.LAYER_SOLDIER):
 		spot = _pick_spawn(s)
 	s.alight(spot.origin, spot.basis.get_euler().y)
 
@@ -347,6 +457,15 @@ func strike_line(look: Vector3) -> Vector3:
 func drop(sup: Support, spot: Vector3, seconds: float) -> void:
 	var f := Support.Falling.new()
 	var top := level.inside(Vector3(spot.x, level.sky, spot.z))
+	if level.indoors:  # from under the ceiling, and in the room it was meant for
+		var middle := sup.at + Vector3.UP * 1.2
+		if sup.kind == Support.Kind.AIRSTRIKE:
+			var wall := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(middle, Vector3(spot.x, middle.y, spot.z), Soldier.LAYER_WORLD))
+			if wall:
+				spot = wall.position.move_toward(middle, .5)
+			top = level.inside(Vector3(spot.x, sup.at.y + 2.0, spot.z))
+		elif not clear(top, Vector3(top.x, level.walk_top, top.z)):  # a room lower than the hall
+			top.y = spot.y + 2.0
 	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(top, top + Vector3.DOWN * (level.sky + 15.0), Soldier.LAYER_WORLD))
 	f.at = hit.position + Vector3.UP * .1 if hit else Vector3(top.x, .1, top.z)
 	f.lands = tick + roundi(seconds * Support.TICKS)
@@ -376,7 +495,7 @@ func clear(from: Vector3, to: Vector3) -> bool:
 
 
 func open_sky(from: Vector3) -> bool:
-	return clear(from, Vector3(from.x, level.sky, from.z))
+	return level.indoors or clear(from, Vector3(from.x, level.sky, from.z))
 
 
 ## Hurts enemies and whoever caused it, unless spared; less with distance, and not through walls.
@@ -385,10 +504,17 @@ func explode(at: Vector3, by: Soldier, rule := {}, how := "grenade", spare := fa
 	var frag := rule if rule else Armory.equipment("frag")
 	exploded.emit(at, frag.radius_m / Armory.equipment("frag").radius_m)
 	var space := get_world_3d().direct_space_state
+	if royale:
+		for c in royale.cars:
+			var d := at.distance_to(c.place().origin + Vector3.UP * Car.MIDDLE) - 1.0
+			if d < frag.radius_m and not c.gone:
+				c.hurt(remap(maxf(d, frag.full_damage_m), frag.full_damage_m, frag.radius_m, frag.damage, frag.damage_at_edge) * 2.5, by)
+				if over:
+					return
 	for s in soldiers:
 		if not s.state.on_foot() or (s.state.team == by.state.team and (s != by or spare)):
 			continue
-		var feet := s.global_position
+		var feet := s.feet()
 		var core := [feet, feet + Vector3.UP * s.height()]
 		if s.lying():
 			core = [s.along_body(0.0), s.along_body(1.0)]
@@ -410,23 +536,25 @@ func apply_damage(victim: Soldier, attacker: Soldier, amount: float, headshot: b
 	var own := attacker == victim
 	if not own:
 		hurt_by[attacker.state.id] = hurt_by.get(attacker.state.id, 0.0) + amount
-	var lethal := victim.take_damage(amount, attacker.eye() if from == Vector3.INF else from)
+	var lethal := victim.take_damage(amount, attacker.eye() if from == Vector3.INF else from, how == "area")
 	if not own and (lethal or how != "helicopter"):  # it would never stop marking hits
 		hit_landed.emit(attacker, victim, headshot, lethal, amount)
 	if lethal:
 		victim.state.respawn_in = Tuning.rounds().respawn_time
-		if not own:  # your own grenade costs you a life but gives nobody a point
+		if not own:  # your own grenade, or the train, costs you a life but gives nobody a point
 			attacker.state.kills += 1
 			if points.is_empty():
 				score[attacker.state.team] += 1
 		victim.state.streak = 0
 		killed.emit(victim, attacker, headshot, how)
-		if not own:
+		if not own and royale == null:
 			_count_streak(attacker, how)
 		for id: int in hurt_by:
 			if id != attacker.state.id:
 				assisted.emit(soldiers[id], victim)
-		if points.is_empty() and score[attacker.state.team] >= score_limit:
+		if royale:
+			royale.fell(victim)
+		elif points.is_empty() and score[attacker.state.team] >= score_limit:
 			over = true
 			finished.emit(attacker.state.team)
 

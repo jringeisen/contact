@@ -9,6 +9,7 @@ var input: LocalInput
 var view: FirstPersonView
 var effects: Effects
 var air: AirView
+var field: RoyaleView  ## what only Closing Ground shows: helicopters, what lies about, cars, the edge of the area
 var ground: PointsView  ## the edges of the points, in that mode
 var hud: Hud
 var menu := Menu.new()
@@ -25,6 +26,8 @@ var _menu_time := 0.0
 var _since_tune := 0.0
 var _steady := SteadyFrames.new()
 var _cover: Control  ## hides the first pictures of a round
+var _walking := false  ## only looking round the level
+var _stop := 0  ## of the island's places, the one N goes to next
 var _building: Control  ## says that a level is being built
 var _away := false  ## another app is in front
 var _ui := CanvasLayer.new()
@@ -177,11 +180,15 @@ func start_round() -> void:
 		return
 	var sides := [Settings.side, Sides.other(Settings.side)]
 	var roster := [{"name": "You", "team": 0, "bot": false, "guns": Profile.loadout()}]
-	for team in 2:
+	var mode: String = Settings.kind()
+	if mode == "royale":
+		roster = Royale.roster(roster, true, Settings.side)
+		sides = Royale.uniforms(Settings.side)
+	for team in 0 if mode in ["royale", "walk"] else 2:
 		var side: Dictionary = Sides.ALL[sides[team]]
 		for i in [Settings.teammates, Settings.enemies][team]:
 			roster.append({"name": side.names[i], "team": team, "bot": true, "guns": [[side.rifle, {}], ["glock", {}]]})
-	_begin({"salt": randi(), "level": Settings.level, "mode": Settings.mode, "sides": sides, "limit": Modes.limit(Settings.mode), "roster": roster, "you": 0})
+	_begin({"salt": randi(), "level": Settings.level, "mode": mode, "sides": sides, "limit": Modes.limit(mode), "roster": roster, "you": 0})
 
 
 ## Sets up a round from its plan; see Session.start_round for what is in it.
@@ -204,12 +211,15 @@ func _begin(info: Dictionary) -> void:
 	Materials.area = level.scanned
 	current.sides = info.sides
 	current.salt = info.salt
+	level.begin(current)
 	current.score_limit = info.limit
 	current.set_mode(info.mode)
 	_round.add_child(current)
 	effects = Effects.new()
 	_round.add_child(effects)
 	effects.marks.use(level)
+	if level.water > -INF:
+		effects.wet(level)
 
 	_earned = 0
 	for r: Dictionary in info.roster:
@@ -241,6 +251,18 @@ func _begin(info: Dictionary) -> void:
 		v.setup(s, effects, current.sides[s.state.team], s.state.team != player.state.team)
 		current.killed.connect(v.on_killed)
 		_round.add_child(v)
+	if current.royale:
+		field = RoyaleView.new()
+		field.setup(current, player, view, effects)
+		_round.add_child(field)
+		var own := SoldierView.new()  # seen from behind while driving
+		own.own = true
+		own.setup(player, effects, current.sides[player.state.team])
+		_round.add_child(own)
+		current.royale.armed.connect(func(s: Soldier, slot: int) -> void:
+			if s == player:
+				input.want_slot(slot)
+				Sfx.play_ui("switch", -6))
 	for s in current.soldiers:
 		s.fired.connect(_on_fired.bind(s))
 		s.struck.connect(_on_struck.bind(s))
@@ -258,6 +280,8 @@ func _begin(info: Dictionary) -> void:
 		if g.thrower == player and Shop.throw_price(g.kind):
 			hud.spend(Shop.grenade(g.kind).name, Profile.pay_throw(g.kind))
 			_hand_over())  # there may be no money left for the next one
+	current.waded.connect(func(s: Soldier, loud: bool) -> void:
+		effects.splash(s.global_position, 1.0 if loud else .4, false))
 	current.smoke_began.connect(func(s: Smoke) -> void:
 		effects.show_smoke(s, current)
 		Sfx.play_at("smoke", s.at, 0, 30))
@@ -291,7 +315,7 @@ func _begin(info: Dictionary) -> void:
 	_round.add_child(ground)
 	current.point_changed.connect(_on_point_changed)
 	hud = Hud.new()
-	hud.setup(current, player, view.camera, input)
+	hud.setup(current, player, view, input)
 	frame_info.watch(current, player, input, view)
 	_ui.add_child(hud)
 	_ui.move_child(hud, 0)
@@ -305,6 +329,10 @@ func _begin(info: Dictionary) -> void:
 	menu.hide()
 	input.enabled = true
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	_stop = 0
+	_walking = info.mode == "walk"
+	if _walking:
+		hud.notice("N goes to the next place, F3 shows the frame rate")
 	_rehearse()
 	# What was paid for this round is used up, and must not be brought to the next one too.
 	Profile.use_boosts(player.kit.get("boosts", []))
@@ -329,12 +357,16 @@ func _rehearse() -> void:
 			shown.rehearse(eye.origin - eye.basis.z * 2.5, eye.basis.x)
 			air.rehearse(eye.origin - eye.basis.z * 6.0)
 			ground.rehearse(eye.origin - eye.basis.z * 4.0)
+			if level.train:
+				level.train.rehearse(eye.origin - eye.basis.z * 14.0)
 		view.rehearse(true)
 		await get_tree().process_frame
 	if is_instance_valid(shown) and effects == shown and current:
 		view.rehearse(false)
 		air.rehearsed()
 		ground.rehearsed()
+		if level.train:
+			level.train.rehearsed()
 		shown.clear()
 	if is_instance_valid(cover):
 		var tw := cover.create_tween()
@@ -360,7 +392,7 @@ func _cover_with(text: String) -> ColorRect:
 
 
 func _give_to_bot(s: Soldier) -> void:
-	var brain := BotBrain.new(s, current, Settings.bot_skill)
+	var brain: BotBrain = RoyaleBrain.new(s, current, Settings.bot_skill) if current.royale else BotBrain.new(s, current, Settings.bot_skill)
 	current.brains[s] = brain
 	s.damaged.connect(func(_a: float, from: Vector3) -> void: brain.hurt_from(from))
 
@@ -401,6 +433,10 @@ func _connect_session() -> void:
 
 func _on_fired(from: Vector3, hits: Array, s: Soldier) -> void:
 	for h: Dictionary in hits:
+		if h.point.y < level.water and from.y > level.water:  # the water stops the eye, not the bullet
+			effects.splash(from.lerp(h.point, (from.y - level.water) / (from.y - h.point.y)), .5, h == hits[0])
+			if h.kind != "body":
+				continue
 		effects.impact(h.point, h.normal, h.kind, true, h == hits[0])
 	var gun := s.weapon
 	var quiet := gun.heard_from < WeaponStats.HEARD_FROM
@@ -428,6 +464,8 @@ func _on_exploded(at: Vector3, size := 1.0) -> void:
 	var d := at.distance_to(player.eye())
 	Sfx.play_at("explosion", at, 4, 90 * size, 1.0 / size)
 	view.blast(d / size)
+	if at.y < level.water + .6:
+		effects.splash(at, 5.0 * size)
 
 
 func _near_miss(from: Vector3, to: Vector3) -> void:
@@ -438,7 +476,9 @@ func _near_miss(from: Vector3, to: Vector3) -> void:
 
 func _on_killed(victim: Soldier, killer: Soldier, headshot: bool, how: String) -> void:
 	if killer == player and victim != player:
-		var what: String = {"grenade": "Blew up %s", "rocket": "Rocket hit %s", "melee": "Struck down %s", "airstrike": "Airstrike hit %s", "helicopter": "Helicopter hit %s", "minigun": "Gunned down %s", "shot_down": "Shot down %s", "barrage": "Barrage hit %s"}.get(how, "Headshot on %s" if headshot else "Killed %s")
+		var what: String = {"grenade": "Blew up %s", "rocket": "Rocket hit %s", "melee": "Struck down %s", "airstrike": "Airstrike hit %s", "helicopter": "Helicopter hit %s", "minigun": "Gunned down %s", "shot_down": "Shot down %s", "car": "Ran over %s", "car_blast": "Blew up %s", "barrage": "Barrage hit %s"}.get(how, "Headshot on %s" if headshot else "Killed %s")
+		if level.indoors and how in Support.HOW:
+			what = Support.cause(how, true).capitalize().replace(" D", " d").replace(" B", " b") + " hit %s"
 		_earn(what % victim.state.name, "kill", "headshot_bonus" if headshot else "", how in ["shot", "rocket"], how == "rocket")
 
 
@@ -471,6 +511,9 @@ func _on_finished(winner: int) -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	var mine := player.state.team
 	hud.hide()
+	if current.royale:
+		menu.show_placed(current.royale.places.get(mine, 1), player.state.kills, _earned, tally.report(), Scoreboard.squads(current, player))
+		return
 	menu.show_end(winner == mine, current.score[mine], current.score[1 - mine], player.state.kills, player.state.deaths, _earned, tally.report(), Scoreboard.rows(current, player))
 
 
@@ -547,6 +590,8 @@ func _process(delta: float) -> void:
 	_tune(delta)
 	if current and not menu.visible and not armory.visible and not _away and Settings.steady and _steady.count(delta, Engine.max_fps if Engine.max_fps > 0 else 60):
 		_scale_view()
+	if level:
+		level.show_carriers(current.on_screen() if current else _menu_time * 60)
 	if _menu_camera.current:
 		_menu_time += delta
 		_menu_camera.global_transform = level.menu_view(_menu_time)
@@ -576,9 +621,25 @@ func _switch_advanced() -> void:
 	hud.notice("Thrust jump and wall run %s" % ("on" if t.advanced_movement else "off"))
 
 
+## On a level that is only there to walk round, takes the player to its next place.
+func _next_stop() -> void:
+	if current == null or paused or not _walking:
+		return
+	if session.active():
+		hud.notice("Going to the next place only works when playing alone")
+		return
+	_stop += 1
+	var to: Array = level.stop(_stop)
+	player.spawn(to[1], to[2])
+	input.reset_view(to[2])
+	hud.notice(to[0])
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.physical_keycode == KEY_F4:
+		if event.physical_keycode == KEY_N:
+			_next_stop()
+		elif event.physical_keycode == KEY_F4:
 			_switch_advanced()
 		elif event.physical_keycode == KEY_F6:
 			set_paused(true)

@@ -59,6 +59,8 @@ func _ready() -> void:
 		"rank and badges": menu.show_record,
 		"sides": menu.show_sides,
 		"levels": menu.show_levels,
+		"keys": menu.show_keys.bind(menu.show_start),
+		"keys after a change": menu.show_keys.bind(menu.show_pause, "Middle click is now \"Pistol or launcher\" instead of \"Pistol or launcher\". \"Pistol or launcher\" has no key any more."),
 		"credits": menu.show_credits,
 		"play together": menu.show_together.bind(problem),
 		"lobby against bots": lobby.bind(true, 6),
@@ -73,7 +75,7 @@ func _ready() -> void:
 				await get_tree().process_frame
 			smallest = minf(smallest, menu._margin.scale.x)
 			_look(menu._box, "%s at %d x %d" % [named, s.x, s.y])
-			if folder and named in ["start", "pause"]:
+			if folder and named in ["start", "pause", "keys"]:
 				get_viewport().get_texture().get_image().save_jpg(folder[0].path_join("%s_%dx%d.jpg" % [named, s.x, s.y]), .9)
 		print("%s: drawn at %d%% or more" % [named, roundi(smallest * 100)])
 		if named in ["start", "start with an update", "pause"] and smallest < 1:

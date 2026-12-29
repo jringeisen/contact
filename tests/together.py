@@ -1,4 +1,4 @@
-"""Runs tests/together.tscn as a host and a joiner, with a pretend internet between them.
+"""Runs tests/together.tscn (or another, named in SCENE, such as together_royale) as a host and a joiner, with a pretend internet between them.
 
     python3 tests/together.py [delay each way in ms] [jitter in ms] [share of packets lost] [godot]
 """
@@ -13,7 +13,7 @@ shared = tempfile.mkdtemp()
 def start(role, *more):
     env = dict(os.environ, XDG_DATA_HOME=os.path.join(shared, role + "_data"))
     log = open(os.path.join(shared, role + ".log"), "w")
-    return subprocess.Popen([godot, "--headless", "--path", root, "res://tests/together.tscn", "--", role, shared, *more], env=env, stdout=log, stderr=log)
+    return subprocess.Popen([godot, "--headless", "--path", root, "res://tests/%s.tscn" % os.environ.get("SCENE", "together"), "--", role, shared, *more], env=env, stdout=log, stderr=log)
 
 
 front = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)

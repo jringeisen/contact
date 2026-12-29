@@ -16,6 +16,7 @@ const SAND := Color(.62, .55, .42)
 
 var id := ""  ## its key in Levels.ALL
 var half := Vector2(48, 32)  ## metres from the middle to the edges, along x and z
+var low := 0.0  ## its lowest floor, below 0 for one under the ground or deck, or flooded
 var lid := 30.0  ## nobody gets higher than this
 var walk_top := 6.0  ## bots find ways up to this height
 var sky := 45.0  ## above everything: bombs fall from here, and jets pass just over it
@@ -23,12 +24,33 @@ var circle := Vector3(33, 21, 21)  ## the attack helicopter's round: half its le
 var haze := .008  ## how thick the lit air is on High; thinner suits a level with long views
 var lane := 12.0  ## where the outer lanes begin, in z; bots and respawns spread over all three
 
+var light_top := ScannedArea.TOP  ## the baked light goes up to this height; more for a level that is not flat
+var water := -INF  ## height of the water; whoever stands lower wades. See README, "Water"
+var pools: Array[Rect2] = []  ## where the water is, in x and z, for the minimap
+var dark := 1.0  ## at night, the share of their range at which bots see someone who has not just fired
+var train: Train  ## runs through the level, if it has one
+var baked_lamps := []  ## lamps that only tools/bake_light.py knows, each a row of its `lamps`
+var baked_fill := .13  ## the light that the darkest corner is given there
+var step_reach := 0.0  ## metres at which bots hear someone run; 0 leaves them to their eyes
+
+var indoors := false  ## under a roof throughout, so that rewards come from inside; see Support
+var doors: Array[BlastDoor] = []  ## those that open and shut during a round
+var routes := 0  ## goes up whenever a way opens or closes, so that bots think again
+var lamps := []  ## [place, colour times strength, reach] of those that are only in the baked light, and cost nothing
+
+var eye_reach := 400.0  ## metres a player's eye reaches
+var measured := true  ## whether bots can play here, for which `LevelSurvey` measures it
+var shore: PackedVector2Array  ## the outline of the ground on the map, if it is not the whole rectangle
+var roads := []  ## [half the width, points along it], drawn on the map
 var worn := 1.0  ## how many cracks, leaks and stains there are
 
 var spawns := [[], []]  ## Transform3D for each team, at its own end; at least six
 var patrol_points: PackedVector3Array = []  ## where bots go when they know of nobody
 var points: Array = []  ## [middle, radius] of A, B and C, to capture; A nearest to team 0
 var ladders: Array[Ladder] = []
+var carriers: Array[Carrier] = []  ## what moves by itself and takes people along
+var loot_spots: PackedVector3Array = []  ## where guns and the like can lie, for Closing Ground
+var car_spots: Array[Transform3D] = []
 var lookouts: PackedVector3Array = []  ## high places that a bot sometimes goes up to and watches from
 var sun: DirectionalLight3D
 var environment: Environment
@@ -74,7 +96,8 @@ func _ready() -> void:
 	glass.metallic_specular = 0.8
 	glass.set_meta("made_of", "glass")
 
-	scanned = ScannedArea.make(id, half)
+	Sfx.water = water
+	scanned = ScannedArea.make(id, half, low, light_top)
 	_surfaces()
 	b = LevelBuilder.new(self)
 	b.wear = Wear.new(self)
@@ -88,7 +111,11 @@ func _ready() -> void:
 	_light()
 	_navigation()
 	_patrol()
-	LevelSurvey.make(self)
+	_carriers()
+	hold(0)
+	show_carriers(0)
+	if measured:
+		LevelSurvey.make(self)
 
 
 # --- For each level to fill in ----------------------------------------------
@@ -117,6 +144,37 @@ func _patrol() -> void:
 	pass
 
 
+## What the weather does to everyone, bots too, at a tick of the match. The tick must decide it
+## all, so that it is the same on every computer. First, how far off people can be made out:
+func sight(_tick: float) -> float:
+	return BotBrain.VIEW_RANGE
+
+
+## And how much of their usual reach sounds have, 0 to 1.
+func hush(_tick: float) -> float:
+	return 1.0
+
+
+## A round begins here.
+func begin(_match: Match) -> void:
+	pass
+
+
+## Fills `carriers`. Last, so that they are not taken for ground to walk on.
+func _carriers() -> void:
+	pass
+
+
+## The height of the ground there, apart from what stands on it: not 0 everywhere in a level with terraces.
+func floor_at(_at: Vector3) -> float:
+	return 0.0
+
+
+## How high something is above the ground.
+func above_floor(at: Vector3) -> float:
+	return at.y - floor_at(at)
+
+
 ## The camera behind the menu, `time` seconds after the menu first showed.
 func menu_view(time: float) -> Transform3D:
 	var a := sin(time * .05) * .5 + .9
@@ -124,15 +182,72 @@ func menu_view(time: float) -> Transform3D:
 	return Transform3D(Basis.IDENTITY, from).looking_at(Vector3(0, 2.5, 0))
 
 
+# --- What moves ---------------------------------------------------------------
+
+## Puts everything that carries people where it is at a tick, for walking, shooting and looking.
+func hold(tick: float) -> void:
+	for c in carriers:
+		c.hold(tick)
+
+
+## And draws it there.
+func show_carriers(tick: float) -> void:
+	for c in carriers:
+		c.view.position = c.at(tick)
+
+
+# --- What changes during a round ----------------------------------------------
+
+## Puts everything that moves by itself where it belongs at a tick of the round. It must depend on
+## nothing else, so that it is the same for everyone who plays together.
+func keep_time(_tick: float) -> void:
+	pass
+
+
+## Doors and the like act on someone, just before they move.
+func mind(s: Soldier, delta: float) -> void:
+	for d in doors:
+		d.mind(s, delta)
+
+
+## Whether being there kills, as at the bottom of a pit.
+func deadly(_at: Vector3) -> bool:
+	return false
+
+
+## A line under the map, or "", and whether it is urgent.
+func news() -> Array:
+	return ["", false]
+
+
 # --- Bounds and ways --------------------------------------------------------
 
 func has_room(at: Vector3) -> bool:
-	return AABB(Vector3(-half.x, -1, -half.y), Vector3(half.x * 2, lid + 10, half.y * 2)).grow(.5).has_point(at)
+	return AABB(Vector3(-half.x, low - 1, -half.y), Vector3(half.x * 2, lid - low + 10, half.y * 2)).grow(.5).has_point(at)
 
 
 ## The nearest place inside the edges.
 func inside(at: Vector3) -> Vector3:
 	return Vector3(clampf(at.x, -half.x, half.x), at.y, clampf(at.z, -half.y, half.y))
+
+
+## Metres from the coast, or the edge; below 0 outside.
+func inland(at: Vector3) -> float:
+	return minf(half.x - absf(at.x), half.y - absf(at.z))
+
+
+## The way back from the coast to the middle.
+func homeward(at: Vector3) -> Vector3:
+	return (Vector3(-at.x, 0, -at.z)).normalized()
+
+
+## The names on the map: [name, where].
+func names() -> Array:
+	return []
+
+
+func on_road(_at: Vector3) -> bool:
+	return true
 
 
 ## Whether the ways are ready, so that bots can walk from one end to the other. For some
@@ -154,12 +269,12 @@ func _bounds() -> void:
 	body.collision_mask = 0
 	body.name = "Bounds"
 	add_child(body)
-	var tall := lid + 14
+	var tall := lid - low + 14
 	for side: float in [-1.0, 1.0]:
-		_bound(body, Vector3(side * (half.x + 2), tall / 2 - 4, 0), Vector3(4, tall, half.y * 2 + 8))
-		_bound(body, Vector3(0, tall / 2 - 4, side * (half.y + 2)), Vector3(half.x * 2 + 8, tall, 4))
+		_bound(body, Vector3(side * (half.x + 2), low + tall / 2 - 4, 0), Vector3(4, tall, half.y * 2 + 8))
+		_bound(body, Vector3(0, low + tall / 2 - 4, side * (half.y + 2)), Vector3(half.x * 2 + 8, tall, 4))
 	_bound(body, Vector3(0, lid + 2, 0), Vector3(half.x * 2 + 8, 4, half.y * 2 + 8))
-	_bound(body, Vector3(0, -3, 0), Vector3(half.x * 2 + 8, 4, half.y * 2 + 8))
+	_bound(body, Vector3(0, low - 3, 0), Vector3(half.x * 2 + 8, 4, half.y * 2 + 8))
 
 
 func _bound(body: StaticBody3D, at: Vector3, size: Vector3) -> void:
@@ -181,13 +296,37 @@ func _navigation() -> void:
 	nav.agent_height = 1.8
 	nav.agent_max_climb = .3
 	nav.agent_max_slope = 44
-	nav.filter_baking_aabb = AABB(Vector3(-half.x, -.5, -half.y), Vector3(half.x * 2, walk_top + .5, half.y * 2))
+	nav.filter_baking_aabb = AABB(Vector3(-half.x, low - .5, -half.y), Vector3(half.x * 2, walk_top - low + .5, half.y * 2))
 	_region = NavigationRegion3D.new()
 	add_child(_region)
 	var source := NavigationMeshSourceGeometryData3D.new()
 	NavigationServer3D.parse_source_geometry_data(nav, source, self)
 	NavigationServer3D.bake_from_source_geometry_data(nav, source)
+	if water > -INF:
+		_wet_ways(nav)
 	_region.navigation_mesh = nav
+
+
+## Ways through water in a region of their own, which counts as further because wading is slow.
+func _wet_ways(nav: NavigationMesh) -> void:
+	var verts := nav.get_vertices()
+	var dry := []
+	var wet := []
+	for i in nav.get_polygon_count():
+		var p := nav.get_polygon(i)
+		var y := 0.0
+		for v in p:
+			y += verts[v].y / p.size()
+		(wet if y < water - .2 else dry).append(p)
+	var flooded: NavigationMesh = nav.duplicate()
+	for part: Array in [[nav, dry], [flooded, wet]]:
+		part[0].clear_polygons()
+		for p: PackedInt32Array in part[1]:
+			part[0].add_polygon(p)
+	var region := NavigationRegion3D.new()
+	region.navigation_mesh = flooded
+	region.travel_cost = 1 / float(Tuning.movement().wade_scale)
+	add_child(region)
 
 
 # --- Light ------------------------------------------------------------------

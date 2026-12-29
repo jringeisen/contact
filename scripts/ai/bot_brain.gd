@@ -10,6 +10,7 @@ const SEES_AGAIN := .5  ## seconds of a flash still to wear off when it can make
 var me: Soldier
 var game: Match
 var skill := 0.5  ## 0 easy .. 1 hard
+var view_range := VIEW_RANGE
 
 var _yaw := 0.0
 var _pitch := 0.0
@@ -48,6 +49,8 @@ var _flank_considered := true
 var _trick := 0.0  ## until the next chance to slide, wall run or thrust
 var _hold_jump := 0.0
 var _lookout := Vector3.INF  ## a high place it is going up to, or watching from
+var _ride_to: Vector3  ## the far end of a ride it wants to take
+var _ride_until := 0.0  ## and the tick at which it gives that up
 var _watch := 0.0  ## time left up there
 var _gaze := Vector3.ZERO
 var _storm_considered := true  ## already decided whether to go up after an enemy on a high place
@@ -57,6 +60,7 @@ var _post: ControlPoint  ## the point it is going to, or standing on
 var _press := false  ## keeps going there while shooting at the enemy now in sight
 var _smoked := 0.0  ## time left firing into smoke that an enemy has just gone behind
 var _guard := 0.0  ## time it stays on one that is already safe
+var _routes := 0  ## Level.routes when it last chose its way
 var _rng := RandomNumberGenerator.new()
 
 
@@ -85,6 +89,7 @@ func reset() -> void:
 	_lane = _rng.randi_range(-1, 1)
 	_cover = null
 	_way = null
+	_ride_until = 0.0
 	_flank = Vector3.INF
 	_flank_considered = true
 	_hold_jump = 0.0
@@ -98,7 +103,7 @@ func reset() -> void:
 
 ## The match tells bots about gunfire they could hear.
 func hear(at: Vector3, from_team: int, reach := WeaponStats.HEARD_FROM) -> void:
-	if from_team == me.state.team or _visible or me.global_position.distance_to(at) > reach:
+	if from_team == me.state.team or _visible or me.global_position.distance_to(at) > reach * game.level.hush(game.tick):
 		return
 	_last_known = at
 	_lost_for = 0.0
@@ -120,6 +125,10 @@ func command(delta: float) -> PlayerCommand:
 	_cover_wait -= delta
 	_trick -= delta
 	_hold_jump -= delta
+	if _routes != game.level.routes and _way == null:  # a door has opened or is about to shut
+		_routes = game.level.routes
+		if _path_i < _path.size():
+			_go_to(_path[-1])
 	if _cover == null and _way == null and _cover_wait <= 0.0 and _needs_cover():
 		_find_cover()
 	_lost_for = 0.0 if _visible else _lost_for + delta
@@ -144,6 +153,8 @@ func command(delta: float) -> PlayerCommand:
 	if _way == null and _cover == null and _smoked <= 0.0 and me.state.blind <= SEES_AGAIN:
 		_use_grenade(c, delta)
 	_flee_grenades(c)
+	if game.level.train:
+		_mind_train(c)
 	c.jump_held = _hold_jump > 0.0
 	c.yaw = _yaw
 	c.pitch = _pitch
@@ -277,21 +288,65 @@ func _flee_grenades(c: PlayerCommand) -> void:
 			return
 
 
+## Keeps off the track while a train is coming, and gets off it in time.
+func _mind_train(c: PlayerCommand) -> void:
+	const CLEAR := 2.05  # metres from the middle of the track
+	var train := game.level.train
+	var here := me.global_position
+	var off := here.x - train.x
+	if here.y > Wagons.TOP or absf(off) > 5.0:
+		return
+	var due := train.due(here.z, game.tick)
+	if due > 3.2:
+		return
+	var turn := Basis(Vector3.UP, _yaw)
+	if absf(off) < CLEAR:
+		if due > 2.4:
+			return
+		var out := signf(me.velocity.x) if absf(me.velocity.x) > 1.5 and due > .6 else (signf(off) if off else 1.0)
+		var local := turn.inverse() * Vector3(out, 0, 0)
+		c.move = Vector2(local.x, -local.z)
+		c.sprint = false
+		c.slide = false
+		c.crouch = false
+		return
+	var way := turn * Vector3(c.move.x, 0, -c.move.y)
+	if way.x * off < 0.0 and (absf(off) < 3.2 or me.velocity.x * off < -2.0):  # waits for it to pass
+		way.x = 0.0
+		if absf(way.z) < .5:
+			way.z = 0.0
+		if absf(off) < 2.4:
+			way.x = signf(off) * .6
+		var local := turn.inverse() * way
+		c.move = Vector2(local.x, -local.z)
+		c.sprint = false
+		c.slide = false
+		c.jump = false
+		_stuck = 0.0
+
+
+## How far off it can make someone out: less at night, unless a shot has just given them away.
+func _sight(s: Soldier) -> float:
+	if game.level.dark >= 1.0 or (s.state.since_shot < 1.5 and s.weapon.heard_from >= WeaponStats.HEARD_FROM):
+		return view_range
+	return view_range * minf(1.0, game.level.dark * (1.4 if s == _target and _visible else 1.0))
+
+
 func _look_for_enemies() -> void:
 	if me.state.blind > SEES_AGAIN:
 		_visible = false
 		return
 	var best: Soldier = null
-	var best_d := VIEW_RANGE
+	var best_d := view_range * game.level.sight(game.tick) / VIEW_RANGE
 	var facing := -me.view_basis().z
 	for s in game.soldiers:
-		if s.state.team == me.state.team or not s.state.on_foot():
+		if s.state.team == me.state.team or not s.state.on_foot() or _spares(s):
 			continue
 		var to := s.eye() - me.eye()
 		var d := to.length()
 		# Glint off a big scope draws the eye even from the side.
 		var glint := d > s.weapon.glint_beyond and s.state.aim_amount > 0.5
-		if d > best_d or (d > 4.0 and s != _target and facing.dot(to / d) < (0.0 if glint else VIEW_COS)):
+		if d > minf(best_d, _sight(s)) or (d > 4.0 and s != _target and facing.dot(to / d) < (0.0 if glint else VIEW_COS)):
 			continue
 		if can_see(s):
 			best = s
@@ -301,7 +356,7 @@ func _look_for_enemies() -> void:
 		var t := Tuning.rounds()
 		var to := (best.eye() - me.eye()).normalized()
 		_reaction = lerpf(t.bot_reaction_easy, t.bot_reaction_hard, skill) * _rng.randf_range(.8, 1.25)
-		_reaction += .15 * (1 - maxf(0, facing.dot(to))) + .15 * best_d / VIEW_RANGE
+		_reaction += .15 * (1 - maxf(0, facing.dot(to))) + .15 * best_d / view_range
 		if best == _target and _lost_for < 2.0:
 			_reaction *= .6
 		_seen_for = 0.0
@@ -314,6 +369,20 @@ func _look_for_enemies() -> void:
 	elif _visible and game.smoky(me.eye(), _last_known + Vector3.UP * 1.2):
 		_smoked = _rng.randf_range(.4, 1.4)
 	_visible = best != null
+	if not _visible and game.level.step_reach > 0.0:
+		_listen_for_steps()
+
+
+## Where a level says so, it hears enemies run close by, if nothing drowns them.
+func _listen_for_steps() -> void:
+	for s in game.soldiers:
+		if s.state.team != me.state.team and s.state.on_foot() and s.state.on_floor and s.state.velocity.length() > 3.5 and s.state.crouch_amount < .5:
+			hear(s.global_position, s.state.team, game.level.step_reach * (1.0 if s.state.sprinting else .6))
+
+
+## Whether it leaves someone alone for now.
+func _spares(_s: Soldier) -> bool:
+	return false
 
 
 func can_see(s: Soldier) -> bool:
@@ -387,7 +456,7 @@ func _needs_cover() -> bool:
 func _find_cover() -> void:
 	_cover_wait = 1.0
 	_survey = LevelSurvey.of(game.level)
-	if _survey == null or me.global_position.distance_to(_last_known) < 5.0 or me.global_position.y > 1.0:
+	if _survey == null or me.global_position.distance_to(_last_known) < 5.0 or game.level.above_floor(me.global_position) > 1.0:
 		return
 	var threat := (_target.eye() if _visible else _last_known + Vector3.UP * 1.5)
 	var space := me.get_world_3d().direct_space_state
@@ -523,7 +592,7 @@ func _follow(c: PlayerCommand, delta: float, may_sprint: bool) -> void:
 ## On a long straight: run along a wall if there is one, or slide, or thrust over the ground.
 func _try_trick(c: PlayerCommand, dir: Vector3, straight: float) -> void:
 	_trick = .4
-	if not me.state.on_floor or straight < 6.0 or _rng.randf() > Tuning.rounds().bot_move_chance:
+	if not me.state.on_floor or me.wading() > 0.0 or straight < 6.0 or _rng.randf() > Tuning.rounds().bot_move_chance:
 		return
 	var right := dir.cross(Vector3.UP)
 	var thrust: bool = Tuning.movement().advanced_movement
@@ -547,12 +616,15 @@ func _use_way(c: PlayerCommand, delta: float) -> void:
 	var here := me.global_position
 	var to := _way.to - here
 	var flat := Vector3(to.x, 0, to.z)
-	if flat.length() < .8 and absf(to.y) < .5 and me.state.move == PlayerState.Move.NORMAL:
+	if flat.length() < .8 and absf(to.y) < .5 and me.state.rides == 0 and me.state.move == PlayerState.Move.NORMAL:
 		_survey.report(_way, true)
 		_way = null
 		return
 	if _way.kind == LevelSurvey.Link.LADDER:
 		_use_ladder(c, delta)
+		return
+	if _way.kind == LevelSurvey.Link.RIDE:
+		_ride(c, delta)
 		return
 	if _way_time > 2.2:
 		_survey.report(_way, false)
@@ -566,6 +638,44 @@ func _use_way(c: PlayerCommand, delta: float) -> void:
 	if _way.kind != LevelSurvey.Link.DROP and me.state.on_floor and local.z < -.9 and fmod(_way_time, .7) < delta * 1.5:
 		c.jump = true
 		_hold_jump = .6 if _way.kind == LevelSurvey.Link.THRUST else 0.0
+
+
+## Waits for something that carries people, gets in, and off at the other end. It shoots back
+## meanwhile, but does not wait where an enemy can see it.
+func _ride(c: PlayerCommand, delta: float) -> void:
+	var car := _way.carrier
+	var now := game.now()
+	var here := me.global_position
+	var riding := me.state.rides > 0
+	var stop := car.stop(now)
+	var end := 0 if _way.to.distance_to(car.decks[0]) < 1.5 else 1
+	var out := not riding and absf(here.y - _way.to.y) < 1.5 and here.distance_to(_way.to) < 4.0  # and off again at the other end
+	if not riding and (_visible and _way_time > .5 or _way_time > (60.0 if out else 45.0) or not out and absf(here.y - _way.from.y) > 1.5):
+		_way = null
+		_path.clear()
+		_repath = 0.0
+		return
+	var goal := _way.to if out else _way.from
+	if riding:
+		goal = car.at(now) + car.seats[me.state.id % car.seats.size()]
+		if stop == end:  # out by the middle, where its doors are
+			goal = _way.to if absf(here.z - car.at(now).z) < .4 else car.at(now) + Vector3((_way.to.x - car.at(now).x) * .2, 0, 0)
+	elif not out and stop == 1 - end and car.left(now) > 1.6:
+		goal = car.at(now) if absf(here.z - car.at(now).z) < .5 else _way.from
+	var flat := (goal - here) * Vector3(1, 0, 1)
+	if _visible:
+		_shoot(c, delta)
+	elif flat.length() > .5:
+		_turn_to(me.eye() + flat.normalized() * 4.0, delta)
+	else:
+		_strafe_time -= delta
+		if _strafe_time <= 0.0:
+			_strafe_time = _rng.randf_range(1.0, 2.2)
+			_gaze = game.level.patrol_points[_rng.randi() % game.level.patrol_points.size()]
+		_turn_to(_gaze + Vector3.UP, delta * .5)
+	c.crouch = riding and stop != end and me.state.health < 60.0
+	if flat.length() > .25:
+		c.move = _towards(goal) * clampf(flat.length() * 2.0, .3, 1.0)
 
 
 ## Up or down a ladder. If it takes too long, someone is in the way.
@@ -674,6 +784,8 @@ func _spot_on(p: ControlPoint) -> Vector3:
 	for i in 8:
 		var at := p.at + Vector3.FORWARD.rotated(Vector3.UP, _rng.randf() * TAU) * sqrt(_rng.randf()) * (p.reach - .8)
 		var walk := NavigationServer3D.map_get_closest_point(map, at + Vector3.UP * .2)
+		if game.level.train and game.level.train.on_track(walk):
+			continue
 		if p.inside(walk) and Vector2(walk.x - at.x, walk.z - at.z).length() < .6:
 			return walk
 	return p.at
@@ -712,7 +824,12 @@ func _worth_chasing() -> bool:
 	if _needed_here():
 		return false
 	var reach: float = Tuning.points().bot_chase_reach
-	return _last_known.distance_to(me.global_position) < reach or (_post != null and _last_known.distance_to(_post.at) < reach) or _last_known.y > me.global_position.y + 5.0
+	return _last_known.distance_to(me.global_position) < reach or (_post != null and _last_known.distance_to(_post.at) < reach) or _much_higher(_last_known)
+
+
+## Up on something, not just on higher ground.
+func _much_higher(at: Vector3) -> bool:
+	return game.level.above_floor(at) > game.level.above_floor(me.global_position) + 5.0
 
 
 ## An enemy up high rules the open ground, so either go up after them or find a place
@@ -752,7 +869,10 @@ func _choose_destination() -> void:
 	if _flank != Vector3.INF and me.global_position.distance_to(_flank) < 3.0:
 		_flank = Vector3.INF  # round the side; now close in
 		_lost_for = minf(_lost_for, 3.0)
-	if _lost_for < 6.0 and _worth_chasing():
+	if _survey and _wants_ride():
+		_flank = Vector3.INF
+		goal = _ride_to
+	elif _lost_for < 6.0 and _worth_chasing():
 		goal = _last_known
 		if not _flank_considered:
 			_flank_considered = true
@@ -760,7 +880,7 @@ func _choose_destination() -> void:
 				_flank = _way_round()
 		if _flank != Vector3.INF:
 			goal = _flank
-		elif _last_known.y > me.global_position.y + 5.0:
+		elif _much_higher(_last_known):
 			goal = _answer_height()
 	elif _survey and (_still_going_up() or _wants_lookout()):
 		_flank = Vector3.INF
@@ -787,6 +907,26 @@ func _choose_destination() -> void:
 ## With points to take, a fight on the way up does not change its mind.
 func _still_going_up() -> bool:
 	return game.points and _lookout != Vector3.INF and _rng.randf() < .8
+
+
+## Now and then it takes something that carries people, if that is near and comes soon, and
+## it sees nobody. Shots heard elsewhere do not change its mind.
+func _wants_ride() -> bool:
+	if game.level.carriers.is_empty() or _visible:
+		return false
+	if game.now() < _ride_until:
+		return me.global_position.distance_to(_ride_to) > 2.0
+	if _rng.randf() > Tuning.rounds().bot_ride_chance:
+		return false
+	for car in game.level.carriers:
+		for i in 2:
+			var away := me.global_position.distance_to(car.decks[i])
+			var soon := game.now() + away / 5.0 * 60.0  # when it could be there
+			if away < 30.0 and (car.stop(soon) == i and car.left(soon) > 3.0 or car.stop(soon + 420.0) == i):
+				_ride_to = car.decks[1 - i]
+				_ride_until = soon + 900.0
+				return true
+	return false
 
 
 ## Now and then, if none of its side is up there already.

@@ -1,0 +1,563 @@
+extends Node3D
+## Closing Ground without a picture: the flight and the fall, what lies about, armor, the area, who wins, and cars.
+## Run: godot --headless --fixed-fps 60 --path . res://tests/royale.tscn [-- drop loot area cars nav mates bots]
+## Each part can run by itself, and all but "bots" run when none is named. "bots" plays whole rounds between bots;
+## SALTS says which. With PEOPLE=1 a bot plays as if it were a person, whom its squad goes along with.
+
+class Hand extends RefCounted:
+	var c := PlayerCommand.new()
+	func command(_d: float) -> PlayerCommand:
+		var now := c
+		c = PlayerCommand.new()
+		for key: String in ["move", "yaw", "pitch", "slot", "fire", "jump_held"]:
+			c.set(key, now.get(key))
+		return now
+	func reset() -> void:
+		pass
+
+## Jumps after some time and steers one way; opens its parachute by itself or leaves that to the rules.
+class Jumper extends RefCounted:
+	var me: Soldier
+	var at := 0.0
+	var turn := 0.0
+	var opens := INF
+	var log := []
+	func command(_d: float) -> PlayerCommand:
+		var c := PlayerCommand.new()
+		c.yaw = turn
+		c.pitch = -.3
+		var st := me.state
+		if st.move == PlayerState.Move.RIDE:
+			c.jump = me.game.tick >= at
+		elif st.flying():
+			c.move = Vector2(0, 1)
+			c.jump = st.move == PlayerState.Move.FALL and st.move_time > opens
+		return c
+	func reset() -> void:
+		pass
+
+var fails := 0
+var level: Level
+var game: Match
+
+
+func check(ok: bool, what: String) -> void:
+	print(("ok    " if ok else "FAIL  ") + what)
+	fails += int(not ok)
+
+
+func ticks(n: int) -> void:
+	for i in n:
+		await get_tree().physics_frame
+
+
+func start(p_salt: int, people := 1) -> void:
+	if game:
+		game.free()
+		await get_tree().physics_frame
+	game = Match.new()
+	game.level = level
+	game.salt = p_salt
+	game.sides = Royale.uniforms("us")
+	game.set_mode("royale")
+	add_child(game)
+	var rows := []
+	for i in people:
+		rows.append({"name": "P%d" % i, "team": 0, "bot": false, "guns": [["m4", {"finish": "tiger"}], ["glock", {}], {"boosts": ["health"], "gear": {}}]})
+	for r: Dictionary in Royale.roster(rows, true, "us"):
+		var s := game.add_soldier(r.name, r.team, r.bot, WeaponStats.from_table(""), WeaponStats.from_table(""))
+		if r.guns.size() > 2:
+			game.outfit(s, r.guns[2])
+		game.brains[s] = Hand.new()
+	for s in game.soldiers:
+		game.respawn(s)
+
+
+## Puts everyone on the ground: a far away from b, the rest far from both.
+func land(places: Array) -> void:
+	for i in game.soldiers.size():
+		var p: Vector3 = places[i] if i < places.size() else Vector3(-60 + i * 4.0, 0, 90)
+		p.y = level.floor_at(p) + .05
+		game.soldiers[i].spawn(p, 0)
+		game.soldiers[i].state.grenades = 0
+
+
+func _ready() -> void:
+	var parts := Array(OS.get_cmdline_user_args())
+	if parts.is_empty():
+		parts = ["drop", "loot", "area", "cars", "nav", "mates"]
+	level = Levels.make("island")
+	add_child(level)
+	await ticks(3)
+	for p: String in parts:
+		print("# " + p)
+		await call("_" + p)
+	print("%d failures" % fails)
+	get_tree().quit(1 if fails else 0)
+
+
+func _drop() -> void:
+	await start(1)
+	check(game.soldiers.size() == 24 and range(8).all(func(k: int) -> bool: return game.royale.squad(k).size() == 3), "24 soldiers in 8 squads of three")
+	check(game.soldiers.all(func(s: Soldier) -> bool: return s.weapon.unarmed() and s.guns[1].unarmed() and s.state.grenades == 0), "with nothing in their hands")
+	check(game.soldiers[0].max_health() == 100.0, "and no boosts")
+	var bad := []
+	var slowest := 0.0
+	var open_far := 0.0
+	var glide := 0.0
+	for salt in [1, 2, 3, 4, 5, 6]:
+		await start(salt)
+		var r := game.royale
+		var rng := RandomNumberGenerator.new()
+		rng.seed = salt
+		var left_at := {}
+		var fell := {}
+		for s in game.soldiers:
+			var j := Jumper.new()
+			j.me = s
+			j.at = lerpf(0.0, r.off_land * 60 * 1.05, rng.randf())
+			j.turn = rng.randf() * TAU
+			j.opens = rng.randf_range(.5, 9.0)
+			game.brains[s] = j
+			left_at[s] = [Vector3.INF, 0]
+			s.moved.connect(func(how: String) -> void:
+				if how == "leap":
+					left_at[s] = [s.global_position, game.tick]
+				elif how == "chute":
+					fell[s] = s.global_position)
+		for t in 60 * 95:
+			await get_tree().physics_frame
+			if game.soldiers.all(func(s: Soldier) -> bool: return not s.state.flying()) and t > 100:
+				break
+		for s in game.soldiers:
+			var p := s.global_position
+			if s.state.flying() or not s.state.alive or level.inland(p) < -12.0 or p.y < level.floor_at(p) - .1 or not s.fits(p, Soldier.STAND_HEIGHT, Soldier.LAYER_WORLD):
+				bad.append([salt, s.state.name, p.snappedf(.1), PlayerState.Move.keys()[s.state.move], snappedf(level.inland(p), .1)])
+			if fell.has(s):
+				var way: Vector3 = p - fell[s]
+				if way.length() > 0:
+					glide = maxf(glide, Vector2(way.x, way.z).length())
+					open_far = maxf(open_far, fell[s].y)
+			slowest = maxf(slowest, (game.tick - left_at[s][1]) / 60.0)
+		check(game.rescues == 0, "salt %d: %.0f s over land, all down after %.0f s, nobody lost" % [salt, r.off_land - r.over_land, game.tick / 60.0])
+	check(bad.is_empty(), "everyone lands on the island, on their feet, wherever they jump %s" % [bad])
+	print("      a parachute opened at %.0f m carries %.0f m" % [open_far, glide])
+
+
+func _loot() -> void:
+	await start(7)
+	var r := game.royale
+	var kinds := {}
+	var guns := {}
+	for l: Royale.Loot in r.loot.values():
+		kinds[l.kind] = kinds.get(l.kind, 0) + 1
+		if l.gun:
+			guns[l.gun] = guns.get(l.gun, 0) + 1
+	print("      %d things: %s, %d sorts of gun, %d places, %d cars" % [r.loot.size(), kinds, guns.size(), level.loot_spots.size(), r.cars.size()])
+	check(kinds.gun >= 80 and guns.size() == Armory.for_sale().size(), "guns of every sort lie about")
+	var s := game.soldiers[0]
+	var bad := []
+	for p: Vector3 in level.loot_spots:
+		var ray := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(p + Vector3.UP * .3, p + Vector3.DOWN * .3, Soldier.LAYER_WORLD))
+		if ray.is_empty() or absf(ray.position.y - p.y) > .16 or not s.fits(p + Vector3.UP * .05, Soldier.STAND_HEIGHT, Soldier.LAYER_WORLD):
+			bad.append([p.snappedf(.1), ray.get("position", Vector3.INF).y])
+	check(bad.is_empty(), "each place has a floor and room to stand (%d of %d do not) %s" % [bad.size(), level.loot_spots.size(), bad.slice(0, 5)])
+	land([Vector3(-5, 0, 120), Vector3(-8, 0, 112)])
+	await ticks(5)
+	var hand: Hand = game.brains[s]
+	var here := s.global_position
+	var lay := func(kind: String, gun: String, at: Vector3) -> Royale.Loot:
+		var l := Royale.Loot.new()
+		l.kind = kind
+		l.gun = gun
+		l.ammo = 7
+		l.reserve = 11
+		r.put(l, at)
+		return l
+	var a: Royale.Loot = lay.call("gun", "m4", here + Vector3(0, 0, -1.5))
+	hand.c.pitch = -.7
+	await ticks(3)
+	check(s.weapon.unarmed() and r.in_reach(s) == a, "a gun on the ground is not taken by itself")
+	hand.c.use = true
+	await ticks(3)
+	check(s.weapon.id == "m4" and s.state.ammo == 7 and s.state.reserve == 11 and not r.loot.has(a.id), "F picks it up, with what is in it")
+	check(s.weapon.build.get("finish") == "tiger", "it has the finish bought for it")
+	lay.call("gun", "shotgun", here + Vector3(0, 0, -1.5))
+	await ticks(2)
+	hand.c.use = true
+	await ticks(3)
+	check(s.weapon.id == "m4" and s.guns[1].id == "shotgun" and s.state.stowed_ammo == 7, "a second one goes into the free place")
+	lay.call("gun", "ak47", here + Vector3(0, 0, -1.5))
+	await ticks(2)
+	hand.c.use = true
+	await ticks(3)
+	var dropped := r.near(here, 3.0)
+	check(s.weapon.id == "ak47" and dropped.size() == 1 and dropped[0].gun == "m4" and dropped[0].ammo == 7, "a third one takes the place of that in hand, which is left behind")
+	hand.c.slot = 1
+	await ticks(60)
+	check(s.weapon.id == "shotgun" and s.state.ammo == 7, "and the two can be switched")
+	hand.c.slot = 0
+	await ticks(60)
+	lay.call("ammo", "", here)
+	lay.call("armor", "", here)
+	lay.call("frag", "", here)
+	await ticks(12)
+	check(s.state.reserve == 71 and s.state.armor == 50.0 and s.state.grenades == 2, "ammo, armor and grenades are taken by walking over them %s" % [[s.state.reserve, s.state.armor, s.state.grenades]])
+	lay.call("armor", "", here)
+	lay.call("armor", "", here)
+	await ticks(12)
+	check(s.state.armor == 100.0 and r.near(here, 1.0).any(func(l: Royale.Loot) -> bool: return l.kind == "armor"), "two plates at most, the third stays")
+	var foe := game.soldiers[3]
+	game.apply_damage(s, foe, 60, false)
+	check(s.state.armor == 40.0 and s.state.health == 100.0, "armor takes damage first")
+	game.apply_damage(s, foe, 60, false)
+	check(s.state.armor == 0.0 and s.state.health == 80.0, "and health the rest")
+	var before := r.loot.size()
+	var body := s.global_position
+	game.apply_damage(s, foe, 500, false)
+	await ticks(3)
+	check(not s.state.alive and r.loot.size() == before + 4, "the dead leave two guns, grenades and ammo")
+	check(r.near(body, 2.0).size() >= 4, "where they fell")
+	check(foe.state.rewards == [0, 0, 0, 0] and foe.state.streak == 0, "kills earn no strikes")
+	var other := game.soldiers[1]
+	foe.spawn(other.global_position + Vector3(0, .05, 1.2), 0)
+	game.brains[foe].c.fire = true
+	await ticks(30)
+	check(other.state.health == 50.0, "bare hands do half of what a rifle butt does (%s left)" % other.state.health)
+
+
+func _area() -> void:
+	var bad := []
+	var ends := []
+	for salt in 200:
+		var m := Match.new()
+		m.level = level
+		m.salt = salt
+		m.set_mode("royale")
+		var last := [Vector3.ZERO, Royale.FIRST_RADIUS]
+		for a: Array in m.royale.areas:
+			if a[2].distance_to(a[3]) + a[5] > a[4] + .01 or level.inland(a[3]) < 25.0:
+				bad.append([salt, a])
+			last = [a[3], a[5]]
+		if last[1] != 0.0:
+			bad.append([salt, "stays open"])
+		ends.append(last[0])
+		m.free()
+	check(bad.is_empty(), "every area lies inside the one before, on land, and the last closes to nothing %s" % [bad.slice(0, 3)])
+	var spread := 0.0
+	for e: Vector3 in ends:
+		spread += Vector2(e.x, e.z).length() / ends.size()
+	print("      rounds end %.0f m from the middle on average" % spread)
+	await start(8)
+	var r := game.royale
+	print("      flight %.0f s, areas closed at %s s" % [r.off_land, r.areas.map(func(a: Array) -> int: return roundi(a[1] / 60))])
+	land([])
+	var s := game.soldiers[0]
+	s.state.armor = 100.0
+	game.tick = int(r.areas[1][1]) + 60
+	var news := []
+	r.area_news.connect(func(w: String) -> void: news.append(w))
+	var mid: Array = r.area(game.tick)
+	var out: Vector3 = r.ground_near(mid[0] + Vector3(mid[1] + 15, 0, 0))
+	if r.safe_by(out, game.tick) > 0:
+		out = r.ground_near(mid[0] - Vector3(mid[1] + 15, 0, 0))
+	for i in game.soldiers.size():
+		game.soldiers[i].spawn(r.ground_near(mid[0] + Vector3(i * 1.5 - 18, 0, 0)), 0)
+	s.spawn(out, 0)
+	s.state.armor = 100.0
+	await ticks(181)
+	check(s.state.health == 100.0 - 3 * 7.0 and s.state.armor == 100.0, "three seconds outside cost %.0f, armor or not" % (100 - s.state.health))
+	check(game.soldiers[4].state.health == 100.0, "and nothing inside")
+	game.tick = int(r.areas[2][0]) - 5
+	await ticks(10)
+	check("closing" in news, "it is said when it begins to close")
+	# The last squad wins.
+	var outs := []
+	var won := []
+	r.squad_out.connect(func(k: int, place: int) -> void: outs.append([k, place]))
+	game.finished.connect(func(k: int) -> void: won.append(k))
+	for k in [3, 5, 1, 2, 4, 7]:
+		for o: Soldier in r.squad(k):
+			game.apply_damage(o, game.soldiers[0], 999, false)
+	check(outs.map(func(o: Array) -> int: return o[1]) == [8, 7, 6, 5, 4, 3] and won.is_empty(), "squads are placed as they go out")
+	var own: Array = r.squad(0)
+	game.apply_damage(own[0], r.squad(6)[0], 999, false)
+	check(won.is_empty() and not own[0].state.alive, "a squad lives on without one of them")
+	await ticks(400)
+	check(not own[0].state.alive, "who does not come back")
+	for o: Soldier in r.squad(6):
+		game.apply_damage(o, own[1], 999, false)
+	check(won == [0] and game.over and r.places[0] == 1 and r.places[6] == 2, "the last squad wins")
+	await start(9)
+	land([])
+	won.clear()
+	game.finished.connect(func(k: int) -> void: won.append(k))
+	for o: Soldier in game.royale.squad(0):
+		game.apply_damage(o, game.soldiers[5], 999, false)
+	check(won == [-1] and game.royale.places[0] == 8, "with nobody left who is not a bot, the round ends")
+
+
+func _cars() -> void:
+	await start(10)
+	var r := game.royale
+	check(r.cars.size() >= 6, "%d cars stand by the roads" % r.cars.size())
+	land([])
+	var s := game.soldiers[0]
+	var mate := game.soldiers[1]
+	var hand: Hand = game.brains[s]
+	var best := 0.0
+	var stuck := []
+	for c in r.cars:
+		var p := c.place()
+		s.spawn(p * Vector3(-2.0, .3, 0), 0)
+		mate.spawn(p * Vector3(2.0, .3, 0), 0)
+		if not s.fits(c.at + Vector3.UP * .4, Soldier.STAND_HEIGHT):
+			stuck.append([c.id, "in something", c.at])
+		await ticks(8)
+		hand.c.use = true
+		await ticks(2)
+		game.brains[mate].c.use = true
+		await ticks(2)
+		if s.state.move != PlayerState.Move.DRIVE or mate.state.move != PlayerState.Move.SEAT:
+			stuck.append([c.id, "nobody in it", PlayerState.Move.keys()[s.state.move], PlayerState.Move.keys()[mate.state.move]])
+			continue
+		var from := c.at
+		hand.c.move = Vector2(0, 1)
+		var top := 0.0
+		for t in 60 * 5:
+			# Along the road: steer to where its middle is a little further on.
+			var ahead := s.global_position + Basis(Vector3.UP, s.state.lie_yaw) * Vector3.FORWARD * 9.0
+			var least := INF
+			var aim := ahead
+			for road: Array in level.roads:
+				for q: Vector2 in road[1]:
+					var d := Vector2(ahead.x, ahead.z).distance_to(q)
+					if d < least:
+						least = d
+						aim = Vector3(q.x, 0, q.y)
+			var to := aim - s.global_position
+			hand.c.move = Vector2(clampf(-angle_difference(s.state.lie_yaw, atan2(-to.x, -to.z)) * 3, -1, 1), 1)
+			await get_tree().physics_frame
+			top = maxf(top, c.speed())
+		best = maxf(best, top)
+		if s.global_position.distance_to(from) < 25.0 or absf(s.global_position.y - level.floor_at(s.global_position)) > 1.0:
+			stuck.append([c.id, from.snappedf(1), s.global_position.snappedf(.1), top])
+		if mate.global_position.distance_to(s.global_position) > 2.0:
+			stuck.append([c.id, "lost its guest"])
+		hand.c.move = Vector2.ZERO
+		hand.c.jump_held = true
+		await ticks(100)
+		hand.c.jump_held = false
+		hand.c.use = true
+		game.brains[mate].c.use = true
+		await ticks(3)
+		if s.state.in_car() or mate.state.in_car() or not s.fits(s.global_position, Soldier.STAND_HEIGHT, Soldier.LAYER_WORLD) or absf(c.at.distance_to(c.body.position)) > .01:
+			stuck.append([c.id, "not out of it"])
+	check(stuck.is_empty(), "every car can be driven off, with a guest, and left again %s" % [stuck])
+	check(best > 20.0, "%.0f m/s at best" % best)
+	# Running someone over, and shooting one to pieces.
+	var c := r.cars[0]
+	var foe := game.soldiers[3]
+	c.at = Vector3(-140, level.floor_at(Vector3(-140, 0, 2)), 2)
+	c.at = Vector3(-125, level.floor_at(Vector3(-125, 0, 4)), 4)
+	c.yaw = -PI / 2
+	c.settle()
+	s.spawn(c.place() * Vector3(-2.0, .3, 0), 0)
+	await ticks(8)
+	hand.c.use = true
+	await ticks(2)
+	foe.spawn(Vector3(-95, level.floor_at(Vector3(-95, 0, 4)) + .05, 4), 0)
+	var deaths := []
+	game.killed.connect(func(v: Soldier, k: Soldier, _h: bool, how: String) -> void: deaths.append([v, k, how]))
+	hand.c.move = Vector2(0, 1)
+	for t in 240:
+		var road := Vector3(s.global_position.x + 10, 0, 4.0)
+		var to := road - s.global_position
+		hand.c.move = Vector2(clampf(-angle_difference(s.state.lie_yaw, atan2(-to.x, -to.z)) * 3, -1, 1), 1)
+		await get_tree().physics_frame
+		if deaths:
+			break
+	check(deaths == [[foe, s, "car"]], "a car at speed kills who stands in its way %s" % [deaths.map(func(d: Array) -> String: return d[2])])
+	hand.c.move = Vector2.ZERO
+	hand.c.jump_held = true
+	await ticks(90)
+	hand.c.jump_held = false
+	var gunner := game.soldiers[6]
+	gunner.spawn(c.place() * Vector3(9, .5, 0), 0)
+	gunner.global_position.y = level.floor_at(gunner.global_position) + .05
+	gunner.hold(0, WeaponStats.from_table("m249"), 100, 100)
+	await ticks(5)
+	var aim := func(at: Vector3) -> void:
+		var to := at - gunner.eye()
+		game.brains[gunner].c.yaw = atan2(-to.x, -to.z)
+		game.brains[gunner].c.pitch = atan2(to.y, Vector2(to.x, to.z).length())
+	var full := c.health
+	aim.call(c.place().origin + Vector3.UP * .5)
+	game.brains[gunner].c.fire = true
+	await ticks(40)
+	check(c.health < full and s.state.health == 100.0, "bullets into its side hurt the car, not the driver %s" % [[full, c.health, s.state.health, gunner.state.ammo, gunner.global_position, c.place().origin]])
+	game.brains[gunner].c.fire = false
+	await ticks(60)  # until it is steady again
+	aim.call(s.heart(.8))
+	await ticks(5)
+	var was := s.state.health
+	game.brains[gunner].c.fire = true
+	await ticks(40)
+	check(s.state.health < was or not s.state.alive, "the driver can be hit over it %s" % [[s.heart(.8), s.global_position, gunner.eye(), gunner.state.ammo, s.feet()]])
+	game.brains[gunner].c.fire = false
+	if not s.state.alive:
+		s = game.soldiers[1]
+		s.spawn(c.place() * Vector3(-2.0, .3, 0), 0)
+		await ticks(8)
+		game.brains[s].c.use = true
+		await ticks(3)
+	deaths.clear()
+	game.hurt_car(c, 5000, gunner)
+	check(c.gone and deaths.size() >= 1 and deaths[0][2] == "car_blast" and deaths[0][1] == gunner, "one shot to pieces takes its people with it")
+
+
+## Whether bots can get everywhere: from the town to each named place, and to everything lying about.
+func _nav() -> void:
+	await start(4)
+	var waited := Time.get_ticks_msec()
+	while not level.walkable() and Time.get_ticks_msec() - waited < 20000:
+		await ticks(5)
+	print("#     ready after %d ms" % (Time.get_ticks_msec() - waited))
+	var map := get_world_3d().navigation_map
+	check((load(level.get("WAYS") if level.get("WAYS") else "res://models/island_ways.res") as Ways).stamp == Ways.stamp_of(level), "the ways were worked out for the island as it is; if not, run tools/bake_ways.tscn")
+	check(level.walkable(), "from the town to the harbor")
+	var names := level.names()
+	var from: Vector3 = names[0][1]
+	var slowest := 0.0
+	var all := 0.0
+	var lost := []
+	for n: Array in names.slice(1):
+		var began := Time.get_ticks_usec()
+		var path := NavigationServer3D.map_get_path(map, from, n[1], true)
+		var took := (Time.get_ticks_usec() - began) / 1000.0
+		slowest = maxf(slowest, took)
+		all += took
+		var end: Vector3 = path[-1] if path else Vector3.INF
+		if Vector2(end.x - n[1].x, end.z - n[1].z).length() > 6.0:
+			lost.append([n[0], end.snappedf(.1), n[1]])
+	check(lost.is_empty(), "every place can be walked to from the town; a way takes %.1f ms, %.1f at most %s" % [all / (names.size() - 1), slowest, lost])
+	lost = []
+	for p: Vector3 in level.loot_spots:
+		if p.y > level.floor_at(p) + 6:
+			continue  # up a ladder, which is for people
+		var path := NavigationServer3D.map_get_path(map, from, p, true)
+		if path.is_empty() or path[-1].distance_to(p) > 1.6:
+			lost.append([p.snappedf(.1), path[-1].snappedf(.1) if path else Vector3.INF])
+	check(lost.size() < level.loot_spots.size() * .04, "%d of %d places where things lie cannot be walked to %s" % [lost.size(), level.loot_spots.size(), lost.slice(0, 80)])
+
+
+## Whole rounds between bots, as fast as the computer can: SALTS=1,2 names the rounds.
+func _bots() -> void:
+	while not level.walkable():
+		await ticks(5)
+	for salt: String in (OS.get_environment("SALTS") if OS.has_environment("SALTS") else "1").split(","):
+		await start(int(salt), int(OS.get_environment("PEOPLE")))
+		var r := game.royale
+		var causes := {}
+		var wins := []
+		var ours := []
+		game.killed.connect(func(v: Soldier, by: Soldier, _head: bool, how: String) -> void:
+			if v.state.team == 0:
+				ours.append("%s %d s %s by %s %s %d m" % [v.state.name, game.tick / 60, v.weapon.id, how, by.weapon.id, v.global_position.distance_to(by.global_position)]))
+		game.killed.connect(func(_v: Soldier, _k: Soldier, _h: bool, how: String) -> void:
+			causes[how] = causes.get(how, 0) + 1)
+		game.finished.connect(func(w: int) -> void: wins.append(w))
+		for s in game.soldiers:
+			var brain := RoyaleBrain.new(s, game, .5)
+			game.brains[s] = brain
+			s.damaged.connect(func(_a: float, from: Vector3) -> void: brain.hurt_from(from))
+		var armed_at := {}
+		var landed := {}
+		var still := {}  # bot -> [place, ticks there]
+		var idle := []
+		var spent := 0
+		var worst := 0
+		var slow := []
+		var last_out := ""
+		while not game.over and game.tick < 60 * 600:
+			var began := Time.get_ticks_usec()
+			await get_tree().physics_frame
+			var took := Time.get_ticks_usec() - began
+			spent += took
+			worst = maxi(worst, took)
+			if took > 12000:
+				slow.append([game.tick, took / 1000])
+			for s in game.soldiers:
+				if not s.state.alive or s.state.flying():
+					continue
+				if not landed.has(s):
+					landed[s] = game.tick
+					still[s] = [s.global_position, 0]
+				if not armed_at.has(s) and not s.weapon.unarmed():
+					armed_at[s] = game.tick - landed[s]
+				if s.global_position.distance_to(still[s][0]) > 2.0:
+					still[s] = [s.global_position, 0]
+				still[s][1] += 1
+				if still[s][1] == 60 * 25:
+					idle.append([s.state.name, s.global_position.snappedf(.1), s.weapon.id, game.tick / 60, game.brains[s]._fleeing, game.brains[s].want != null, game.brains[s]._visible])
+			if game.tick % 1800 == 0:
+				last_out += " %d:%d" % [game.tick / 60, r.people_left()]
+		var waits := armed_at.values()
+		waits.sort()
+		check(wins.size() == 1 and (wins[0] >= 0 or r.places.has(0)), "round %s: squad %s won after %d s; alive at each second:%s" % [salt, wins, game.tick / 60, last_out])
+		check(armed_at.size() >= 20 or wins == [-1], "%d of 24 found a gun, half of them within %.0f s of landing" % [armed_at.size(), waits[waits.size() / 2] / 60.0 if waits else 0.0])
+		check(causes.get("area", 0) <= 6, "how they died: %s" % causes)
+		check(idle.size() <= 2, "stood still for 25 s: %s" % [idle])
+		print("#     the first squad came in at %s: %s" % [r.places.get(0), ours])
+		print("#     %.2f ms a tick, %.0f at most; over 12 ms: %s" % [spent / 1000.0 / game.tick, worst / 1000.0, slow.slice(0, 40)])
+
+
+## Two bots in a squad with a person: they jump and land with them, keep close, and ride along.
+func _mates() -> void:
+	while not level.walkable():
+		await ticks(5)
+	await start(12)
+	var r := game.royale
+	var s := game.soldiers[0]
+	var mates := game.soldiers.slice(1, 3)
+	for o in game.soldiers:
+		if o != s and o.state.team != s.state.team:
+			o.state.move = PlayerState.Move.NORMAL
+			o.state.alive = false  # nobody to fight with
+			o.global_position = Vector3(0, -50, 0)
+	for m: Soldier in mates:
+		game.brains[m] = RoyaleBrain.new(m, game, .5)
+	var jumper := Jumper.new()
+	jumper.me = s
+	jumper.at = (r.over_land + 4.0) * 60
+	game.brains[s] = jumper
+	while s.state.flying() and game.tick < 6000:
+		await ticks(1)
+	var waited := 0
+	while mates.any(func(m: Soldier) -> bool: return m.state.flying()) and waited < 1200:
+		await ticks(1)
+		waited += 1
+	var far := mates.map(func(m: Soldier) -> int: return roundi(m.global_position.distance_to(s.global_position)))
+	check(waited < 900 and far.max() < 45, "they land %s m from the person, %.0f s after" % [far, waited / 60.0])
+	var hand := Hand.new()
+	game.brains[s] = hand
+	await ticks(60 * 25)
+	far = mates.map(func(m: Soldier) -> int: return roundi(m.global_position.distance_to(s.global_position)))
+	check(far.max() < 60, "25 s later they are %s m away, with %s" % [far, mates.map(func(m: Soldier) -> String: return m.weapon.id)])
+	# To a car somewhere else, which they should come to.
+	var c: Car = r.cars[0]
+	for m: Soldier in mates:
+		m.spawn(NavigationServer3D.map_get_closest_point(get_world_3d().navigation_map, c.at + Vector3(12, 0, 4 + mates.find(m) * 3)), 0)
+	s.spawn(c.place() * Vector3(-2, .3, 0), 0)
+	await ticks(8)
+	hand.c.use = true
+	await ticks(60 * 9)
+	check(c.riders().size() == 3 and c.driver() == s, "both get in beside whoever drives: %d in the car" % c.riders().size())
+	hand.c.move = Vector2(0, 1)
+	await ticks(90)
+	hand.c.move = Vector2.ZERO
+	await ticks(90)
+	check(c.riders().size() == 3, "and stay in on the way")
+	hand.c.use = true
+	await ticks(90)
+	check(c.riders().is_empty(), "and get out when the person does")

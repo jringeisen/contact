@@ -8,7 +8,7 @@ const LOW := .7  ## height at which cover hides someone crouching
 const TALL := 1.5  ## and standing
 const CLIMB := 2.75  ## the highest ledge a thrust jump and mantle reach
 
-enum Link {VAULT, CLIMB, THRUST, DROP, LADDER}
+enum Link {VAULT, CLIMB, THRUST, DROP, LADDER, RIDE}
 
 ## A place against something solid. `low` and `tall` have a bit for each of eight directions.
 class Spot:
@@ -22,6 +22,7 @@ class Way:
 	var to: Vector3
 	var kind: Link
 	var ladder: Ladder  ## for that kind
+	var carrier: Carrier  ## the same for a ride
 	var failed := 0
 	var rid: RID
 
@@ -83,39 +84,50 @@ func _measure(tree: SceneTree, space: PhysicsDirectSpaceState3D, map: RID) -> bo
 		ray.from = from
 		ray.to = from + by
 		return space.intersect_ray(ray)
+	var inner := PhysicsPointQueryParameters3D.new()
+	inner.collision_mask = Soldier.LAYER_WORLD
 	var edge := _level.half - Vector2.ONE * 1.5
-	var x := -edge.x
-	while x <= edge.x:
-		var z := -edge.y
-		while z <= edge.y:
-			var at := NavigationServer3D.map_get_closest_point(map, Vector3(x, .1, z))
-			z += STEP
-			if Vector2(at.x - x, at.z - z + STEP).length() > .5 or at.y > .5:
-				continue
-			var s := Spot.new()
-			s.at = Vector3(at.x, 0.05, at.z)
-			for i in 8:
-				var hit: Dictionary = cast.call(s.at + Vector3.UP * LOW, direction(i) * 1.2)
-				if hit.is_empty():
+	var floors := [0.0] if _level.low == 0.0 else [0.0, _level.low]
+	for down: float in floors:
+		var x := -edge.x
+		while x <= edge.x:
+			var z := -edge.y
+			while z <= edge.y:
+				var ground := _level.floor_at(Vector3(x, 0, z)) + down
+				var at := NavigationServer3D.map_get_closest_point(map, Vector3(x, ground + .1, z))
+				z += STEP
+				if Vector2(at.x - x, at.z - z + STEP).length() > .5 or absf(at.y - ground) > .5 or (_level.train and _level.train.on_track(at)):
 					continue
-				s.low |= 1 << i
-				if not cast.call(s.at + Vector3.UP * TALL, direction(i) * 1.3).is_empty():
-					s.tall |= 1 << i
-				if i % 2 == 0:
-					_find_way(map, cast, s.at, direction(i), s.at.distance_to(Vector3(hit.position.x, s.at.y, hit.position.z)))
-			if s.low:
-				spots.append(s)
-				var cell := _cell(s.at)
-				if not _cells.has(cell):
-					_cells[cell] = []
-				_cells[cell].append(s)
-		x += STEP
-		await tree.physics_frame
-		if not is_instance_valid(_level):
-			return false
+				if floors.any(func(f: float) -> bool: return absf(at.y - ground + down - f) < absf(at.y - ground)):
+					continue  # belongs to the other floor
+				inner.position = at + Vector3.UP * .9
+				if not space.intersect_point(inner, 1).is_empty():
+					continue  # shut inside a container
+				var s := Spot.new()
+				s.at = Vector3(at.x, _ground(at.y, ground), at.z)
+				for i in 8:
+					var hit: Dictionary = cast.call(s.at + Vector3.UP * LOW, direction(i) * 1.2)
+					if hit.is_empty():
+						continue
+					s.low |= 1 << i
+					if not cast.call(s.at + Vector3.UP * TALL, direction(i) * 1.3).is_empty():
+						s.tall |= 1 << i
+					if i % 2 == 0:
+						_find_way(map, cast, s.at, direction(i), s.at.distance_to(Vector3(hit.position.x, s.at.y, hit.position.z)))
+				if s.low:
+					spots.append(s)
+					var cell := _cell(s.at)
+					if not _cells.has(cell):
+						_cells[cell] = []
+					_cells[cell].append(s)
+			x += STEP
+			await tree.physics_frame
+			if not is_instance_valid(_level):
+				return false
 	if not await _pick_spawns(tree, cast):
 		return false
 	_find_ladders(map)
+	_find_rides(map)
 	for w in ways:
 		var key := Vector2i(floori(w.from.x), floori(w.from.z))
 		if not _starts.has(key):
@@ -126,7 +138,8 @@ func _measure(tree: SceneTree, space: PhysicsDirectSpaceState3D, map: RID) -> bo
 		NavigationServer3D.link_set_bidirectional(w.rid, false)
 		NavigationServer3D.link_set_start_position(w.rid, w.from)
 		NavigationServer3D.link_set_end_position(w.rid, w.to)
-		NavigationServer3D.link_set_enter_cost(w.rid, [1.5, 3.0, 4.0, 1.0, 6.0][w.kind])
+		NavigationServer3D.link_set_enter_cost(w.rid, [1.5, 3.0, 4.0, 1.0, 6.0, 9.0][w.kind])
+		NavigationServer3D.link_set_travel_cost(w.rid, .3 if w.kind == Link.RIDE else 1.0)
 		NavigationServer3D.link_set_enabled(w.rid, true)
 	return true
 
@@ -148,13 +161,20 @@ func _find_way(map: RID, cast: Callable, at: Vector3, dir: Vector3, gap: float) 
 			return
 	var stand := NavigationServer3D.map_get_closest_point(map, top.position + dir * .5)
 	if absf(stand.y - top.position.y) < .35 and Vector2(stand.x - top.position.x, stand.z - top.position.z).length() < 1.1:
-		_add_way(at, stand, Link.THRUST if up > 2.3 else Link.CLIMB)
+		_add_way(at, stand, Link.THRUST if up > (2.3 if at.y > _level.water else 1.6) else Link.CLIMB)  # one jumps less high out of water
 		if _add_way(stand, at, Link.DROP) and up > 1.5:
 			roofs.append(stand)
 	elif up < 1.3:
 		var far := NavigationServer3D.map_get_closest_point(map, at + dir * (gap + 1.3))
-		if far.y < .4 and (far - at).dot(dir) > gap + .6 and absf((far - at).cross(dir).y) < .5:
-			_add_way(at, Vector3(far.x, .05, far.z), Link.VAULT)
+		var down := .4 if _level.water == -INF else 1.2  # over a ledge into the water
+		if far.y < at.y + .35 and far.y > at.y - down and (far - at).dot(dir) > gap + .6 and absf((far - at).cross(dir).y) < .5:
+			_add_way(at, Vector3(far.x, _ground(far.y, at.y - .05), far.z), Link.VAULT)
+
+
+## Just above the ground at that height, or whatever is lower there, like the bottom of a flood.
+## `y` is from the ways for bots, a little too high.
+func _ground(y: float, ground: float) -> float:
+	return ground + .05 if y > ground - .25 else maxf(y - .2, _level.low + .05)
 
 
 func _find_ladders(map: RID) -> void:
@@ -173,6 +193,20 @@ func _find_ladders(map: RID) -> void:
 			ways.append(w)
 
 
+func _find_rides(map: RID) -> void:
+	for c in _level.carriers:
+		for i in 2:
+			var w := Way.new()
+			w.from = NavigationServer3D.map_get_closest_point(map, c.decks[i])
+			w.to = NavigationServer3D.map_get_closest_point(map, c.decks[1 - i])
+			w.kind = Link.RIDE
+			w.carrier = c
+			if w.from.distance_to(c.decks[i]) < 1.0 and w.to.distance_to(c.decks[1 - i]) < 1.0:
+				ways.append(w)
+			else:
+				push_warning("no way for a bot to the carrier at %s" % c.decks[i])
+
+
 func _add_way(from: Vector3, to: Vector3, kind: Link) -> bool:
 	for w in ways:
 		if w.kind == kind and w.from.distance_to(from) < 2.5 and w.to.distance_to(to) < 2.5:
@@ -188,7 +222,7 @@ func _add_way(from: Vector3, to: Vector3, kind: Link) -> bool:
 ## Places with something tall at one side, spread over the whole level.
 func _pick_spawns(tree: SceneTree, cast: Callable) -> bool:
 	for s in spots:
-		if s.tall == 0 or spawn_spots.any(func(o: Spot) -> bool: return o.at.distance_to(s.at) < 4.5):
+		if s.tall == 0 or s.at.y < _level.water or spawn_spots.any(func(o: Spot) -> bool: return o.at.distance_to(s.at) < 4.5):
 			continue
 		var best := -1.0
 		for i in 8:
@@ -220,7 +254,7 @@ func cover_from(here: Vector3, threat: Vector3, reach: float) -> Array:
 		for j in range(-n, n + 1):
 			for s: Spot in _cells.get(c + Vector2i(i, j), []):
 				var far := s.at.distance_to(here)
-				if far < reach and s.at.distance_to(threat) > 7.0 and s.low & (1 << side_of(threat - s.at)):
+				if far < reach and absf(s.at.y - here.y) < 1.5 and s.at.distance_to(threat) > 7.0 and s.low & (1 << side_of(threat - s.at)):
 					# Rather away from the threat than towards it.
 					out.append([far + maxf(0, here.distance_to(threat) - s.at.distance_to(threat)), s])
 	out.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
@@ -249,7 +283,7 @@ func allow_thrust(on: bool) -> void:
 
 ## Ways that keep failing are not tried again.
 func report(w: Way, worked: bool) -> void:
-	if w.kind == Link.LADDER:  # someone else was on it
+	if w.kind in [Link.LADDER, Link.RIDE]:  # someone else was on it
 		return
 	w.failed = 0 if worked else w.failed + 1
 	if w.failed >= 3:

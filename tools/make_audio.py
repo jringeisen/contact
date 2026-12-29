@@ -1,5 +1,6 @@
 """Synthesises the sounds that are not recordings (original): the game's own signals, and a few with
 no free recording. tools/make_recordings.py makes the rest. Run: python3 tools/make_audio.py"""
+import copy
 import os
 import wave
 import numpy as np
@@ -100,3 +101,85 @@ save("minigun", np.tanh(x / np.abs(x).max() * 1.6), .8, 0)
 a = t(.5)  # whole turns only, so that it loops
 save("minigun_spin", sum(g * np.sin(2 * np.pi * f * a + p) for f, g, p in ((50, .5, 0), (300, 1, .4), (600, .5, 1.1), (900, .3, 2), (1500, .16, .7), (2100, .08, 0)))
      * (1 + .15 * np.sin(2 * np.pi * 12 * a)), .4, 0)
+kept = copy.deepcopy(rng)  # so that the sounds after these stay as they are
+# Closing Ground: an engine that is played faster as the car goes faster, the air rushing past
+# someone falling, a parachute opening, and the area starting to close
+d = 2.0; a = t(d); x = np.zeros(len(a))
+for k in range(1, 26):  # a whole number of turns, so that it can be repeated
+    x += np.sin(2 * np.pi * 15 * k * a + rng.uniform(0, 6)) * (1.0 if k % 2 == 0 else .45) / (1 + (k / 7) ** 2) * (1 + .25 * np.sin(2 * np.pi * 7.5 * a))
+hiss = np.fft.irfft(np.fft.rfft(rng.standard_normal(len(a))) * (np.fft.rfftfreq(len(a), 1 / SR) < 1800), len(a))
+save("engine", x / np.abs(x).max() + .10 * hiss / np.abs(hiss).max() * (1 + .6 * np.sin(2 * np.pi * 30 * a)), .8, 0)
+d = 4.0; a = t(d)
+f = np.fft.rfftfreq(len(a), 1 / SR)
+gust = np.fft.irfft(np.fft.rfft(rng.standard_normal(len(a))) / (1 + (120 / np.maximum(f, 1)) ** 4) / (1 + (f / 750) ** 2), len(a))
+save("air_rush", gust * (1 + .22 * np.sin(2 * np.pi * .5 * a) + .15 * np.sin(2 * np.pi * 1.25 * a + 1)), .8, 0)
+d = .9; a = t(d)
+save("canopy", nz(d, 150, 2400) * (np.exp(-((a - .05) / .03) ** 2) * .5 + np.exp(-((a - .24) / .07) ** 2) + .5 * np.exp(-np.maximum(a - .3, 0) * 7) * (a > .3) * (1 + .7 * np.sin(2 * np.pi * 17 * a)))
+     + .8 * np.sin(2 * np.pi * 62 * a) * np.exp(-((a - .25) / .06) ** 2), .85)
+d = 1.6; a = t(d); x = np.zeros(len(a))
+for s in (0, .5, 1.0):
+    b = np.maximum(a - s, 0)
+    x += (np.sin(2 * np.pi * 440 * b) + .5 * np.sin(2 * np.pi * 587 * b)) * (a >= s) * np.exp(-b * 6) * np.minimum(1, b * 60)
+save("closing", x, .4)
+rng = kept
+
+
+# the ship's engines, heard below deck: slow strokes over a hum, whole periods so that it loops
+d = 4.0; a = t(d)
+beat = (np.maximum(0, np.sin(2 * np.pi * 3.5 * a)) ** 3 + .6 * np.maximum(0, np.sin(2 * np.pi * 3.5 * a + 2.1)) ** 3)
+x = nz(d, 40, 260) * (.35 + beat) + sum(g * np.sin(2 * np.pi * f * a) for f, g in ((29, .30), (58, .22), (87.5, .12), (175, .05))) + .10 * nz(d, 700, 3000) * (.4 + beat)
+save("engines", x, .7, 0)
+
+
+# snow underfoot: the recorded steps on earth, muffled, with many small grains giving way. As loud as those steps.
+rng = np.random.default_rng(17)
+for i in range(6):
+    dirt = recorded(f"step_dirt_{i}")
+    n = len(dirt)
+    crunch = np.zeros(n)
+    for _ in range(150):
+        when = abs(rng.normal(0, .035)) if rng.random() < .55 else .09 + abs(rng.normal(0, .035))  # heel, then toe
+        long = int(SR * rng.uniform(.002, .008))
+        at = int(when * SR)
+        if at + long < n:
+            crunch[at:at + long] += rng.standard_normal(long) * np.hanning(long) * rng.uniform(.2, 1) ** 2
+    crunch = band(crunch, 900, 5200)
+    x = band(dirt, 60, 900) / np.abs(dirt).max() * .5 + crunch / np.abs(crunch).max() * .8
+    loud = lambda y: np.sqrt(np.convolve(y ** 2, np.ones(2205) / 2205, "valid").max())
+    x *= loud(dirt) / loud(x)
+    save(f"step_snow_{i}", x, np.abs(x).max(), .08)
+
+# a cable car under way: the rope's hum and the wheels on it. Whole turns only, so that it loops.
+long = 2.0
+a = t(long)
+hum = sum(g * np.sin(2 * np.pi * f * a + p) for f, g, p in ((46, .8, 0), (92, .5, 1), (138, .3, 2), (231, .22, .3), (462, .10, 1.2), (693, .05, .4)))
+roll = band(np.tile(rng.standard_normal(len(a)), 3), 90, 1400)[len(a):2 * len(a)]
+save("cable", (hum * (1 + .12 * np.sin(2 * np.pi * 3 * a)) + 1.1 * roll / np.abs(roll).max() * (1 + .35 * np.sin(2 * np.pi * 6 * a))), .5, 0)
+
+
+# the missile silo: blast doors, their alarm, the last seconds of the countdown, and drones
+rng = np.random.default_rng(23)
+
+
+def hum(a, *parts):
+    return sum(g * np.sin(2 * np.pi * f * a + k) for k, (f, g) in enumerate(parts))
+
+
+for name, d, up in (("door_up", 2.3, 1), ("door_down", 3.1, -1)):
+    a = t(d)
+    turn = 2 * np.pi * np.cumsum(46 + up * 10 * np.minimum(a / .8, 1)) / SR  # the motor, running up or down
+    motor = np.tanh(2 * (np.sin(turn) + .6 * np.sin(2 * turn + 1) + .35 * np.sin(5 * turn)))
+    grind = nz(d, 180, 1600) * (.6 + .4 * np.sin(2 * np.pi * 9 * a) ** 2)
+    x = (.5 * motor + .9 * grind + .25 * nz(d, 2500, 7000)) * np.minimum(a / .12, 1) * np.minimum((d - a) / .3, 1)
+    x += 1.6 * nz(d, 90, 900) * np.exp(-a * 18) + .5 * hum(a, (212, 1), (347, .6), (561, .4)) * np.exp(-a * 9)  # the bolts let go
+    save(name, x, .8, .05)
+d = 1.9; a = t(d)
+save("door_shut", 1.8 * np.sin(2 * np.pi * (38 * a + 1.6 * (1 - np.exp(-a * 22)))) * np.exp(-a * 5) + 1.3 * nz(d, 80, 1800) * np.exp(-a * 15)
+     + .5 * hum(a, (131, 1), (203, .8), (318, .6), (497, .4), (811, .2)) * np.exp(-a * 3.2), .9, .2)
+d = 1.3; a = t(d)
+f = 330 + 150 * np.minimum(a / .75, 1)
+save("klaxon", band(np.tanh(4 * np.sin(2 * np.pi * np.cumsum(f) / SR)), 250, 2600) * np.minimum(a / .03, 1) * np.where(a < .85, 1, np.exp(-(a - .85) * 9)), .5, .1)
+a = t(.16)
+save("count", (np.sin(2 * np.pi * 980 * a) + .3 * np.sin(2 * np.pi * 1960 * a)) * np.minimum(a / .004, 1) * np.exp(-a * 16), .45)
+a = t(1.0)  # whole turns only, so that it loops
+save("drone", sum(np.tanh(1.5 * np.sin(2 * np.pi * f * a)) + .5 * np.sin(4 * np.pi * f * a + 1) + .3 * np.sin(10 * np.pi * f * a) for f in (171, 176, 183, 190)), .5, 0)

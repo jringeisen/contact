@@ -17,6 +17,7 @@ static var _feedback := {}
 static var _match := {}
 static var _streaks := {}
 static var _points := {}
+static var _royale := {}
 static var _stamp := -1  ## when the files were last changed
 
 
@@ -54,6 +55,13 @@ static func points() -> Dictionary:
 	return _points
 
 
+## Closing Ground: the flight, the fall, the area and the cars.
+static func royale() -> Dictionary:
+	if _royale.is_empty():
+		reload()
+	return _royale
+
+
 ## How shots, hits and movement look and sound. Each player keeps their own.
 static func feedback() -> Dictionary:
 	if _feedback.is_empty():
@@ -70,6 +78,7 @@ static func reload() -> void:
 	_match = base.get("match", {}).duplicate()
 	_streaks = base.get("streaks", {}).duplicate()
 	_points = base.get("points", {}).duplicate()
+	_royale = base.get("royale", {}).duplicate()
 	guns = {}
 	# A copy kept from another version would hide new numbers.
 	if own.get("version", "") == _version():
@@ -88,7 +97,7 @@ static func poll() -> bool:
 
 ## Everything another computer needs to play by the same numbers.
 static func shared() -> Dictionary:
-	return {"movement": movement(), "gunplay": gunplay(), "match": rounds(), "streaks": streaks(), "points": points(), "guns": guns}
+	return {"movement": movement(), "gunplay": gunplay(), "match": rounds(), "streaks": streaks(), "points": points(), "royale": royale(), "guns": guns}
 
 
 ## Takes numbers from another computer. Only known ones of the right kind count.
@@ -102,6 +111,7 @@ static func adopt(from: Variant) -> void:
 		_match = base.match.duplicate()
 		_streaks = base.streaks.duplicate()
 		_points = base.points.duplicate()
+		_royale = base.royale.duplicate()
 		guns = {}
 	_apply_all(from)
 
@@ -132,7 +142,7 @@ static func write_copy() -> String:
 				if row.has(key):
 					mine[key] = row[key]
 			all[row.id] = mine
-		f.store_string(JSON.stringify({"version": _version(), "movement": movement(), "gunplay": gunplay(), "match": rounds(), "streaks": streaks(), "points": points(), "feedback": feedback(), "guns": all}, " ", false))
+		f.store_string(JSON.stringify({"version": _version(), "movement": movement(), "gunplay": gunplay(), "match": rounds(), "streaks": streaks(), "points": points(), "royale": royale(), "feedback": feedback(), "guns": all}, " ", false))
 		f.close()
 		_stamp = _changed()
 	return ProjectSettings.globalize_path(OWN)
@@ -154,6 +164,7 @@ static func _apply_all(from: Variant) -> void:
 	_apply(_match, from.get("match"))
 	_apply(_streaks, from.get("streaks"))
 	_apply(_points, from.get("points"))
+	_apply(_royale, from.get("royale"))
 	var theirs: Variant = from.get("guns")
 	if not theirs is Dictionary:
 		return
@@ -181,7 +192,7 @@ static func _apply(to: Dictionary, from: Variant) -> void:
 			if v is bool:
 				to[key] = v
 		elif _number(v):
-			to[key] = clampf(v, -80.0 if key.ends_with("_db") else 0.0, 5000.0 if key.ends_with("_health") else 200.0)
+			to[key] = clampf(v, -80.0 if key.ends_with("_db") else 0.0, 5000.0 if key.ends_with("_health") else 1000.0 if key.ends_with("_height_m") else 200.0)
 
 
 static func _read(path: String) -> Dictionary:

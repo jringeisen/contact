@@ -95,6 +95,9 @@ var _side := "us"
 var _tipped := 0.0  ## shotgun rolled over for loading
 var _reload_left := 0.0
 var _fresh := true  ## another gun has just come up, so there is no pose to fade from
+var watched: Soldier  ## who the view goes with once the player is out of the round, in Closing Ground
+var _out := 0.0  ## seconds since they died
+var _chase := Vector3.INF  ## where the camera behind a car or someone else is
 var _reload_at := 0.0  ## progress on the last frame, to time the sounds
 
 
@@ -120,7 +123,7 @@ func setup(s: Soldier, p_input: LocalInput, p_effects: Effects, side: String) ->
 		elif act == PlayerState.Act.MELEE:
 			Sfx.play_ui("swing", -6))
 	s.moved.connect(func(how: String) -> void:
-		var cue: Array = {"thrust": ["thrust", -9], "slide": ["slide", -8], "wall": ["step_metal", -10], "ladder": ["step_metal", -12]}.get(how, ["jump", -12])
+		var cue: Array = {"thrust": ["thrust", -9], "slide": ["slide", -8], "wall": ["step_metal", -10], "ladder": ["step_metal", -12], "leap": ["swing", -8], "chute": ["swing", -14]}.get(how, ["jump", -12])
 		Sfx.play_ui(cue[0], cue[1])
 		_lift_v -= {"thrust": .7, "jump": .4, "mantle": .8}.get(how, 0.0) * Tuning.feedback().poses)
 	s.struck.connect(func(_at: Vector3, _n: Vector3, kind: String) -> void:
@@ -132,7 +135,7 @@ func setup(s: Soldier, p_input: LocalInput, p_effects: Effects, side: String) ->
 func _ready() -> void:
 	add_child(camera)
 	camera.near = .02
-	camera.far = 400
+	camera.far = soldier.game.level.eye_reach
 	camera.add_child(_gun)
 	_hands()
 	Materials.light(camera)
@@ -150,7 +153,7 @@ func _show_weapon() -> void:
 			_models.erase(old)
 	for g in soldier.guns:
 		if not _models.has(g):
-			_models[g] = RifleModel.new(true, g.id, g.build)
+			_models[g] = RifleModel.new(true, "glock" if g.unarmed() else g.id, g.build)  # empty hands: one that is never seen
 			_gun.add_child(_models[g])
 			_set_layer(_models[g])
 			Materials.light(_models[g])
@@ -331,13 +334,15 @@ func _process(delta: float) -> void:
 	if sup:
 		_fly(sup, delta)
 		return
+	if soldier.game.royale and _go_along(delta):
+		return
 	if input.click_waiting() and _early == 0.0 and soldier.ready_to_shoot():
 		_early = .05
 		_show_shot()
 	var st := soldier.state
 	var aim := _smooth(soldier.shown_aim())
-	var feet := soldier.get_global_transform_interpolated().origin
-	var speed := Vector2(soldier.velocity.x, soldier.velocity.z).length() if st.on_floor and st.move != PlayerState.Move.SLIDE or st.move == PlayerState.Move.WALL else 0.0
+	var feet := RoyaleView.shown_feet(soldier)
+	var speed := Vector2(soldier.velocity.x, soldier.velocity.z).length() if st.on_floor and st.move != PlayerState.Move.SLIDE and not st.in_car() or st.move == PlayerState.Move.WALL else 0.0
 
 	# Footsteps drive both the bob and the sound, so they stay in time.
 	var before := sin(_bob)
@@ -409,6 +414,10 @@ func _fly(sup: Support, delta: float) -> void:
 	for i in 2:
 		var side := -1.0 if i == 0 else 1.0
 		var hand: HandModel = _gunners[i][0]
+		if sup.small():  # nobody sits in a drone
+			hand.hide()
+			_gunners[i][1].hide()
+			continue
 		var at := gun * Vector3(AirModels.GRIP.x * side, AirModels.GRIP.y, AirModels.GRIP.z)
 		var upright := Transform3D(gun.basis * Basis(Vector3.BACK, side * 1.35), at)
 		hand.transform = (from_eye * upright * HandModel.on_rung(Vector3.ZERO, i == 0)).scaled_local(Vector3.ONE * HandModel.SIZE)
@@ -417,6 +426,118 @@ func _fly(sup: Support, delta: float) -> void:
 	# So that nothing swings when the soldier is back on the ground.
 	_last_view = Vector2(input.yaw, input.pitch)
 	_fresh = true
+
+
+## In Closing Ground the view is not always from someone on foot: true if it has been placed here.
+func _go_along(delta: float) -> bool:
+	var st := soldier.state
+	_out = 0.0 if st.alive else _out + delta
+	if st.alive:
+		watched = null
+	elif _out > 3.0:
+		_pick_watched()
+		if watched:
+			_watch(delta)
+			return true
+	if not st.alive or not (st.flying() or st.move == PlayerState.Move.DRIVE):
+		_chase = Vector3.INF
+		return false
+	_gun.hide()
+	_throw_arm.hide()
+	for c: Array in _climbers:
+		c[0].hide()
+		c[1].hide()
+	_last_view = Vector2(input.yaw, input.pitch)
+	_fresh = true
+	_shake = move_toward(_shake, 0, delta * 3.2)
+	camera.rotation = Vector3.ZERO
+	camera.position = Vector3.ZERO
+	var wide := 1.0
+	if st.move == PlayerState.Move.DRIVE:
+		var c: Car = soldier.game.royale.cars[st.car - 1]
+		var at := c.shown().origin
+		wide = 1.0 + clampf(c.speed() / 23.0, 0, 1) * .12
+		_follow_from(at + Vector3.UP * 1.45, 6.0, .85, delta)
+		camera.position = Vector3(sin(_time * 39 + 1), sin(_time * 47), 0) * (.02 * _shake + .0012 * c.speed() / 23.0)
+	else:
+		var fast := clampf(soldier.velocity.length() / 60.0, 0, 1)
+		var shiver := .012 * fast * fast if st.move == PlayerState.Move.FALL else .004 if st.move == PlayerState.Move.RIDE else .002
+		global_position = RoyaleView.shown_feet(soldier) + Vector3.UP * (Soldier.STAND_HEIGHT - Soldier.EYE_BELOW_TOP)
+		global_rotation = Vector3(input.pitch, input.yaw, 0)
+		camera.position = Vector3(sin(_time * 41 + 1), sin(_time * 53), 0) * shiver
+		var tip := RoyaleView.hang(soldier).get_euler().z if st.move == PlayerState.Move.CHUTE else sin(_time * .7) * .012
+		_tilt = lerpf(_tilt, tip, 1 - exp(-delta * 5))
+		camera.rotation = Vector3(0, 0, _tilt)
+		wide = 1.0 + .16 * fast
+		if st.move == PlayerState.Move.CHUTE:
+			_hold_lines()
+	camera.fov = rad_to_deg(2 * atan(tan(deg_to_rad(Settings.fov) / 2) * 9.0 / 16.0 * wide))
+	return true
+
+
+## Both hands on the parachute's lines, seen when looking up.
+func _hold_lines() -> void:
+	var frame := Transform3D(Basis(Vector3.UP, input.yaw) * RoyaleView.hang(soldier), RoyaleView.shown_feet(soldier))
+	var from_eye := camera.global_transform.affine_inverse() * frame
+	for i in 2:
+		var side := -1.0 if i == 0 else 1.0
+		var hand: HandModel = _gunners[i][0]
+		hand.show()
+		_gunners[i][1].show()
+		hand.transform = (from_eye * HandModel.on_rung(Vector3(.21 * side, FieldModels.RISERS + .27, -.06), i == 0)).scaled_local(Vector3.ONE * HandModel.SIZE)
+		hand.bend(HandModel.FIST)
+		_reach(_gunners[i][1], hand, from_eye * Vector3(.42 * side, FieldModels.RISERS - .02, .10))
+
+
+## Puts the camera behind something, the way the player looks, and never through a wall.
+func _follow_from(middle: Vector3, away: float, up: float, delta: float) -> void:
+	var turn := Basis.from_euler(Vector3(clampf(input.pitch - .12, -1.3, .5), input.yaw, 0))
+	var pivot := middle + Vector3.UP * up * .5
+	var want := pivot + turn * Vector3(0, up * .5, away)
+	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(pivot, want + turn.z * .3, Soldier.LAYER_WORLD))
+	var reach := pivot.distance_to(want)
+	if hit:
+		reach = clampf(pivot.distance_to(hit.position) - .35, .4, reach)
+	if _chase == Vector3.INF:
+		_chase = Vector3(reach, 0, 0)
+	_chase.x = reach if reach < _chase.x else lerpf(_chase.x, reach, 1 - exp(-delta * 4))
+	global_position = pivot + (want - pivot).normalized() * _chase.x
+	global_basis = turn
+
+
+## Someone of their own squad to watch, else whoever is left. A click goes to the next one.
+func _pick_watched() -> void:
+	var living := func(s: Soldier) -> bool: return s != soldier and s.state.alive
+	var all: Array = soldier.game.soldiers.filter(func(s: Soldier) -> bool: return living.call(s) and s.state.team == soldier.state.team)
+	if all.is_empty():
+		all = soldier.game.soldiers.filter(living)
+	if all.is_empty():
+		return
+	if watched == null or watched not in all:
+		watched = all[0]
+		_chase = Vector3.INF
+		input.reset_view(watched.state.yaw)
+	elif input.take_click():
+		watched = all[(all.find(watched) + 1) % all.size()]
+		_chase = Vector3.INF
+		input.reset_view(watched.state.yaw)
+
+
+func _watch(delta: float) -> void:
+	if _fallen:
+		_fallen.free()
+		_fallen = null
+	_gun.hide()
+	_throw_arm.hide()
+	for c: Array in _climbers + _gunners:
+		c[0].hide()
+		c[1].hide()
+	camera.position = Vector3.ZERO
+	camera.rotation = Vector3.ZERO
+	var car := watched.state.in_car()
+	var falling := watched.state.flying()
+	_follow_from(RoyaleView.shown_feet(watched) + Vector3.UP * (1.0 if car or falling else watched.eye_height() - .15), 5.5 if car else 6.0 if falling else 2.6, .7, delta)
+	camera.fov = rad_to_deg(2 * atan(tan(deg_to_rad(Settings.fov) / 2) * 9.0 / 16.0))
 
 
 ## The eye goes where the head goes, but turns only part of the way with it, so that the view
@@ -433,7 +554,7 @@ func _ride_down() -> void:
 
 func _pose_gun(delta: float, view: Vector2, speed: float, aim: float) -> void:
 	var st := soldier.state
-	_gun.visible = st.alive and not _through_scope()
+	_gun.visible = st.alive and not _through_scope() and not soldier.weapon.unarmed()
 	var turn := Vector2(wrapf(view.x - _last_view.x, -PI, PI), view.y - _last_view.y) / maxf(delta, .001)
 	_last_view = view
 	_sway = _sway.lerp(turn.limit_length(6.0) * .011, 1 - exp(-delta * 11))

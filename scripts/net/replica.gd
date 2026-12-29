@@ -30,6 +30,8 @@ func throw_grenade(_by: Soldier, _from: Vector3, _speed: Vector3, _fuse: float, 
 func go_off(_kind: String, _at: Vector3, _by: Soldier) -> void: pass
 func explode(_at: Vector3, _by: Soldier, _rule := {}, _how := "grenade", _spare := false) -> void: pass
 func use_reward(_s: Soldier, _kind: int) -> void: pass
+func use(_s: Soldier) -> void: pass
+func hurt_car(_c: Car, _amount: float, _by: Soldier) -> void: pass
 func hurt_support(_sup: Support, _amount: float, _by: Soldier) -> void: pass
 func apply_damage(_victim: Soldier, _attacker: Soldier, _amount: float, _headshot: bool, _how := "shot", _from := Vector3.INF) -> void: pass
 
@@ -41,17 +43,19 @@ func hear_state(data: PackedByteArray) -> void:
 	_news.append(news)
 	if _news.size() > 60:
 		_news.pop_front()
-	score = news.score
+	if news.score.size() == score.size():
+		score = news.score
 	for i in mini(points.size(), news.points.size()):
 		for key: String in ["team", "hold", "here"]:
 			points[i].set(key, news.points[i][key])
 	for i in soldiers.size():
 		soldiers[i].state.kills = news.soldiers[i].kills
 		soldiers[i].state.deaths = news.soldiers[i].deaths
-	if not news.me is Array or news.me.size() != 7:
+	if not news.me is Array or news.me.size() != 8:
 		return
 	me.state.streak = news.me[5]
 	me.state.rewards = news.me[6]
+	me.state.armor = news.me[7]
 	if news.me[0] == me.life and me.state.alive:
 		me.state.health = news.me[1]
 		me.state.since_damage = news.me[2]
@@ -93,6 +97,8 @@ func spawn_soldier(s: Soldier, life: int, at: Vector3, yaw: float, guns: Array) 
 	if s == me:
 		_guesses.clear()
 		s.spawn(at, yaw)
+		if royale:
+			s.fly_in()
 		s.life = life
 	else:
 		if s.next_weapon:
@@ -103,6 +109,13 @@ func spawn_soldier(s: Soldier, life: int, at: Vector3, yaw: float, guns: Array) 
 		s.next_sidearm = null
 		s.weapon = s.guns[s.state.slot]
 	spawned.emit(s)
+
+
+## Someone has another gun. How much is in it comes with the next news.
+func arm(s: Soldier, slot: int, gun: WeaponStats) -> void:
+	s.guns = [gun if slot == 0 else s.guns[0], gun if slot == 1 else s.guns[1]]
+	s.weapon = s.guns[s.state.slot]
+	royale.armed.emit(s, slot)
 
 
 func fall(s: Soldier) -> void:
@@ -225,12 +238,18 @@ func _remove(g: Grenade) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	was_now = now()
 	tick += 1
 	_show_others()
+	_step_water(delta)
+	if level.train:
+		level.train.be(now(), salt)
+	take_along()
 	while _later and (_view >= _later[0][0] or _later[0][0] - _view > 60):
 		_later.pop_front()[1].call()
 	for g: Grenade in grenades.duplicate():
 		if g.fuse > delta:
+			_carry(g)
 			g.step(delta)
 		else:  # the host says when it goes off
 			g.fuse -= delta
@@ -246,9 +265,15 @@ func _physics_process(delta: float) -> void:
 			r.met = true
 			r.behind = 0.0
 	_clear_eyes(delta)
+	if royale:
+		for c in royale.cars:
+			c.follow()
+		royale.news()
 	falling = falling.filter(func(f: Support.Falling) -> bool: return f.lands > _view)
 	if over:
 		return
+	if _view >= 0.0:
+		level.keep_time(_view)
 	me.state.respawn_in = maxf(0.0, me.state.respawn_in - delta)
 	var brain = brains.get(me)
 	if brain == null or _news.is_empty():
@@ -289,11 +314,11 @@ func _show_others() -> void:
 			continue
 		var p: Dictionary = a.soldiers[i]
 		var q: Dictionary = b.soldiers[i]
-		if p.alive != q.alive or p.position.distance_to(q.position) > 3.0:
+		if p.alive != q.alive or p.position.distance_to(q.position) > 3.0 + p.velocity.length() * .15:
 			p = q if k >= .5 else p
 			q = p
 		var st := s.state
-		for key: String in ["on_floor", "sprinting", "move", "slot", "action", "reload_total", "action_total", "special_held"]:
+		for key: String in ["on_floor", "sprinting", "move", "slot", "action", "reload_total", "action_total", "special_held", "car", "seat"]:
 			st.set(key, p[key])
 		var since: float = maxf(0, _view - a.tick) * TICK
 		st.reload_left = maxf(0.0, p.reload_left - since)

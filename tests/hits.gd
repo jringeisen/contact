@@ -75,7 +75,7 @@ func checks() -> void:
 	check(marked > hits * .85, "most hits leave a mark")
 	check(off == 0, "marks lie on what is drawn (%d do not)" % off)
 	check(over < marked * .06, "marks stop at edges (%d hang over)" % over)
-	check(kinds.size() >= 5, "different surfaces are told apart")
+	check(kinds.size() >= (3 if level.id == "ship" else 5), "different surfaces are told apart")
 	var wall := {}
 	marks.clear()
 	while marks._holes[0] == Vector3.INF:

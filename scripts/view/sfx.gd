@@ -16,6 +16,7 @@ const VOICES := {
 	"rpg7": ["launch", 1.0, ""],
 }
 
+var water := -INF  ## height of the water in the level, set by it
 var _world: Array[AudioStreamPlayer3D] = []
 var _ui: Array[AudioStreamPlayer] = []
 var _next_world := 0
@@ -106,8 +107,10 @@ func behind_wall(at: Vector3) -> bool:
 	return not ear.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, to, Soldier.LAYER_WORLD)).is_empty()
 
 
-## What the ground here is made of: hard, metal, wood or dirt.
+## What the ground here is made of: hard, metal, wood or dirt. Or water, if there is some on it.
 func underfoot(feet: Vector3, world: World3D) -> String:
+	if feet.y < water - .15:
+		return "water"
 	var hit := world.direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(feet + Vector3.UP * .3, feet + Vector3.DOWN * .5, Soldier.LAYER_WORLD))
 	return hit.collider.get_meta("surface", "hard") if hit else "hard"
 

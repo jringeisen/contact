@@ -9,6 +9,10 @@ const FRAME_RATES := [30, 60, 120]
 
 var sensitivity := 1.0
 var toggle_aim := true  ## a right click aims until the next one, which an Apple mouse needs; otherwise only while it is held
+var keys := {}:  ## keys the player changed, see KeyBindings
+	set(now):
+		keys = now
+		KeyBindings.fill(now)
 var fov := 90.0  ## horizontal degrees on a 16:9 screen
 var volume := 0.8
 var quality := 1
@@ -29,12 +33,19 @@ func _ready() -> void:
 	var f := ConfigFile.new()
 	if f.load(PATH) == OK:
 		for key in _keys():
-			set(key, f.get_value("settings", key, get(key)))
+			var kept: Variant = f.get_value("settings", key, get(key))
+			if key != "keys" or kept is Dictionary:
+				set(key, kept)
 	if not Sides.ALL.has(side):
 		side = "us"
 	level = Levels.known(level)
 	mode = Modes.known(mode)
 	apply()
+
+
+## The kind of round to play, which depends on what the level has.
+func kind() -> String:
+	return Modes.on(level, mode)
 
 
 func save() -> void:
@@ -51,5 +62,5 @@ func apply() -> void:
 
 
 func _keys() -> Array:
-	return ["sensitivity", "toggle_aim", "fov", "volume", "quality", "max_fps", "steady", "side", "level", "mode", "enemies", "teammates", "bot_skill",
+	return ["sensitivity", "toggle_aim", "keys", "fov", "volume", "quality", "max_fps", "steady", "side", "level", "mode", "enemies", "teammates", "bot_skill",
 		"player_name", "together", "bots_each"]

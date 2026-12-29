@@ -62,6 +62,8 @@ func _ready() -> void:
 	if not FileAccess.file_exists(Settings.PATH):
 		check(Settings.toggle_aim, "one right click aims, for an Apple mouse, unless set otherwise")
 	Settings.toggle_aim = false
+	var own_keys: Dictionary = Settings.keys
+	Settings.keys = {}
 	Profile.path = "user://test_controls.json"
 	DirAccess.remove_absolute(Profile.path)
 	Profile.load_from_disk()
@@ -223,6 +225,7 @@ func _ready() -> void:
 	await ticks(140)
 	check(p.state.ammo == 30, "R reloads")
 	await _aim_ways(p)
+	await _other_keys(game, p)
 	key(KEY_2, true); key(KEY_2, false)
 	await ticks(35)
 	check(p.weapon.id == "glock" and game.view.rifle.id == "glock" and game.view.rifle.visible, "2 draws the pistol")
@@ -346,6 +349,8 @@ func _ready() -> void:
 	game.menu.play_pressed.emit()
 	await ticks(10)
 	check(game.current.score == [0, 0] and not game.menu.visible, "Play again starts fresh")
+	Settings.keys = own_keys
+	Settings.save()
 	print("%d failures" % failures)
 	get_tree().quit(1 if failures else 0)
 
@@ -392,3 +397,134 @@ func _aim_ways(p: Soldier) -> void:
 	check(p.state.aim_amount == 0.0, "letting go of right stops aiming")
 	Settings.toggle_aim = before
 	p.state.ammo = 30
+
+
+func tap(code: Key) -> void:
+	key(code, true)
+	key(code, false)
+
+
+## Presses the button for one of an action's keys on the Keys screen.
+func ask(menu: Menu, action: String, slot: int) -> void:
+	(menu._box.find_child("%s_%d" % [action, slot], true, false) as Button).pressed.emit()
+
+
+## Aiming without a mouse, and changing keys.
+func _other_keys(game: Game, p: Soldier) -> void:
+	var before := Settings.toggle_aim
+	Settings.toggle_aim = true
+	tap(KEY_X)
+	await ticks(25)
+	check(p.state.aim_amount == 1.0, "X aims, for a trackpad")
+	tap(KEY_X)
+	await ticks(25)
+	check(p.state.aim_amount == 0.0, "and X again stops")
+	Settings.toggle_aim = false
+	key(KEY_X, true)
+	await ticks(25)
+	check(p.state.aim_amount == 1.0, "Aim on Hold: X aims")
+	key(KEY_X, false)
+	await ticks(25)
+	check(p.state.aim_amount == 0.0, "while it is held")
+
+	tap(KEY_ESCAPE)
+	await ticks(3)
+	var menu := game.menu
+	press(menu, "Change keys")
+	ask(menu, "fire", 1)
+	tap(KEY_ESCAPE)
+	await ticks(3)
+	check(game.paused and menu.visible and Settings.keys.is_empty(), "Esc keeps the old key and stays on the screen")
+	ask(menu, "fire", 1)
+	tap(KEY_F3)
+	await ticks(3)
+	check(Settings.keys.is_empty() and "cannot" in (menu._box.get_child(1) as Label).text, "F3 is refused")
+	ask(menu, "fire", 1)
+	mouse(MOUSE_BUTTON_WHEEL_UP, true); mouse(MOUSE_BUTTON_WHEEL_UP, false)
+	tap(KEY_F)
+	await ticks(3)
+	check(KeyBindings.codes("fire") == [KeyBindings.LEFT, KEY_F] and KeyBindings.codes("special") == [KEY_Q], "F fires, and no longer throws smoke")
+	ask(menu, "jump", 0)
+	mouse(MOUSE_BUTTON_MIDDLE, true); mouse(MOUSE_BUTTON_MIDDLE, false)
+	await ticks(3)
+	ask(menu, "prone", 0)
+	tap(KEY_DELETE)
+	await ticks(3)
+	check(KeyBindings.codes("prone") == [KEY_Z], "Delete takes a key away")
+	ask(menu, "forward", 0)
+	tap(KEY_I)
+	await ticks(3)
+	ask(menu, "airstrike", 0)
+	tap(KEY_T)
+	await ticks(3)
+	var file := ConfigFile.new()
+	file.load(Settings.PATH)
+	var kept: Dictionary = file.get_value("settings", "keys")
+	KeyBindings.fill({})
+	KeyBindings.fill(kept)
+	check(KeyBindings.codes("forward") == [KEY_I] and kept.size() == 6, "the changes are saved, and only those")
+	press(menu, "Back")
+	check("I A S D move" in _texts(menu) or "IASD move" in _texts(menu), "the menu names the new keys")
+	tap(KEY_ESCAPE)
+	await ticks(5)
+	check(not game.paused, "Esc then resumes")
+
+	var had := p.state.ammo
+	key(KEY_F, true)
+	await ticks(10)
+	key(KEY_F, false)
+	await ticks(5)
+	check(p.state.ammo < had, "F fires")
+	had = p.state.ammo
+	await ticks(15)
+	check(p.state.ammo == had, "until it is let go")
+	mouse(MOUSE_BUTTON_MIDDLE, true)
+	await ticks(8)
+	mouse(MOUSE_BUTTON_MIDDLE, false)
+	check(not p.state.on_floor, "the middle button jumps")
+	await ticks(60)
+	tap(KEY_SPACE)
+	await ticks(5)
+	check(p.state.on_floor, "and Space does not")
+	var from := p.global_position
+	key(KEY_W, true)
+	await ticks(20)
+	key(KEY_W, false)
+	var by_w := p.global_position.distance_to(from)
+	key(KEY_I, true)
+	await ticks(20)
+	key(KEY_I, false)
+	check(by_w < .05 and p.global_position.distance_to(from) > .5, "I walks, and W does not")
+	await ticks(20)
+	p.state.rewards[Support.Kind.AIRSTRIKE] = 1
+	key(KEY_T, true)
+	await ticks(3)
+	check(game.input.choosing_strike, "T held chooses the place for an airstrike")
+	key(KEY_X, true); key(KEY_X, false)
+	await ticks(3)
+	check(not game.input.choosing_strike and p.state.rewards[Support.Kind.AIRSTRIKE] == 1, "and the aim key calls that off")
+	key(KEY_T, false)
+	p.state.rewards[Support.Kind.AIRSTRIKE] = 0
+	ctrl_click(true)
+	await ticks(25)
+	check(p.state.aim_amount == 1.0, "with Ctrl taken off, Ctrl and a click aims, as a Mac has it")
+	ctrl_click(false)
+	await ticks(25)
+	check(p.state.aim_amount == 0.0, "and letting go stops it")
+
+	# A damaged file, and one from before an action existed.
+	KeyBindings.fill({"jump": "x", "reload": [KEY_ESCAPE, "r", KEY_E, KEY_P, KEY_O], "nothing": [KEY_K]})
+	check(KeyBindings.codes("jump") == [KEY_SPACE] and KeyBindings.codes("reload") == [KEY_E, KEY_P] and KeyBindings.codes("grenade") == [KEY_G], "a damaged file does no harm, and no key does two things")
+	tap(KEY_ESCAPE)
+	await ticks(3)
+	press(menu, "Change keys")
+	press(menu, "Put all keys back")
+	check(Settings.keys.is_empty() and KeyBindings.codes("forward") == [KEY_W] and KeyBindings.codes("aim") == [KeyBindings.RIGHT, KEY_X], "Put all keys back does")
+	tap(KEY_ESCAPE)
+	await ticks(5)
+	Settings.toggle_aim = before
+	p.state.ammo = 30
+
+
+func _texts(menu: Menu) -> String:
+	return "\n".join(menu._box.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text))

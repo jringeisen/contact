@@ -236,6 +236,17 @@ def steps(count=6):
             save(f"{name}_{i}", band(all_of[k], 60), loud, .2, .003)  # a long fade, so that no hiss of the old film is heard
 
 
+# ---- Water. A leg pushed through it is a splash slowed down, without the spray on top. ---------
+
+def water():
+    for i, at in enumerate((4.62, 6.72, 7.82, 10.50, 11.66, 14.12)):
+        at = onset("R23-10", at, .05)
+        x = band(cut("R23-10", at, .5, None, .72), 90, 4200)
+        save(f"step_water_{i}", dense(x, .3), -18.5, .25, .02)
+    for i, (rec, at) in enumerate((("R18-22", 1.44), ("R18-22", 5.30), ("R23-15", 8.90))):
+        save(f"splash_{i}", dense(band(cut(rec, onset(rec, at, .01), .8, None, .85), 70, 7000), .3), -16.0, .4, .005)
+
+
 # ---- Hits, bodies, blasts, aircraft, wind and fire. ----------------------------------------
 
 def one(name, rec, at, long, loud, lo=50, tail=.12, lift=.2, pitch=1.0, lead=.003):
@@ -290,6 +301,24 @@ def world():
     save("ambience", loop(band(cut("R22-11", 14.0, 17.0), 60), 1.0), -20, 0)
 
 
+def storm():
+    """For the cargo ship. The steady part of the rain, and thunder from its first moment on."""
+    save("rain", loop(mix((band(cut("R30-25", 6.0, 16.0), 90, 9000), 1, 0), (band(cut("R23-35", 10.0, 16.0), 60, 5000), .5, 0)), 1.5), -20, 0)
+    for i, (rec, long, after) in enumerate((("R22-13", 6.5, 13.0), ("R30-28", 6.0, 0), ("R30-29", 3.6, 0), ("R30-30", 6.5, 0))):
+        at = strike(rec, after)
+        x = band(cut(rec, at, long), 28)
+        k = np.arange(len(x)) / SR
+        save(f"thunder_{i}", dense(x * np.exp(-np.maximum(k - 1.5, 0) * .45), .5), -6.5, 1.5, .02)
+
+
+def strike(rec, after):
+    """Where a clap of thunder first gets loud, from `after` seconds on."""
+    x = np.abs(source(rec)).max(1)[int(after * SR):int((after + 5) * SR)]
+    k = int(.05 * SR)
+    level = np.sqrt(np.convolve(x * x, np.ones(k) / k, "same"))
+    return max(0, np.argmax(level > level.max() * .3) / SR - .08) + after
+
+
 # ---- The rocket launcher. No free recording of one being fired was found: a shotgun lowered by
 # half and a blast stand for the charge, and a real rocket going away for the motor. -----------
 
@@ -309,10 +338,20 @@ def launcher():
     save("rocket_in", dense(mix((fade(slide, .1, .05), .3, 0), (home, 1, .46)), .2), -18, .1)
 
 
+# ---- The train in Nightjar Junction: RED's Trains page, and Bells, Horns, Whistles for the crossing. --
+
+def train():
+    # Six strokes, .565 s apart, before anything else is heard in the recording.
+    save("train_bell", loop(band(cut("R04-63", .57, 6 * .565 + .12), 900), .12), -15, 0)
+    save("train_horn", band(cut("R20-24", 10.02, 1.95), 90), -7, .25, .02)
+    save("train_wheels", loop(dense(band(cut("R16-20", 3.0, 13.0), 60), .15), 1.0), -11, 0)
+    save("train_engine", loop(band(cut("R29-12", 2.0, 9.0, None, .72), 35, 900), .8), -11, 0)
+
+
 if __name__ == "__main__":
     for path in Path(sys.argv[1]).rglob("*.wav"):
         key = path.stem.split("__")[-1]
         _files[key[:6] if key[0] == "R" and key[3:4] == "-" else key] = path
-    part = {"guns": guns, "handling": handling, "steps": steps, "world": world, "launcher": launcher}
+    part = {"guns": guns, "handling": handling, "steps": steps, "water": water, "world": world, "launcher": launcher, "train": train, "storm": storm}
     for name in sys.argv[2:] or part:
         part[name]()

@@ -1,18 +1,17 @@
 class_name LocalInput
 extends Node
 ## Turns keyboard and mouse into PlayerCommands for the person at this computer.
+## KeyBindings says which key does what.
 
 signal nothing_to_call(kind: int)  ## asked for a reward that has not been earned
 
-const REWARD_KEYS := [KEY_3, KEY_4, KEY_5, KEY_6]  ## by Support.Kind
 const BASE_SENSITIVITY := 0.0022  ## radians per mouse count at sensitivity 1
 
 var soldier: Soldier
 var enabled := false:
 	set(on):
 		if on != enabled:  # a button let go in the meantime would go unnoticed
-			_left = false
-			_right = false
+			_down.clear()
 			_ctrl_click = false
 		enabled = on
 var yaw := 0.0
@@ -23,9 +22,9 @@ var _rise := Vector2.ZERO  ## recoil on its way into the view
 var _since_kick := 99.0
 var _lag := 1.0
 var _fire_queued := false  ## clicked since the last tick
+var _clicked := false  ## the same, for `take_click`
 var _click_view := Vector2.ZERO  ## where the view pointed at that moment
-var _left := false  ## mouse buttons held down
-var _right := false
+var _down := {}  ## mouse buttons held down, as codes of KeyBindings
 var _ctrl_click := false  ## the left button is down, but reported as the right one; see _button
 var _aim_toggle := false
 var _crouch_toggle := false
@@ -34,9 +33,11 @@ var _jump_queued := false
 var _slide_queued := false
 var _reload_queued := false
 var _melee_queued := false
+var _use_queued := false
 var _rewards := []  ## to call in, one a tick; see PlayerCommand.reward
 var choosing_strike := false  ## the airstrike key is held, to choose the place
 var strike_ok := false  ## and there is ground there; AirView says so
+var map_open := false  ## the map of the whole level, in Closing Ground
 var _slot := 0
 var _seat: Support  ## the helicopter being ridden in
 var _sight := Vector3.ZERO  ## the place its minigun's sight rests on
@@ -44,6 +45,8 @@ var _sight_tick := 0.0  ## when that was last worked out
 var _rested := Vector2.ZERO  ## and the yaw and pitch that gave
 var followed: Soldier  ## the enemy the minigun's sight goes along with
 var _followed_at := Vector3.ZERO  ## where they were then
+var _since_mouse := 9.0
+var _heading := INF  ## of the car they were in on the last picture
 var _wheel_at := 0  ## when the wheel last switched guns, ms
 
 
@@ -69,19 +72,17 @@ func reset_view(p_yaw: float) -> void:
 
 ## Buttons are read before anything on the screen can take them, or one could seem held for ever.
 func _input(event: InputEvent) -> void:
-	if not enabled or not event is InputEventMouseButton or not event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+	if not enabled or not event is InputEventMouseButton:
 		return
-	if _button(event) == MOUSE_BUTTON_LEFT:
-		_left = event.pressed
-		if _left:
-			_fire_queued = true
-			_click_view = Vector2(yaw, pitch)
+	var code := -_button(event)
+	if not KeyBindings.allowed(code):  # the wheel
+		return
+	if event.pressed:
+		_down[code] = true
+		_press(KeyBindings.action_of(code))
 	else:
-		_right = event.pressed
-		if _right and Settings.toggle_aim and not choosing_strike:
-			_aim_toggle = not _aim_toggle
-		if _right:
-			choosing_strike = false
+		_down.erase(code)
+		_release(KeyBindings.action_of(code))
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -93,39 +94,19 @@ func _unhandled_input(event: InputEvent) -> void:
 		var k: float = BASE_SENSITIVITY * Settings.sensitivity * zoom
 		var dx: float = -event.screen_relative.x * k
 		yaw = wrapf(yaw + dx, -PI, PI)
+		_since_mouse = 0.0
 		var dy: float = -event.screen_relative.y * k
 		pitch = clampf(pitch + dy, -1.5, 1.5)
 		# What the player pulls back themselves must not settle a second time.
 		_settle.y = _less(_settle.y, dy)
 		_settle.x = _less(_settle.x, dx)
 		_stay_in_door()
-	elif event is InputEventKey and event.pressed and not event.echo:
-		match event.physical_keycode:
-			KEY_SPACE:
-				_jump_queued = not _crouch_toggle and not _prone_toggle  # from the ground it only stands up
-				_crouch_toggle = false
-				_prone_toggle = false
-			KEY_R: _reload_queued = true
-			KEY_C:
-				if soldier.state.move != PlayerState.Move.NORMAL or (Input.is_physical_key_pressed(KEY_SHIFT) and _axis(KEY_S, KEY_W) > 0.0):
-					_slide_queued = true
-				else:
-					_crouch_toggle = _prone_toggle or not _crouch_toggle
-					_prone_toggle = false
-			KEY_CTRL, KEY_Z:
-				_prone_toggle = not _prone_toggle and soldier.state.move in [PlayerState.Move.NORMAL, PlayerState.Move.SLIDE]
-				_crouch_toggle = false
-			KEY_SHIFT:
-				_aim_toggle = false
-				_prone_toggle = false
-			KEY_V: _melee_queued = true
-			KEY_1: _slot = 0
-			KEY_2: _slot = 1
-			KEY_3, KEY_4, KEY_5, KEY_6: _ask_reward(REWARD_KEYS.find(event.physical_keycode))
-	elif event is InputEventKey and not event.pressed and event.physical_keycode == REWARD_KEYS[Support.Kind.AIRSTRIKE]:
-		if choosing_strike and strike_ok:
-			_rewards.append(1 + Support.Kind.AIRSTRIKE)
-		choosing_strike = false
+	elif event is InputEventKey and not event.echo:
+		var action := KeyBindings.action_of(event.physical_keycode)
+		if event.pressed:
+			_press(action)
+		else:
+			_release(action)
 	elif event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		# One flick of a wheel can send many steps; count them as one.
 		if Time.get_ticks_msec() - _wheel_at > 250:
@@ -133,12 +114,62 @@ func _unhandled_input(event: InputEvent) -> void:
 		_wheel_at = Time.get_ticks_msec()
 
 
+func _press(action: String) -> void:
+	match action:
+		"fire":
+			_fire_queued = true
+			_clicked = not soldier.state.alive
+			_click_view = Vector2(yaw, pitch)
+		"aim":
+			if Settings.toggle_aim and not choosing_strike:
+				_aim_toggle = not _aim_toggle
+			choosing_strike = false
+		"jump":
+			_jump_queued = not _crouch_toggle and not _prone_toggle  # from the ground it only stands up
+			_crouch_toggle = false
+			_prone_toggle = false
+		"reload": _reload_queued = true
+		"crouch":
+			if soldier.state.move != PlayerState.Move.NORMAL or (_held("sprint") and _axis("back", "forward") > 0.0):
+				_slide_queued = true
+			else:
+				_crouch_toggle = _prone_toggle or not _crouch_toggle
+				_prone_toggle = false
+		"prone":
+			_prone_toggle = not _prone_toggle and soldier.state.move in [PlayerState.Move.NORMAL, PlayerState.Move.SLIDE]
+			_crouch_toggle = false
+		"sprint":
+			_aim_toggle = false
+			_prone_toggle = false
+		"melee": _melee_queued = true
+		"gun_1": _slot = 0
+		"gun_2": _slot = 1
+		"use": _use_queued = soldier.game.royale != null
+		"map": map_open = not map_open and soldier.game.royale != null
+		"recon", "airstrike", "helicopter", "artillery" when soldier.game.royale == null: _ask_reward(KeyBindings.REWARDS.find(action))
+
+
+func _release(action: String) -> void:
+	if action == "airstrike":
+		if choosing_strike and strike_ok:
+			_rewards.append(1 + Support.Kind.AIRSTRIKE)
+		choosing_strike = false
+
+
+func _held(action: String) -> bool:
+	for code: int in KeyBindings.codes(action):
+		if _down.has(code) if code < 0 else Input.is_physical_key_pressed(code as Key):
+			return true
+	return false
+
+
 ## The button that was really pressed or let go. On a Mac, a left click with Ctrl held is reported
 ## as a right click, and Ctrl lies down. The event's mask still tells which buttons are down.
+## Once Ctrl does nothing in the game, it stays the right click that a Mac makes of it.
 func _button(event: InputEventMouseButton) -> MouseButton:
 	if event.button_index == MOUSE_BUTTON_RIGHT:
 		var left_down := event.button_mask & MOUSE_BUTTON_MASK_LEFT != 0
-		if event.pressed and event.ctrl_pressed and left_down and not _left:
+		if event.pressed and event.ctrl_pressed and left_down and not _down.has(KeyBindings.LEFT) and KeyBindings.action_of(KEY_CTRL):
 			_ctrl_click = true
 			return MOUSE_BUTTON_LEFT
 		if not event.pressed and _ctrl_click and not left_down:
@@ -162,21 +193,22 @@ func _ask_reward(kind: int) -> void:
 func command(_delta: float) -> PlayerCommand:
 	var c := PlayerCommand.new()
 	if enabled:
-		c.move = Vector2(_axis(KEY_A, KEY_D), _axis(KEY_S, KEY_W))
-		c.fire = _fire_queued or _left
-		c.sprint = Input.is_physical_key_pressed(KEY_SHIFT)
+		c.move = Vector2(_axis("left", "right"), _axis("back", "forward"))
+		c.fire = _fire_queued or _held("fire")
+		c.sprint = _held("sprint")
 		if c.sprint and c.move.y > 0.0:
 			_crouch_toggle = false
-		c.aim = _aim_toggle if Settings.toggle_aim else _right
+		c.aim = _aim_toggle if Settings.toggle_aim else _held("aim")
 		c.crouch = _crouch_toggle
 		c.prone = _prone_toggle
 		c.jump = _jump_queued
-		c.jump_held = Input.is_physical_key_pressed(KEY_SPACE)
+		c.jump_held = _held("jump")
 		c.slide = _slide_queued
 		c.reload = _reload_queued
-		c.grenade = Input.is_physical_key_pressed(KEY_E) or Input.is_physical_key_pressed(KEY_G)
-		c.special = Input.is_physical_key_pressed(KEY_Q) or Input.is_physical_key_pressed(KEY_F)
+		c.grenade = _held("grenade")
+		c.special = _held("special") or (_held("use") and soldier.game.royale == null)
 		c.melee = _melee_queued
+		c.use = _use_queued
 		c.reward = _rewards.pop_front() if _rewards else 0
 	else:
 		_rewards.clear()
@@ -186,6 +218,7 @@ func command(_delta: float) -> PlayerCommand:
 	_slide_queued = false
 	_reload_queued = false
 	_melee_queued = false
+	_use_queued = false
 	c.yaw = _click_view.x if _fire_queued else yaw
 	c.pitch = _click_view.y if _fire_queued else pitch
 	_fire_queued = false
@@ -198,12 +231,20 @@ func command(_delta: float) -> PlayerCommand:
 
 ## The key for the scores is held.
 func wants_scores() -> bool:
-	return enabled and Input.is_physical_key_pressed(KEY_TAB)
+	return enabled and _held("scores")
 
 
 ## A click the rules have not got to yet.
 func click_waiting() -> bool:
 	return _fire_queued and enabled and not soldier.game.over
+
+
+## Whether there was a click, which is then over. For someone who is out of the round.
+func take_click() -> bool:
+	var was := _fire_queued or _clicked
+	_fire_queued = false
+	_clicked = false
+	return was
 
 
 ## Asked to lie down, and could not for want of room.
@@ -226,6 +267,7 @@ func _process(delta: float) -> void:
 	if soldier == null:
 		return
 	_ride()
+	_drive(delta)
 	var t := Tuning.gunplay()
 	_since_kick += delta
 	if _rise != Vector2.ZERO:
@@ -236,6 +278,27 @@ func _process(delta: float) -> void:
 		var back: Vector2 = _settle * (1 - exp(-delta * t.recoil_settle_rate)) if _settle.length() > .0002 else _settle
 		_settle -= back
 		_turn(-back)
+
+
+## In a car the view turns as the car does. The driver's also comes back round behind it when the mouse rests.
+func _drive(delta: float) -> void:
+	_since_mouse += delta
+	if not soldier.state.in_car() or not soldier.state.alive:
+		_heading = INF
+		return
+	var c: Car = soldier.game.royale.cars[soldier.state.car - 1]
+	var now := c.shown().basis.get_euler().y
+	if _heading == INF:
+		if soldier.state.move == PlayerState.Move.DRIVE:
+			yaw = now
+			pitch = -.10
+	else:
+		yaw = wrapf(yaw + angle_difference(_heading, now), -PI, PI)
+	_heading = now
+	if soldier.state.move == PlayerState.Move.DRIVE and _since_mouse > 1.2 and c.speed() > 4.0:
+		var k := 1 - exp(-delta * 2.2 * clampf(_since_mouse - 1.2, 0, 1))
+		yaw = lerp_angle(yaw, now, k)
+		pitch = lerpf(pitch, -.10, k)
 
 
 ## In the gunner's seat the sight stays on the place it points at while the helicopter flies on,
@@ -347,8 +410,13 @@ func _turn(by: Vector2) -> void:
 	pitch = clampf(pitch + by.y, -1.5, 1.5)
 
 
-func _axis(neg: Key, pos: Key) -> float:
-	return float(Input.is_physical_key_pressed(pos)) - float(Input.is_physical_key_pressed(neg))
+## A gun just picked up is the one wanted in hand.
+func want_slot(slot: int) -> void:
+	_slot = slot
+
+
+func _axis(neg: String, pos: String) -> float:
+	return float(_held(pos)) - float(_held(neg))
 
 
 func _on_kick(up: float, side: float) -> void:
