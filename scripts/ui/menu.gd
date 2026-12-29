@@ -386,6 +386,29 @@ func _after_round(earned: int, report: Dictionary, teams: Array, fresh: bool) ->
 		var board := Scoreboard.new()
 		board.fill(teams)
 		halves[1].add_child(board)
+	_what_next(left)
+	show()
+
+
+## After the live range: how the fights went, and nothing earned.
+func show_practice(kills: int, deaths: int, went: Dictionary) -> void:
+	_screen = show_practice.bind(kills, deaths, went)
+	_clear()
+	_title("Time is up", "You dropped %d and were dropped %d time%s." % [kills, deaths, "" if deaths == 1 else "s"])
+	var lines := []
+	if went.fights:
+		lines.append("A new fight usually began after %.1f seconds." % went.between)
+	if went.kills:
+		lines.append("Your first hit usually came %.1f seconds before the kill." % went.to_kill)
+	lines.append("Was that fun with nothing to earn? Would you play five more minutes?")
+	for l: String in lines:
+		_note(l)
+	_what_next(_box)
+	show()
+
+
+## The way on from the end of a round.
+func _what_next(left: Container) -> void:
 	if session.active() and not session.hosting:
 		left.add_child(_label("Waiting for the host to start the next round.", 20))
 		var own := _row(left)
@@ -404,7 +427,6 @@ func _after_round(earned: int, report: Dictionary, teams: Array, fresh: bool) ->
 		if not session.hosting:
 			_button("Change side", show_sides.bind(_screen), false, last)
 		_button("Back to lobby" if session.hosting else "Main menu", quit_round_pressed.emit, false, last)
-	show()
 
 
 ## The player's rank, how far it is to the next one, and what this round did for it; see Tally.report.

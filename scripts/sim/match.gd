@@ -47,6 +47,7 @@ var points: Array[ControlPoint] = []  ## to capture; none when kills score
 var royale: Royale  ## the rules of Closing Ground, in that mode
 var sides := ["us", "russia"]  ## which side each team is; keys of Sides.ALL
 var score_limit := 30
+var practice := false  ## the live range: only fighting, nothing to earn, over after Modes.RANGE_S
 var over := false
 var last_blast := Vector3.INF  ## where the newest explosion was
 var tick := 0
@@ -72,6 +73,7 @@ func add_soldier(p_name: String, team: int, bot: bool, weapon: WeaponStats = nul
 
 ## Gives someone what they brought to this round, boosts included.
 func outfit(s: Soldier, kit: Dictionary) -> void:
+	kit = fair(kit)
 	s.kit = kit
 	for id: String in kit.get("boosts", []):
 		var extra: Dictionary = Shop.boost(id).get("rewards", {})
@@ -79,10 +81,26 @@ func outfit(s: Soldier, kit: Dictionary) -> void:
 			s.state.rewards[int(kind)] += int(extra[kind])
 
 
+## What of a kit counts here: on the live range nothing that is paid for each time.
+func fair(kit: Dictionary) -> Dictionary:
+	if not practice:
+		return kit
+	kit = kit.duplicate()
+	kit["throw"] = "frag"
+	kit["boosts"] = []
+	return kit
+
+
+## Until the live range is over.
+func seconds_left() -> float:
+	return maxf(0.0, Modes.RANGE_S - now() / 60.0)
+
+
 ## One of Modes.ALL. Set before anyone spawns, once there is a level.
 func set_mode(mode: String) -> void:
 	points.clear()
 	royale = null
+	practice = mode == "range"
 	if mode == "royale":
 		royale = Royale.new(self)
 		score = []
@@ -172,6 +190,10 @@ func _step(delta: float) -> void:
 
 	_step_water(delta)
 	if over:
+		return
+	if practice and tick >= Modes.RANGE_S * 60:
+		over = true
+		finished.emit(-1)
 		return
 	if royale:
 		royale.step(delta)
@@ -543,11 +565,11 @@ func apply_damage(victim: Soldier, attacker: Soldier, amount: float, headshot: b
 		victim.state.respawn_in = Tuning.rounds().respawn_time
 		if not own:  # your own grenade, or the train, costs you a life but gives nobody a point
 			attacker.state.kills += 1
-			if points.is_empty():
+			if points.is_empty() and not practice:
 				score[attacker.state.team] += 1
 		victim.state.streak = 0
 		killed.emit(victim, attacker, headshot, how)
-		if not own and royale == null:
+		if not own and royale == null and not practice:
 			_count_streak(attacker, how)
 		for id: int in hurt_by:
 			if id != attacker.state.id:

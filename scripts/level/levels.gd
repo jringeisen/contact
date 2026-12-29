@@ -22,7 +22,7 @@ static func known(id: String) -> String:
 
 ## The kinds of round it can be played in; keys of Modes.ALL.
 static func modes(id: String) -> Array:
-	return ALL[known(id)].get("modes", ["kills", "points"])
+	return ALL[known(id)].get("modes", ["kills", "points", "range"])
 
 
 static func make(id := "") -> Level:

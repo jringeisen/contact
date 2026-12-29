@@ -56,6 +56,7 @@ func _ready() -> void:
 			menu.show_start(),
 		"pause": menu.show_pause,
 		"end": menu.show_end.bind(true, 30, 20, 12, 5, 1500, report, teams),
+		"after the live range": menu.show_practice.bind(20, 11, {"fights": 30, "between": 9.5, "kills": 20, "to_kill": .6}),
 		"rank and badges": menu.show_record,
 		"sides": menu.show_sides,
 		"levels": menu.show_levels,

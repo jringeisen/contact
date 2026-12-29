@@ -1141,4 +1141,4 @@ func carry_next(p_loadout: Array) -> void:
 	next_weapon = null if p_loadout[0] == now[0] else WeaponStats.from_table(p_loadout[0][0], p_loadout[0][1])
 	next_sidearm = null if p_loadout[1] == now[1] else WeaponStats.from_table(p_loadout[1][0], p_loadout[1][1])
 	if p_loadout.size() > 2:
-		next_kit = p_loadout[2].duplicate()
+		next_kit = game.fair(p_loadout[2]).duplicate()

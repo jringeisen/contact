@@ -322,6 +322,16 @@ A level adds a `Ladder` (foot, height of the floor above, the way out from the r
 
 - `MODE=points` before `shots`, `menus` or `perf` runs those in this mode. `shots` with `points` gives one point to each side.
 
+## Live range
+
+Five minutes against the usual bots with nothing to earn, to judge whether the shooting is fun by itself. It is the mode `range`, on every level but the island. `Match.practice` is true there: no score, no support for kills in a row, no money, XP, rank or badges, and `Match.fair` leaves boosts and smoke or flash grenades out of the kit, so nothing paid for is used up. Hits and kills are marked and heard as always.
+
+- `Pace` times one soldier's fights: from a spawn or a kill until they next hit someone or are hit, and from their first hit on someone to killing them. The screen at the end shows the middle value of both.
+- `range` checks that nothing is earned or used up. With `pace` a bot takes the player's place, to run after changing levels, respawns or bots:
+
+      godot --headless --fixed-fps 60 --path . res://tests/range.tscn
+      LEVEL=silo godot --headless --fixed-fps 60 --path . res://tests/range.tscn -- pace 300 1
+
 ## Respawns and bots
 
 `LevelSurvey` measures the finished level in the first second of a round: cover and the sides it protects, ledges to climb, walls to vault, and places to come back at. It needs no hand-placed marks, so a changed level is measured again by itself.
@@ -443,6 +453,7 @@ One player hosts and the others join; there is no server elsewhere. `Session` is
     godot --headless --fixed-fps 60 --path . res://tests/flow.tscn -- 200 1
     godot --headless --path . res://tests/map.tscn
     godot --headless --fixed-fps 60 --path . res://tests/shop.tscn
+    godot --headless --fixed-fps 60 --path . res://tests/range.tscn
     godot --headless --path . res://tests/hits.tscn
     godot --headless --fixed-fps 60 --path . res://tests/train.tscn
 

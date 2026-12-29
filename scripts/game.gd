@@ -15,7 +15,8 @@ var hud: Hud
 var menu := Menu.new()
 var armory := ArmoryScreen.new()
 var frame_info := FrameInfo.new()
-var tally: Tally  ## what this round does for the player's rank and badges
+var tally: Tally  ## what this round does for the player's rank and badges; none on the live range
+var pace: Pace  ## how quickly fights come and end
 var session := Session.new()  ## the connection to others, when playing together
 var paused := false
 
@@ -295,14 +296,18 @@ func _begin(info: Dictionary) -> void:
 	current.rocket_ended.connect(effects.end_rocket)
 	current.exploded.connect(_on_exploded)
 	current.finished.connect(_on_finished)
-	tally = Tally.new()
-	tally.watch(current, player)
-	tally.promoted.connect(func(step: int) -> void:
-		hud.promoted(step)
-		_show_card())
-	tally.badge_won.connect(func(id: String, tier: int) -> void:
-		hud.badge_won(id, tier)
-		_show_card())
+	pace = Pace.new()
+	pace.watch(current, player)
+	tally = null
+	if not current.practice:
+		tally = Tally.new()
+		tally.watch(current, player)
+		tally.promoted.connect(func(step: int) -> void:
+			hud.promoted(step)
+			_show_card())
+		tally.badge_won.connect(func(id: String, tier: int) -> void:
+			hud.badge_won(id, tier)
+			_show_card())
 	current.killed.connect(_on_killed)
 	current.assisted.connect(func(helper: Soldier, _victim: Soldier) -> void:
 		if helper == player:
@@ -490,6 +495,8 @@ func _on_point_changed(p: ControlPoint, team: int, by: Array) -> void:
 ## Pays the player from the table and gives the same event's XP to the gun in hand,
 ## unless the gun had no part in it.
 func _earn(what: String, event: String, bonus := "", gun_did_it := true, by_rocket := false) -> void:
+	if current.practice:
+		return
 	var pay: Dictionary = Armory.table().shop.earn
 	var learn: Dictionary = Armory.table().weapon_xp
 	var cash := int(pay.get(event, 0) + pay.get(bonus, 0))
@@ -511,6 +518,9 @@ func _on_finished(winner: int) -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	var mine := player.state.team
 	hud.hide()
+	if current.practice:
+		menu.show_practice(player.state.kills, player.state.deaths, pace.report())
+		return
 	if current.royale:
 		menu.show_placed(current.royale.places.get(mine, 1), player.state.kills, _earned, tally.report(), Scoreboard.squads(current, player))
 		return
