@@ -112,7 +112,8 @@ func _ready() -> void:
 			p.state.ammo = 5
 			game.input._reload_queued = true,
 	}
-	# Any place, on any level: at=<name>:<x>,<y>,<z>,<yaw>,<pitch>
+	# Any place, on any level: at=<name>:<x>,<y>,<z>,<yaw>,<pitch>, then an enemy's x,y,z,yaw if wanted.
+	# On the ship it is dark, or lightning if the name starts with "lit".
 	if "points" in only:  # with MODE=points: one held by each side, and one being taken
 		for i in 3:
 			game.current.points[i].team = [0, -1, 1][i]
@@ -120,7 +121,12 @@ func _ready() -> void:
 	for a: String in only:
 		if a.begins_with("at="):
 			var v := a.get_slice(":", 1).split_floats(",")
-			todo[a] = func() -> void: place.call(Vector3(v[0], v[1], v[2]), v[3], v[4])
+			todo[a] = func() -> void:
+				if v.size() > 8:
+					_pose_enemy(Vector3(v[5], v[6], v[7]), v[8])
+				place.call(Vector3(v[0], v[1], v[2]), v[3], v[4])
+				if "storm" in game.level:
+					game.level.storm.held = 1.0 if a.begins_with("at=lit") else 0.0
 	for key: String in todo:
 		if only.is_empty() or key in only:
 			todo[key].call()

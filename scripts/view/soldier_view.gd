@@ -139,7 +139,8 @@ func on_killed(victim: Soldier, killer: Soldier, headshot: bool, how: String) ->
 ## Enemies are louder than friends, so that steps nearby mean something.
 func _loudness() -> float:
 	var t := Tuning.feedback()
-	return t.enemy_step_db if _enemy else t.friend_step_db
+	var drowned: float = soldier.game.level.hush(soldier.game.now())  # by thunder, say
+	return (t.enemy_step_db if _enemy else t.friend_step_db) - 22.0 * (1.0 - drowned)
 
 
 ## Landing, sliding and thrusting are heard too. Read from how they move, since those played

@@ -301,6 +301,24 @@ def world():
     save("ambience", loop(band(cut("R22-11", 14.0, 17.0), 60), 1.0), -20, 0)
 
 
+def storm():
+    """For the cargo ship. The steady part of the rain, and thunder from its first moment on."""
+    save("rain", loop(mix((band(cut("R30-25", 6.0, 16.0), 90, 9000), 1, 0), (band(cut("R23-35", 10.0, 16.0), 60, 5000), .5, 0)), 1.5), -20, 0)
+    for i, (rec, long, after) in enumerate((("R22-13", 6.5, 13.0), ("R30-28", 6.0, 0), ("R30-29", 3.6, 0), ("R30-30", 6.5, 0))):
+        at = strike(rec, after)
+        x = band(cut(rec, at, long), 28)
+        k = np.arange(len(x)) / SR
+        save(f"thunder_{i}", dense(x * np.exp(-np.maximum(k - 1.5, 0) * .45), .5), -6.5, 1.5, .02)
+
+
+def strike(rec, after):
+    """Where a clap of thunder first gets loud, from `after` seconds on."""
+    x = np.abs(source(rec)).max(1)[int(after * SR):int((after + 5) * SR)]
+    k = int(.05 * SR)
+    level = np.sqrt(np.convolve(x * x, np.ones(k) / k, "same"))
+    return max(0, np.argmax(level > level.max() * .3) / SR - .08) + after
+
+
 # ---- The rocket launcher. No free recording of one being fired was found: a shotgun lowered by
 # half and a blast stand for the charge, and a real rocket going away for the motor. -----------
 
@@ -334,6 +352,6 @@ if __name__ == "__main__":
     for path in Path(sys.argv[1]).rglob("*.wav"):
         key = path.stem.split("__")[-1]
         _files[key[:6] if key[0] == "R" and key[3:4] == "-" else key] = path
-    part = {"guns": guns, "handling": handling, "steps": steps, "water": water, "world": world, "launcher": launcher, "train": train}
+    part = {"guns": guns, "handling": handling, "steps": steps, "water": water, "world": world, "launcher": launcher, "train": train, "storm": storm}
     for name in sys.argv[2:] or part:
         part[name]()

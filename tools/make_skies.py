@@ -15,9 +15,9 @@ KEEP = os.environ.get("KEEP", "/tmp/skies")
 ACROSS = 4096
 SKIES = {
     "kestrel": "farm_field_puresky", "crash": "evening_road_01_puresky", "crane": "sunflowers_puresky",
-    "market": "overcast_soil_puresky", "nightjar": "kloppenheim_02_puresky",
+    "market": "overcast_soil_puresky", "nightjar": "kloppenheim_02_puresky", "ship": "mud_road_puresky",
 }
-DEPTH = {"kestrel": 1.35, "crash": 1.35, "crane": 1.2, "market": 1.25, "nightjar": 1.9}  # above 1, dark clouds are darker
+DEPTH = {"kestrel": 1.35, "crash": 1.35, "crane": 1.2, "market": 1.25, "nightjar": 1.9, "ship": 2.2}  # above 1, dark clouds are darker
 MOONLIT = ["nightjar"]  # taken with the shutter open for long, so the glow round the moon is far too bright
 
 

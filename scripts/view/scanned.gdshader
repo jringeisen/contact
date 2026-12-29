@@ -11,6 +11,8 @@ uniform vec3 tint : source_color = vec3(1.0);
 uniform float coated = 0.0;  // 1 gives grey parts of the photograph the tint, and leaves the rust or brick under it
 uniform float tile = 2.0;  // metres that one repeat covers
 uniform float bump = 1.0;
+uniform float lowest = 0.0;  // height of the floor below the ground, if there is one
+uniform float wet_through = 0.0;  // 1 out in the rain
 uniform float damp = 0.0;  // how far the damp patches on the ground show
 
 #include "res://scripts/view/bounce.gdshaderinc"
@@ -58,9 +60,11 @@ void fragment() {
 	vec3 c = mix(colour * shade, painted, coated);
 	// No two metres alike: slow changes of tone, streaks down walls, and dirt at their foot.
 	c *= mix(0.78, 1.18, wear.r);
-	float grime = upright * (0.7 * smoothstep(0.5, 0.8, wear.g) + 0.55 * (1.0 - smoothstep(0.0, 0.7, place.y + 0.35 * wear.r)));
+	float above = place.y < -0.3 ? place.y - lowest : place.y;
+	float grime = upright * (0.7 * smoothstep(0.5, 0.8, wear.g) + 0.55 * (1.0 - smoothstep(0.0, 0.7, above + 0.35 * wear.r)));
 	c = mix(c, vec3(0.055, 0.047, 0.038), min(grime, 1.0) * 0.65);
 	float wet = damp * smoothstep(0.58, 0.70, wear.b) * smoothstep(0.8, 0.95, n.y);
+	wet = max(wet, wet_through * mix(0.35, 1.0, smoothstep(0.35, 0.6, wear.b)) * mix(0.45, 1.0, smoothstep(0.2, 0.9, n.y)));
 	c *= 1.0 - 0.45 * wet;
 
 	ALBEDO = from_linear(c);
