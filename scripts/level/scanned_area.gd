@@ -24,6 +24,7 @@ const LOOKS := {
 }
 
 var area: AABB
+var lowest := 0.0  ## the height of the lowest floor, where walls get dirty at their foot too
 var damp := 1.0  ## 0 in a dry place
 var _light: Texture3D
 var _mine := {}  ## plain material -> the one drawn
@@ -69,6 +70,8 @@ func _photographed(from: StandardMaterial3D, set_name: String) -> Material:
 	m.set_shader_parameter("tile", look.tile)
 	m.set_shader_parameter("bump", look.bump)
 	m.set_shader_parameter("damp", look.get("damp", 0.0) * damp)
+	m.set_shader_parameter("lowest", lowest)
+	m.set_shader_parameter("wet_through", from.get_meta("wet", 0.0))
 	light(m)
 	return m
 

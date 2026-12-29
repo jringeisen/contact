@@ -16,12 +16,15 @@ const SAND := Color(.62, .55, .42)
 
 var id := ""  ## its key in Levels.ALL
 var half := Vector2(48, 32)  ## metres from the middle to the edges, along x and z
+var low := 0.0  ## its lowest floor, below 0 for one under the ground or deck
 var lid := 30.0  ## nobody gets higher than this
 var walk_top := 6.0  ## bots find ways up to this height
 var sky := 45.0  ## above everything: bombs fall from here, and jets pass just over it
 var circle := Vector3(33, 21, 21)  ## the attack helicopter's round: half its length, its height, half its width
 var haze := .008  ## how thick the lit air is on High; thinner suits a level with long views
 var lane := 12.0  ## where the outer lanes begin, in z; bots and respawns spread over all three
+
+var step_reach := 0.0  ## metres at which bots hear someone run; 0 leaves them to their eyes
 
 var worn := 1.0  ## how many cracks, leaks and stains there are
 
@@ -117,6 +120,22 @@ func _patrol() -> void:
 	pass
 
 
+## What the weather does to everyone, bots too, at a tick of the match. The tick must decide it
+## all, so that it is the same on every computer. First, how far off people can be made out:
+func sight(_tick: float) -> float:
+	return BotBrain.VIEW_RANGE
+
+
+## And how much of their usual reach sounds have, 0 to 1.
+func hush(_tick: float) -> float:
+	return 1.0
+
+
+## A round begins here.
+func begin(_match: Match) -> void:
+	pass
+
+
 ## The camera behind the menu, `time` seconds after the menu first showed.
 func menu_view(time: float) -> Transform3D:
 	var a := sin(time * .05) * .5 + .9
@@ -127,7 +146,7 @@ func menu_view(time: float) -> Transform3D:
 # --- Bounds and ways --------------------------------------------------------
 
 func has_room(at: Vector3) -> bool:
-	return AABB(Vector3(-half.x, -1, -half.y), Vector3(half.x * 2, lid + 10, half.y * 2)).grow(.5).has_point(at)
+	return AABB(Vector3(-half.x, low - 1, -half.y), Vector3(half.x * 2, lid - low + 10, half.y * 2)).grow(.5).has_point(at)
 
 
 ## The nearest place inside the edges.
@@ -154,12 +173,12 @@ func _bounds() -> void:
 	body.collision_mask = 0
 	body.name = "Bounds"
 	add_child(body)
-	var tall := lid + 14
+	var tall := lid - low + 14
 	for side: float in [-1.0, 1.0]:
-		_bound(body, Vector3(side * (half.x + 2), tall / 2 - 4, 0), Vector3(4, tall, half.y * 2 + 8))
-		_bound(body, Vector3(0, tall / 2 - 4, side * (half.y + 2)), Vector3(half.x * 2 + 8, tall, 4))
+		_bound(body, Vector3(side * (half.x + 2), low + tall / 2 - 4, 0), Vector3(4, tall, half.y * 2 + 8))
+		_bound(body, Vector3(0, low + tall / 2 - 4, side * (half.y + 2)), Vector3(half.x * 2 + 8, tall, 4))
 	_bound(body, Vector3(0, lid + 2, 0), Vector3(half.x * 2 + 8, 4, half.y * 2 + 8))
-	_bound(body, Vector3(0, -3, 0), Vector3(half.x * 2 + 8, 4, half.y * 2 + 8))
+	_bound(body, Vector3(0, low - 3, 0), Vector3(half.x * 2 + 8, 4, half.y * 2 + 8))
 
 
 func _bound(body: StaticBody3D, at: Vector3, size: Vector3) -> void:
@@ -181,7 +200,7 @@ func _navigation() -> void:
 	nav.agent_height = 1.8
 	nav.agent_max_climb = .3
 	nav.agent_max_slope = 44
-	nav.filter_baking_aabb = AABB(Vector3(-half.x, -.5, -half.y), Vector3(half.x * 2, walk_top + .5, half.y * 2))
+	nav.filter_baking_aabb = AABB(Vector3(-half.x, low - .5, -half.y), Vector3(half.x * 2, walk_top - low + .5, half.y * 2))
 	_region = NavigationRegion3D.new()
 	add_child(_region)
 	var source := NavigationMeshSourceGeometryData3D.new()

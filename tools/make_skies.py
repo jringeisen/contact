@@ -12,8 +12,8 @@ from PIL import Image
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "textures", "skies")
 KEEP = os.environ.get("KEEP", "/tmp/skies")
 ACROSS = 4096
-SKIES = {"kestrel": "farm_field_puresky", "crash": "evening_road_01_puresky", "crane": "sunflowers_puresky"}
-DEPTH = {"kestrel": 1.35, "crash": 1.35, "crane": 1.2}  # above 1, dark clouds are darker
+SKIES = {"kestrel": "farm_field_puresky", "crash": "evening_road_01_puresky", "crane": "sunflowers_puresky", "ship": "mud_road_puresky"}
+DEPTH = {"kestrel": 1.35, "crash": 1.35, "crane": 1.2, "ship": 2.2}  # above 1, dark clouds are darker
 
 
 def fetch(theirs):

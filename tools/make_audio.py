@@ -100,3 +100,8 @@ save("minigun", np.tanh(x / np.abs(x).max() * 1.6), .8, 0)
 a = t(.5)  # whole turns only, so that it loops
 save("minigun_spin", sum(g * np.sin(2 * np.pi * f * a + p) for f, g, p in ((50, .5, 0), (300, 1, .4), (600, .5, 1.1), (900, .3, 2), (1500, .16, .7), (2100, .08, 0)))
      * (1 + .15 * np.sin(2 * np.pi * 12 * a)), .4, 0)
+# the ship's engines, heard below deck: slow strokes over a hum, whole periods so that it loops
+d = 4.0; a = t(d)
+beat = (np.maximum(0, np.sin(2 * np.pi * 3.5 * a)) ** 3 + .6 * np.maximum(0, np.sin(2 * np.pi * 3.5 * a + 2.1)) ** 3)
+x = nz(d, 40, 260) * (.35 + beat) + sum(g * np.sin(2 * np.pi * f * a) for f, g in ((29, .30), (58, .22), (87.5, .12), (175, .05))) + .10 * nz(d, 700, 3000) * (.4 + beat)
+save("engines", x, .7, 0)

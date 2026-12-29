@@ -204,6 +204,7 @@ func _begin(info: Dictionary) -> void:
 	Materials.area = level.scanned
 	current.sides = info.sides
 	current.salt = info.salt
+	level.begin(current)
 	current.score_limit = info.limit
 	current.set_mode(info.mode)
 	_round.add_child(current)

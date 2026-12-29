@@ -98,7 +98,7 @@ func reset() -> void:
 
 ## The match tells bots about gunfire they could hear.
 func hear(at: Vector3, from_team: int, reach := WeaponStats.HEARD_FROM) -> void:
-	if from_team == me.state.team or _visible or me.global_position.distance_to(at) > reach:
+	if from_team == me.state.team or _visible or me.global_position.distance_to(at) > reach * game.level.hush(game.tick):
 		return
 	_last_known = at
 	_lost_for = 0.0
@@ -282,7 +282,7 @@ func _look_for_enemies() -> void:
 		_visible = false
 		return
 	var best: Soldier = null
-	var best_d := VIEW_RANGE
+	var best_d := game.level.sight(game.tick)
 	var facing := -me.view_basis().z
 	for s in game.soldiers:
 		if s.state.team == me.state.team or not s.state.on_foot():
@@ -314,6 +314,15 @@ func _look_for_enemies() -> void:
 	elif _visible and game.smoky(me.eye(), _last_known + Vector3.UP * 1.2):
 		_smoked = _rng.randf_range(.4, 1.4)
 	_visible = best != null
+	if not _visible and game.level.step_reach > 0.0:
+		_listen_for_steps()
+
+
+## Where a level says so, it hears enemies run close by, if nothing drowns them.
+func _listen_for_steps() -> void:
+	for s in game.soldiers:
+		if s.state.team != me.state.team and s.state.on_foot() and s.state.on_floor and s.state.velocity.length() > 3.5 and s.state.crouch_amount < .5:
+			hear(s.global_position, s.state.team, game.level.step_reach * (1.0 if s.state.sprinting else .6))
 
 
 func can_see(s: Soldier) -> bool:

@@ -84,35 +84,36 @@ func _measure(tree: SceneTree, space: PhysicsDirectSpaceState3D, map: RID) -> bo
 		ray.to = from + by
 		return space.intersect_ray(ray)
 	var edge := _level.half - Vector2.ONE * 1.5
-	var x := -edge.x
-	while x <= edge.x:
-		var z := -edge.y
-		while z <= edge.y:
-			var at := NavigationServer3D.map_get_closest_point(map, Vector3(x, .1, z))
-			z += STEP
-			if Vector2(at.x - x, at.z - z + STEP).length() > .5 or at.y > .5:
-				continue
-			var s := Spot.new()
-			s.at = Vector3(at.x, 0.05, at.z)
-			for i in 8:
-				var hit: Dictionary = cast.call(s.at + Vector3.UP * LOW, direction(i) * 1.2)
-				if hit.is_empty():
+	for floor_at: float in [0.0] if _level.low == 0.0 else [0.0, _level.low]:
+		var x := -edge.x
+		while x <= edge.x:
+			var z := -edge.y
+			while z <= edge.y:
+				var at := NavigationServer3D.map_get_closest_point(map, Vector3(x, floor_at + .1, z))
+				z += STEP
+				if Vector2(at.x - x, at.z - z + STEP).length() > .5 or absf(at.y - floor_at) > .5:
 					continue
-				s.low |= 1 << i
-				if not cast.call(s.at + Vector3.UP * TALL, direction(i) * 1.3).is_empty():
-					s.tall |= 1 << i
-				if i % 2 == 0:
-					_find_way(map, cast, s.at, direction(i), s.at.distance_to(Vector3(hit.position.x, s.at.y, hit.position.z)))
-			if s.low:
-				spots.append(s)
-				var cell := _cell(s.at)
-				if not _cells.has(cell):
-					_cells[cell] = []
-				_cells[cell].append(s)
-		x += STEP
-		await tree.physics_frame
-		if not is_instance_valid(_level):
-			return false
+				var s := Spot.new()
+				s.at = Vector3(at.x, floor_at + 0.05, at.z)
+				for i in 8:
+					var hit: Dictionary = cast.call(s.at + Vector3.UP * LOW, direction(i) * 1.2)
+					if hit.is_empty():
+						continue
+					s.low |= 1 << i
+					if not cast.call(s.at + Vector3.UP * TALL, direction(i) * 1.3).is_empty():
+						s.tall |= 1 << i
+					if i % 2 == 0:
+						_find_way(map, cast, s.at, direction(i), s.at.distance_to(Vector3(hit.position.x, s.at.y, hit.position.z)))
+				if s.low:
+					spots.append(s)
+					var cell := _cell(s.at)
+					if not _cells.has(cell):
+						_cells[cell] = []
+					_cells[cell].append(s)
+			x += STEP
+			await tree.physics_frame
+			if not is_instance_valid(_level):
+				return false
 	if not await _pick_spawns(tree, cast):
 		return false
 	_find_ladders(map)
@@ -153,8 +154,8 @@ func _find_way(map: RID, cast: Callable, at: Vector3, dir: Vector3, gap: float) 
 			roofs.append(stand)
 	elif up < 1.3:
 		var far := NavigationServer3D.map_get_closest_point(map, at + dir * (gap + 1.3))
-		if far.y < .4 and (far - at).dot(dir) > gap + .6 and absf((far - at).cross(dir).y) < .5:
-			_add_way(at, Vector3(far.x, .05, far.z), Link.VAULT)
+		if absf(far.y - at.y) < .4 and (far - at).dot(dir) > gap + .6 and absf((far - at).cross(dir).y) < .5:
+			_add_way(at, Vector3(far.x, at.y, far.z), Link.VAULT)
 
 
 func _find_ladders(map: RID) -> void:
@@ -220,7 +221,7 @@ func cover_from(here: Vector3, threat: Vector3, reach: float) -> Array:
 		for j in range(-n, n + 1):
 			for s: Spot in _cells.get(c + Vector2i(i, j), []):
 				var far := s.at.distance_to(here)
-				if far < reach and s.at.distance_to(threat) > 7.0 and s.low & (1 << side_of(threat - s.at)):
+				if far < reach and absf(s.at.y - here.y) < 1.5 and s.at.distance_to(threat) > 7.0 and s.low & (1 << side_of(threat - s.at)):
 					# Rather away from the threat than towards it.
 					out.append([far + maxf(0, here.distance_to(threat) - s.at.distance_to(threat)), s])
 	out.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
