@@ -9,6 +9,7 @@ signal armory_pressed
 signal level_picked
 
 var session: Session
+var _margin := MarginContainer.new()
 var _box: VBoxContainer
 var _found: VBoxContainer  ## games on this network, while looking for one
 var _version: HBoxContainer  ## the version, and the button to update
@@ -24,17 +25,28 @@ func _ready() -> void:
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(shade)
-	var margin := MarginContainer.new()
-	margin.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
-	margin.add_theme_constant_override("margin_left", 110)
-	add_child(margin)
+	_margin.add_theme_constant_override("margin_left", 110)
+	for side: String in ["right", "top", "bottom"]:
+		_margin.add_theme_constant_override("margin_" + side, 24)
+	add_child(_margin)
 	_box = VBoxContainer.new()
 	_box.alignment = BoxContainer.ALIGNMENT_CENTER
 	_box.custom_minimum_size.x = 460
 	_box.add_theme_constant_override("separation", 12)
-	margin.add_child(_box)
+	_margin.add_child(_box)
+	_margin.minimum_size_changed.connect(_fit)
+	resized.connect(_fit)
+	_fit()
 	Updates.found.connect(_fill_version)
 	Updates.progressed.connect(_show_progress)
+
+
+## Fills the height of the screen. A screen with too much on it is drawn smaller, so that nothing is cut off.
+func _fit() -> void:
+	var need := _margin.get_combined_minimum_size()
+	var share := minf(1, minf(size.x / need.x, size.y / need.y))
+	_margin.scale = Vector2.ONE * share
+	_margin.size = Vector2(need.x, size.y / share)
 
 
 func _clear() -> void:
@@ -54,20 +66,20 @@ func show_start() -> void:
 	_clear()
 	_title("Contact", "%s. %s" % [Levels.ALL[Settings.level].name, Modes.goal(Settings.mode)])
 	_version_line()
-	_button("Play", show_sides.bind(show_start), true)
-	var what := _row()
+	var halves := _halves()
+	var left := halves[0]
+	_button("Play", show_sides.bind(show_start), true, left)
+	var what := _row(left)
 	_level_button(show_start, what)
 	_mode_button(show_start, what)
-	_button("Play together", show_together)
-	_armory_button()
-	_slider("Enemies", "enemies", 1, 6, 1, func(v: float) -> String: return str(int(v)))
-	_slider("Teammates", "teammates", 0, 5, 1, func(v: float) -> String: return str(int(v)))
-	_slider("Bot skill", "bot_skill", 0, 1, .1, func(v: float) -> String: return "%d%%" % roundi(v * 100))
-	_settings()
+	_button("Play together", show_together, false, left)
+	_armory_button(left)
+	_slider("Enemies", "enemies", 1, 6, 1, func(v: float) -> String: return str(int(v)), [], left)
+	_slider("Teammates", "teammates", 0, 5, 1, func(v: float) -> String: return str(int(v)), [], left)
+	_slider("Bot skill", "bot_skill", 0, 1, .1, func(v: float) -> String: return "%d%%" % roundi(v * 100), [], left)
+	_settings(halves[1])
 	_controls()
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	_box.add_child(row)
+	var row := _row()
 	_button("Credits", show_credits, false, row)
 	_button("Quit", get_tree().quit, false, row)
 	show()
@@ -313,11 +325,13 @@ func show_pause() -> void:
 	_screen = show_pause
 	_clear()
 	_title("Paused" if not session.active() else "Menu", "" if not session.active() else "The round goes on without you.")
-	_button("Resume", resume_pressed.emit, true)
-	_armory_button()
-	_settings()
+	var halves := _halves()
+	var left := halves[0]
+	_button("Resume", resume_pressed.emit, true, left)
+	_armory_button(left)
+	_button("Back to lobby, for everyone" if session.hosting else "Leave round", quit_round_pressed.emit, false, left)
+	_settings(halves[1])
 	_controls()
-	_button("Back to lobby, for everyone" if session.hosting else "Leave round", quit_round_pressed.emit)
 	show()
 
 
@@ -510,11 +524,26 @@ func _armory_button(into: Container = _box) -> void:
 	_button("Armory   %s" % Money.text(Profile.money), armory_pressed.emit, false, into)
 
 
-func _row() -> HBoxContainer:
+func _row(into: Container = _box) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
-	_box.add_child(row)
+	into.add_child(row)
 	return row
+
+
+## Two columns side by side: what to do on the left, settings on the right.
+func _halves() -> Array[VBoxContainer]:
+	var row := _row()
+	row.add_theme_constant_override("separation", 56)
+	var both: Array[VBoxContainer] = []
+	for i in 2:
+		var column := VBoxContainer.new()
+		column.custom_minimum_size.x = 580
+		column.size_flags_horizontal = SIZE_EXPAND_FILL
+		column.add_theme_constant_override("separation", 12)
+		row.add_child(column)
+		both.append(column)
+	return both
 
 
 func _label(text: String, px: int, color := Color(.94, .95, .93)) -> Label:
@@ -566,19 +595,20 @@ func _button(text: String, action: Callable, primary := false, into: Container =
 	return b
 
 
-func _settings() -> void:
-	_slider("Mouse sensitivity", "sensitivity", .1, 3, .05, func(v: float) -> String: return "%.2f" % v)
-	_slider("Aim", "toggle_aim", 0, 1, 1, func(v: float) -> String: return ["Hold", "Click"][int(v)], [false, true])
-	_slider("Field of view", "fov", 70, 110, 1, func(v: float) -> String: return "%d°" % int(v))
-	_slider("Volume", "volume", 0, 1, .05, func(v: float) -> String: return "%d%%" % roundi(v * 100))
-	_slider("Graphics", "quality", 0, 2, 1, func(v: float) -> String: return Settings.QUALITY_NAMES[int(v)])
+func _settings(into: Container) -> void:
+	into.add_child(_label("Settings", 22, Color(.96, .76, .36)))
+	_slider("Mouse sensitivity", "sensitivity", .1, 3, .05, func(v: float) -> String: return "%.2f" % v, [], into)
+	_slider("Aim", "toggle_aim", 0, 1, 1, func(v: float) -> String: return ["Hold", "Click"][int(v)], [false, true], into)
+	_slider("Field of view", "fov", 70, 110, 1, func(v: float) -> String: return "%d°" % int(v), [], into)
+	_slider("Volume", "volume", 0, 1, .05, func(v: float) -> String: return "%d%%" % roundi(v * 100), [], into)
+	_slider("Graphics", "quality", 0, 2, 1, func(v: float) -> String: return Settings.QUALITY_NAMES[int(v)], [], into)
 	_slider("Frame rate limit", "max_fps", 0, Settings.FRAME_RATES.size() - 1, 1,
-			func(v: float) -> String: return str(Settings.FRAME_RATES[int(v)]), Settings.FRAME_RATES)
-	_slider("Steady 60 fps", "steady", 0, 1, 1, func(v: float) -> String: return ["Off", "On"][int(v)], [false, true])
+			func(v: float) -> String: return str(Settings.FRAME_RATES[int(v)]), Settings.FRAME_RATES, into)
+	_slider("Steady 60 fps", "steady", 0, 1, 1, func(v: float) -> String: return ["Off", "On"][int(v)], [false, true], into)
 
 
 ## Slider for one setting. With `choices`, it picks from that list by position.
-func _slider(text: String, key: String, lo: float, hi: float, step: float, show_value: Callable, choices := []) -> void:
+func _slider(text: String, key: String, lo: float, hi: float, step: float, show_value: Callable, choices := [], into: Container = _box) -> void:
 	var row := HBoxContainer.new()
 	var l := _label(text, 18)
 	l.custom_minimum_size.x = 170
@@ -599,7 +629,7 @@ func _slider(text: String, key: String, lo: float, hi: float, step: float, show_
 	row.add_child(l)
 	row.add_child(s)
 	row.add_child(v)
-	_box.add_child(row)
+	into.add_child(row)
 
 
 func _controls() -> void:
