@@ -1,6 +1,7 @@
 extends Node3D
 ## Gannet Island: how long it takes to build, whether its places and roads can be walked, houses entered and
-## climbed, and whether the sea stops people. Run: godot --headless --fixed-fps 60 --path . res://tests/island.tscn
+## climbed, windows jumped out of, towers climbed, and whether the sea stops people. Run: godot --headless --fixed-fps 60 --path . res://tests/island.tscn
+## With `-- climb` it does the windows and towers instead of the roads and stairs.
 
 ## Runs from one point to the next, sprinting.
 class Walker extends RefCounted:
@@ -31,6 +32,40 @@ class Walker extends RefCounted:
 	func reset() -> void:
 		pass
 
+class Still extends RefCounted:
+	func command(_d: float) -> PlayerCommand:
+		return PlayerCommand.new()
+	func reset() -> void:
+		pass
+
+class Jumper extends Still:
+	var me: Soldier
+	var sill: Vector3
+	var out: Vector3
+	var gone := 0.0  ## metres outside the wall
+	func command(_d: float) -> PlayerCommand:
+		var c := PlayerCommand.new()
+		c.yaw = atan2(-out.x, -out.z)
+		gone = (me.global_position - sill).dot(out)
+		if gone < 1.2:
+			c.move = Vector2(0, 1)
+			c.jump = gone > -.75 and gone < -.2 and me.state.on_floor
+		return c
+
+class Climber extends Still:
+	var me: Soldier
+	var on: Ladder
+	var down := false
+	func command(_d: float) -> PlayerCommand:
+		var c := PlayerCommand.new()
+		c.yaw = atan2(on.out.x, on.out.z)
+		var here := on.local(me.global_position)
+		if not down and (here.z > -.9 or me.global_position.y < on.top - .1):
+			c.move = Vector2(0, 1)
+		elif down and me.global_position.y > on.at.y + .3:
+			c.move = Vector2(0, -1)
+		return c
+
 var fails := 0
 var level: Level
 var game: Match
@@ -51,6 +86,19 @@ func walker(way: PackedVector2Array, y := INF, reach := 2.5) -> Walker:
 	w.me.collision_mask &= ~Soldier.LAYER_SOLDIER
 	w.me.spawn(level.land.on(way[0]) + Vector3.UP * .1 if y == INF else Vector3(way[0].x, y, way[0].y), 0)
 	return w
+
+
+## Someone who passes through the others.
+func _guest() -> Soldier:
+	var s := game.add_soldier("Guest", 0, false)
+	s.collision_layer = 0
+	s.collision_mask &= ~Soldier.LAYER_SOLDIER
+	return s
+
+
+func _ticks(n: int) -> void:
+	for i in n:
+		await get_tree().physics_frame
 
 
 func _ready() -> void:
@@ -100,6 +148,18 @@ func _ready() -> void:
 				bad.append(s.origin)
 	check(bad.is_empty(), "room to stand at every stop and start %s" % [bad])
 
+	if "climb" in OS.get_cmdline_user_args():
+		await _climbing()
+	else:
+		await _walking()
+	check(game.rescues == 0, "nobody fell out of the island (%d)" % game.rescues)
+	print("%d failures" % fails)
+	get_tree().quit(1 if fails else 0)
+
+
+func _walking() -> void:
+	var land: IslandGround = level.land
+	var bad := []
 	# Along every road, both halves of the longest one at a time.
 	var walkers := {}
 	for r in IslandGround.ROADS.size():
@@ -153,6 +213,49 @@ func _ready() -> void:
 		if w.i < w.way.size() or w.me.global_position.y < climbers[h][1] + 2.5:
 			bad.append([h, w.i, w.me.global_position.snappedf(.1), climbers[h][1]])
 	check(bad.is_empty(), "%d houses can be entered and climbed %s" % [climbers.size(), bad])
-	check(game.rescues == 0, "nobody fell out of the island (%d)" % game.rescues)
-	print("%d failures" % fails)
-	get_tree().quit(1 if fails else 0)
+
+
+func _climbing() -> void:
+	var bad := []
+	# Out of every window: a run up of a metre and a half, Space at the wall.
+	var jumpers := []
+	for w: Array in level.windows:
+		var j := Jumper.new()
+		j.me = _guest()
+		j.sill = w[0]
+		j.out = w[1]
+		game.brains[j.me] = j
+		j.me.spawn(w[0] - w[1] * 1.0 + Vector3.UP * .1, atan2(-w[1].x, -w[1].z))
+		jumpers.append(j)
+	await _ticks(60 * 4)
+	bad = []
+	for j: Jumper in jumpers:
+		if j.gone < 1.0 or not j.me.state.on_floor:
+			bad.append([(j.sill as Vector3).snappedf(.1), snappedf(j.gone, .1), j.me.global_position.snappedf(.1)])
+	check(bad.is_empty(), "one can jump out of all %d windows %s" % [jumpers.size(), bad])
+	for j: Jumper in jumpers:
+		game.brains[j.me] = Still.new()
+
+	# Up every ladder, then back down it.
+	var up := []
+	for l in level.ladders:
+		var c := Climber.new()
+		c.me = _guest()
+		c.on = l
+		game.brains[c.me] = c
+		c.me.spawn(l.at + l.out * .6 + Vector3.UP * .3, atan2(l.out.x, l.out.z))
+		up.append(c)
+	await _ticks(60 * 12)
+	bad = []
+	for c: Climber in up:
+		var p := c.me.global_position
+		if absf(p.y - c.on.top) > .1 or not c.me.state.on_floor or not c.me.fits(p, Soldier.STAND_HEIGHT, Soldier.LAYER_WORLD):
+			bad.append([c.on.at.snappedf(.1), snappedf(c.on.top, .1), p.snappedf(.1)])
+		c.down = true
+	check(bad.is_empty(), "all %d ladders lead to where one can stand %s" % [up.size(), bad])
+	await _ticks(60 * 10)
+	bad = []
+	for c: Climber in up:
+		if absf(c.me.global_position.y - c.on.at.y) > 1.0:
+			bad.append([c.on.at.snappedf(.1), c.me.global_position.snappedf(.1)])
+	check(bad.is_empty(), "and back down %s" % [bad])

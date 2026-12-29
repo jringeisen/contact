@@ -23,6 +23,7 @@ var _shells := {}  ## square -> LevelBuilder for what is seen from any distance
 var _details := {}  ## square -> LevelBuilder for small things
 var _taken: Array[Rect2] = []  ## where buildings stand, so that no tree does
 var houses := []  ## [where, width, depth, floors]
+var windows := []  ## of the houses: [the floor below the middle of it, the way out]
 var _plaster: Array[Material] = []
 
 
@@ -142,7 +143,7 @@ func _part(to: LevelBuilder, mat: Material, at: Transform3D, middle: Vector3, si
 
 
 ## A house one can walk through: a door at the front and back, windows, a room divider, and stairs if it
-## has two floors. `w` runs along its own x, the front faces its own z.
+## has two floors. The windows are tall enough to climb out of. `w` runs along its own x, the front faces its own z.
 func _house(x: float, z: float, yaw: float, w: float, d: float, floors: int, mat: Material) -> void:
 	var at := _spot(x, z, yaw)
 	var here := Vector2(x, z)
@@ -159,14 +160,19 @@ func _house(x: float, z: float, yaw: float, w: float, d: float, floors: int, mat
 		var on := base.translated_local(Vector3(0, f * (high + .2), 0))
 		var h := w / 2
 		var k := d / 2
-		var pane := [.9, 2.1]
+		var pane := [.9, 2.5]
 		var front := [[w * .5 - .6, w * .5 + .6, 0.0, 2.2]] if f == 0 else [[w * .5 - .6, w * .5 + .6, pane[0], pane[1]]]
 		for s: float in [.18, .82]:
 			front.append([w * s - .6, w * s + .6, pane[0], pane[1]])
 		_side(shell, mat, on, Vector3(-h, 0, k), Vector3(h, 0, k), high, front)
 		_side(shell, mat, on, Vector3(-h, 0, -k), Vector3(h, 0, -k), high, front)
 		for s: float in [-1.0, 1.0]:
-			_side(shell, mat, on, Vector3(s * h, 0, -k), Vector3(s * h, 0, k), high, [[d * .5 - .6, d * .5 + .6, pane[0], pane[1]]])
+			var middle: float = d - 1.4 if floors > 1 and s < 0 else d * .5  # clear of the stairs
+			_side(shell, mat, on, Vector3(s * h, 0, -k), Vector3(s * h, 0, k), high, [[middle - .6, middle + .6, pane[0], pane[1]]])
+			windows.append([on * Vector3(s * h, 0, middle - k), on.basis * Vector3(s, 0, 0)])
+			for o: Array in front:
+				if o[2] > 0:
+					windows.append([on * Vector3((o[0] + o[1]) / 2 - h, 0, s * k), on.basis * Vector3(0, 0, s)])
 		# The floor above, or the ceiling, with a gap over the stairs.
 		var top := high + .1
 		if f < floors - 1:
@@ -182,8 +188,8 @@ func _house(x: float, z: float, yaw: float, w: float, d: float, floors: int, mat
 			if o[2] > 0:
 				for s: float in [-1.0, 1.0]:
 					_part(inside, concrete, on, Vector3((o[0] + o[1]) / 2 - h, o[2] - .04, s * (k + .08)), Vector3(1.4, .08, .32), false)
-		_part(inside, wood, on, Vector3(h * .68, .38, -k + .75), Vector3(1.5, .76, .8))
-		_part(inside, wood, on, Vector3(h * .68, .95, k - .5), Vector3(1.1, 1.9, .5))
+		_part(inside, wood, on, Vector3(h * .3 + .5, .38, -k + .75), Vector3(.7, .76, 1.1))
+		_part(inside, wood, on, Vector3(h * .3 + .35, .95, k - .7), Vector3(.5, 1.9, 1.0))
 	var eaves := floors * (high + .2) + .05
 	_gable(shell, roof, at, Vector3(0, eaves, 0), Vector3(w + .7, d * .36, d + .8))
 
@@ -229,6 +235,71 @@ func _crates(x: float, z: float, n: int) -> void:
 		_part(_detail(p), wood, _spot(p.x, p.y, _rng.randf() * PI), Vector3(0, s / 2 - .05, 0), Vector3(s, s, s))
 
 
+## A ladder up to the edge of a floor. `edge` is where it meets that floor and `out` the way off it, both in
+## the building's own metres. Its foot is on the ground, or `from` metres up in the building.
+func _ladder(at: Transform3D, edge: Vector3, out: Vector3, from := -1.0) -> void:
+	var away := (at.basis * out).normalized()
+	var top := at * edge
+	var foot := top + away * Ladder.GAP
+	foot.y = (at * Vector3(0, from, 0)).y if from >= 0 else land.height(Vector2(foot.x, foot.z))
+	ladders.append(Ladder.new(foot, top.y, away))
+	var here := Vector2(at.origin.x, at.origin.z)
+	var turn := Basis(away.cross(Vector3.UP), Vector3.UP, -away)
+	for s: float in [-.26, .26]:
+		var rail := Transform3D(turn, Vector3(top.x, (foot.y + top.y + 1.0) / 2 - .1, top.z)).translated_local(Vector3(s, 0, 0))
+		_shell(here).box(steel, rail, Vector3(.06, top.y + 1.2 - foot.y, .06), false)
+	var rungs := _detail(here)
+	rungs.casts = false
+	for i in range(1, ceili((top.y - .05 - foot.y) / Ladder.RUNG)):
+		rungs.box(steel, Transform3D(turn, Vector3(top.x, foot.y + i * Ladder.RUNG, top.z)), Vector3(.52, .035, .035), false)
+	rungs.casts = true
+
+
+## A rail round the edge of a floor, through `corners` in the building's own metres. It is open for .45 m
+## either side of each of `gaps`, where ladders come up.
+func _rails(at: Transform3D, corners: Array, gaps := []) -> void:
+	var here := Vector2(at.origin.x, at.origin.z)
+	for i in corners.size():
+		var a: Vector3 = corners[i]
+		var c: Vector3 = corners[(i + 1) % corners.size()]
+		var way := (c - a).normalized()
+		var length := a.distance_to(c)
+		var from := 0.0
+		var pieces := []
+		for g: Vector3 in gaps:
+			var on := (g - a).dot(way)
+			if on > 0 and on < length and (a + way * on).distance_to(g) < .3:
+				pieces.append([from, on - .45])
+				from = on + .45
+		pieces.append([from, length])
+		for p: Array in pieces:
+			if p[1] - p[0] < .1:
+				continue
+			var middle: Vector3 = a + way * (p[0] + p[1]) / 2
+			var turn := Basis(way, Vector3.UP, way.cross(Vector3.UP))
+			for y: float in [.5, 1.0]:
+				_shell(here).box(steel, at * Transform3D(turn, middle + Vector3.UP * y), Vector3(p[1] - p[0], .06, .06))
+			for x: float in [p[0], p[1]]:
+				_detail(here).box(steel, at * Transform3D(turn, a + way * x + Vector3.UP * .5), Vector3(.06, 1.0, .06), false)
+
+
+## The corners of a rail round a floor: a square one `r` metres from the middle, or a round one of `n` parts.
+func _round(r: float, y: float, n := 4) -> Array:
+	var all := []
+	for i in n:
+		var a := TAU * (i + .5) / n
+		all.append(Vector3(cos(a), 0, sin(a)) * r / cos(PI / n) + Vector3.UP * y)
+	return all
+
+
+## A round tower one can climb: a ladder up its side, to a flat top with a rail. `side` is the way the ladder faces.
+func _lookout(x: float, z: float, r: float, high: float, mat: Material, side: Vector3, sides := 20) -> void:
+	_tower(x, z, r, high, mat, sides)
+	var at := _spot(x, z, 0)
+	_ladder(at, side * r + Vector3.UP * high, side)
+	_rails(at, _round(r - .12, high, 24 if r > 4 else 12), [side * (r - .12) + Vector3.UP * high])
+
+
 func _tower(x: float, z: float, r: float, high: float, mat: Material, sides := 20) -> void:
 	_take(Vector2(x, z), Vector2(r, r) * 2)
 	_shell(Vector2(x, z)).cylinder(mat, Transform3D(Basis.IDENTITY, land.on(Vector2(x, z)) + Vector3.UP * (high / 2 - .4)), r, high + .8, true, sides)
@@ -249,8 +320,14 @@ func _town() -> void:
 			n += 1
 	# The church, with a tower that shows from most of the island.
 	var at := _shed(-28, 22, 0, 16, 8.5, 6.5, _plaster[0], 2.4)
-	_part(_shell(Vector2(-28, 22)), _plaster[0], at, Vector3(-10.6, 8, 0), Vector3(4.6, 17, 4.6))
-	_part(_shell(Vector2(-28, 22)), roof, at, Vector3(-10.6, 17.2, 0), Vector3(5.2, 1.4, 5.2))
+	var bells := at.translated_local(Vector3(-10.6, 0, 0))
+	var by := _shell(Vector2(-28, 22))
+	_part(by, _plaster[0], bells, Vector3(0, 6.75, 0), Vector3(4.6, 14.5, 4.6))
+	for c: Vector2 in [Vector2(-2, -2), Vector2(2, -2), Vector2(-2, 2), Vector2(2, 2)]:
+		_part(by, _plaster[0], bells, Vector3(c.x, 15.5, c.y), Vector3(.6, 3, .6))
+	_part(by, roof, bells, Vector3(0, 17.5, 0), Vector3(5.2, 1.0, 5.2))
+	_ladder(bells, Vector3(-2.3, 14, 0), Vector3.LEFT)
+	_rails(bells, _round(2.2, 14), [Vector3(-2.2, 14, 0)])
 	for i in 6:  # market stalls
 		var p := Vector2(16 + (i % 3) * 7.5, 15 + int(i / 3.0) * 7.0)
 		var stall := _spot(p.x, p.y, 0)
@@ -283,6 +360,9 @@ func _harbor() -> void:
 			_part(_shell(here), yellow, at, Vector3(c.x, 8.5, c.y), Vector3(.6, 19, .6))
 		_part(_shell(here), yellow, at, Vector3(0, 18, 4), Vector3(2, 1.6, 34))
 		_part(_shell(here), steel, at, Vector3(0, 15.6, -1), Vector3(3, 2.6, 3))
+		var end := Vector3(1, 18.8, 2.2)
+		_ladder(at, end, Vector3.RIGHT)
+		_rails(at, [Vector3(.95, 18.8, -12.9), Vector3(.95, 18.8, 20.9), Vector3(-.95, 18.8, 20.9), Vector3(-.95, 18.8, -12.9)], [end - Vector3(.05, 0, 0)])
 	_part(_shell(Vector2(10, 330)), concrete, Transform3D(Basis.IDENTITY, Vector3(0, 0, 0)), Vector3(10, -.4, 322), Vector3(5, 3.2, 44))
 
 
@@ -295,8 +375,8 @@ func _farm() -> void:
 	_shed(-236, 236, .3, 22, 12, 5.5, Materials.get_material("wood", Color(.62, .30, .24), .9), 4.5)
 	_shed(-210, 246, .3, 16, 9, 4.5, wood, 4.0)
 	_house(-226, 200, .3, 10, 7.5, 2, brick)
-	_tower(-250, 214, 2.6, 11, steel)
-	_tower(-257, 220, 2.6, 11, steel)
+	_lookout(-250, 214, 2.6, 11, steel, Vector3.RIGHT)
+	_lookout(-257, 220, 2.6, 11, steel, Vector3.BACK)
 	_crates(-218, 224, 6)
 	for i in 14:  # hay
 		var p := Vector2(-190 + (i % 5) * 12, 246 + int(i / 5.0) * 13)
@@ -322,13 +402,18 @@ func _quarry() -> void:
 
 func _radar() -> void:
 	_house(-137, -156, .4, 9, 7, 1, dark_concrete)
-	_tower(-128, -158, 2.2, 9, concrete)
+	_tower(-128, -158, 2.2, 10, concrete)
+	var tower := _spot(-128, -158, 0)
+	_shell(Vector2(-128, -158)).cylinder(steel, tower.translated_local(Vector3.UP * 10.6), 1.4, 1.4)
+	_part(_shell(Vector2(-128, -158)), concrete, tower, Vector3(0, 9.8, 0), Vector3(11, .4, 11))
+	_ladder(tower, Vector3(1.5, 10, 5.5), Vector3.BACK)
+	_rails(tower, _round(5.4, 10), [Vector3(1.5, 10, 5.4)])
 	var ball := SphereMesh.new()
 	ball.radius = 4.6
 	ball.height = 9.2
 	ball.radial_segments = 20
 	ball.rings = 10
-	var up := Transform3D(Basis.IDENTITY, land.on(Vector2(-128, -158)) + Vector3.UP * 12)
+	var up := Transform3D(Basis.IDENTITY, land.on(Vector2(-128, -158)) + Vector3.UP * 15)
 	_shell(Vector2(-128, -158)).mesh(_plaster[0], ball, up)
 	var round := SphereShape3D.new()
 	round.radius = 4.6
@@ -343,21 +428,34 @@ func _airfield() -> void:
 	_house(12, -258, 0, 8, 7, 2, _plaster[2])
 	_tower(56, -262, 3.0, 13, concrete, 8)
 	var top := _spot(56, -262, 0)
-	_part(_shell(Vector2(56, -262)), glass, top, Vector3(0, 14, 0), Vector3(7, 2.2, 7))
-	_part(_shell(Vector2(56, -262)), concrete, top, Vector3(0, 15.4, 0), Vector3(8, .6, 8))
+	var by := _shell(Vector2(56, -262))
+	# A balcony, on it a room with open windows and a door, and its roof.
+	_part(by, concrete, top, Vector3(0, 12.8, 0), Vector3(9, .4, 9))
+	for s: float in [-1.0, 1.0]:
+		for turn: float in [0.0, PI / 2]:
+			var on := top * Transform3D(Basis(Vector3.UP, turn), Vector3.UP * 13)
+			var holes := [[.4, 2.6, .95, 2.3], [3.0, 5.2, .95, 2.3]]
+			if s > 0 and turn == 0.0:
+				holes = [[.4, 1.9, .95, 2.3], [2.2, 3.4, 0.0, 2.3], [3.7, 5.2, .95, 2.3]]
+			_side(by, concrete, on, Vector3(-2.8, 0, s * 2.7), Vector3(2.8, 0, s * 2.7), 2.7, holes, .2)
+	_part(by, concrete, top, Vector3(0, 15.85, 0), Vector3(6.4, .3, 6.4))
+	_ladder(top, Vector3(-2, 13, 4.5), Vector3.BACK)
+	_rails(top, _round(4.4, 13), [Vector3(-2, 13, 4.4)])
+	_ladder(top, Vector3(3.2, 16, 0), Vector3.RIGHT, 13.0)
+	_rails(top, _round(3.1, 16), [Vector3(3.1, 16, 0)])
 	for i in 7:
 		_box_car(-60 + i * 30, -311 + (i % 2) * 3, i * .5, 0, [GREEN, GREY, SAND][i % 3])
 
 
 func _fuel() -> void:
 	for i in 6:
-		_tower(178 + (i % 3) * 15, -96 + int(i / 3.0) * 15, 5.4, 7.5, Materials.get_material("paint", Color(.80, .80, .76), 3.0), 28)
+		_lookout(178 + (i % 3) * 15, -96 + int(i / 3.0) * 15, 5.4, 7.5, Materials.get_material("paint", Color(.80, .80, .76), 3.0), Vector3.FORWARD if i < 3 else Vector3.BACK, 28)
 	for z: float in [-104.0, -88.6]:
 		for y: float in [1.4, 1.9]:
 			_part(_shell(Vector2(193, z)), rust, _spot(193, z, 0), Vector3(0, y, 0), Vector3(48, .3, .3))
 		for i in 7:
 			_part(_detail(Vector2(193, z)), steel, _spot(193, z, 0), Vector3(-22 + i * 7.3, .9, 0), Vector3(.2, 2, .8))
-	_house(172, -76 - 32, 0, 7, 6, 1, brick)
+	_house(160, -104, 0, 7, 6, 1, brick)
 	_box_car(214, -112, .4, 0, ORANGE)
 
 
@@ -366,6 +464,8 @@ func _lighthouse() -> void:
 	_tower(338, -52, 2.2, 25, glass, 12)
 	_part(_shell(Vector2(338, -52)), dark_paint, _spot(338, -52, 0), Vector3(0, 25.3, 0), Vector3(5.4, .7, 5.4))
 	_part(_shell(Vector2(338, -52)), Materials.get_material("paint", RED, 2.0), _spot(338, -52, 0), Vector3(0, 21, 0), Vector3(8, .5, 8))
+	_ladder(_spot(338, -52, 0), Vector3(-4, 21.25, 0), Vector3.LEFT)
+	_rails(_spot(338, -52, 0), _round(3.9, 21.25), [Vector3(-3.9, 21.25, 0)])
 	_house(326, -34, .5, 8, 6.5, 1, _plaster[0])
 
 
