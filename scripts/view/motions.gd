@@ -1,7 +1,8 @@
 class_name Motions
 extends RefCounted
 ## Whole-body recordings of people with a gun, mixed into one pose for one soldier: standing, eight ways of
-## walking, running, sprinting and crouching, turning on the spot, jumping, reloading and being hit.
+## walking, running, sprinting and crouching, turning on the spot, jumping, reloading, throwing, being hit
+## and dying.
 ## They are Mixamo's, which may be in a finished game but not passed on. So models/motions.res is not in the
 ## public repository; without it soldiers move by Moves alone. tools/make_motions.gd says how to make it.
 
@@ -25,6 +26,14 @@ const TUCKED := .7  ## how much of the recorded jump's drawn-up legs is shown
 const STEP_TIME := .26  ## for a standing foot
 const RELOAD_END := .80  ## of the recording; after that they only stand
 const RELOAD_IN := .49  ## when the new magazine is in
+## The recorded throw, in seconds into it: the hand leaves the gun, takes the grenade, pulls the pin, and is
+## drawn back; then it lets go, and is back at the gun.
+const TOSS := [[0.0, .27], [.10, .55], [GrenadeModel.PIN_OUT, .90], [.33, 1.20], [.55, 1.57]]
+const TOSS_AWAY := 1.83
+const TOSS_END := 2.45
+## The recorded deaths: when they stop staggering and drop, and when they are down far enough to go limp.
+const FALLS := {"death from the front": [1.10, 1.65], "death from front headshot": [.93, 1.47], "death from the back": [1.0, 1.47],
+		"death from back headshot": [1.0, 1.50], "death from right": [.90, 1.43], "death from left": [.90, 1.43], "death crouching headshot front": [.73, 1.2]}
 const DOWN := [.34, .87]  ## of a stride: when the left foot comes down, and the right
 
 static var _all := {}  ## name -> Motion
@@ -41,6 +50,7 @@ var knees := [Vector3.FORWARD, Vector3.FORWARD]  ## which way they point
 var gun := Basis.IDENTITY
 var wrists := [Vector3.ZERO, Vector3.ZERO]  ## from their shoulders
 var elbows := [Vector3.DOWN, Vector3.DOWN]
+var thrown := Basis.IDENTITY  ## how a gun would be turned in the hand that throws
 var phase := 0.0  ## of the stride, 0 to 1
 
 var _pose := Pose.new()
@@ -63,6 +73,7 @@ var _landed := 9.0
 var _shock := 0.0  ## how hard the landing was, 0 to 1
 var _sidearm := 0.0
 var _loading := 0.0
+var _tossing := 0.0
 var _loading_at := 0.0
 
 
@@ -117,6 +128,10 @@ static func on() -> bool:
 			_missing = true
 			return false
 		var raw: Dictionary = load(FILE).get_meta("motions")
+		if not raw.has_all(FALLS.keys() + ["toss grenade"]):
+			push_error("models/motions.res is an older one; tools/make_motions.gd says how to make it again")
+			_missing = true
+			return false
 		for name: String in raw:
 			var d: Dictionary = raw[name]
 			var m := Motion.new()
@@ -160,8 +175,9 @@ func stepped(before: float) -> bool:
 
 
 ## Works the pose out anew. `v` is the soldier it is for, `pace` how fast they go over the ground to
-## the right and back, and `reload` how far along the recorded reload is, or -1.
-func step(delta: float, v: SoldierView, pace: Vector2, reload: float) -> void:
+## the right and back, `reload` how far along the recorded reload is, or -1, and `toss` how many seconds into
+## the recorded throw, shown by `tossing`.
+func step(delta: float, v: SoldierView, pace: Vector2, reload: float, toss := 0.0, tossing := 0.0) -> void:
 	var st := v.soldier.state
 	var here := v.global_position
 	var going := v._going
@@ -228,6 +244,9 @@ func step(delta: float, v: SoldierView, pace: Vector2, reload: float) -> void:
 		_pose.blend(_other, give, LEGS)
 	if _loading > 0.0:
 		_pose.mix(_all["reloading"], _loading_at, _smooth(_loading), UPPER)
+	_tossing = tossing
+	if tossing > 0.0:
+		_throw(toss, going, crouch, v._air)
 	if _hit < HIT_TIME * 1.5:
 		_recoil_from_hit(delta)
 	_lay_out(v, st, aim)
@@ -238,6 +257,7 @@ func step(delta: float, v: SoldierView, pace: Vector2, reload: float) -> void:
 	chest = across * chest
 	head = across * head
 	gun = across * gun
+	thrown = across * thrown
 	for i in 2:
 		ankles[i] = across * ankles[i]
 		feet[i] = across * feet[i]
@@ -327,6 +347,90 @@ func _stride(delta: float, pace: Vector2, crouch: float) -> void:
 		_other.mix(use[n], fposmod(phase + use[n].phase, 1.0), shares[n] / total)
 
 
+## The throw. Someone standing steps into it; on the move the chest cannot turn as far away from the legs.
+func _throw(at: float, going: float, crouch: float, air: float) -> void:
+	var m: Motion = _all["toss grenade"]
+	var along := at / m.seconds
+	_other.mix(m, along)
+	var x := clampf(along, 0, 1) * m.last
+	var i := mini(int(x), m.last - 1)
+	var hand := (m.turns[TURNS][i] as Quaternion).slerp(m.turns[TURNS][i + 1], x - i)
+	var stands := (1 - going) * (1 - crouch) * (1 - air)
+	var back := Basis(Vector3.UP, -Basis(_other.turns[HIPS_TURN]).get_euler().y * .6 * (1 - stands))
+	var q := back.get_rotation_quaternion()
+	for k in range(ARM_L, PLACES):
+		_other.at[k] = back * _other.at[k]
+	for k in range(CHEST_TURN, TURNS):
+		_other.turns[k] = q * _other.turns[k]
+	thrown = back * Basis(hand)
+	_pose.blend(_other, _tossing * stands, LEGS)
+	_pose.blend(_other, _tossing, UPPER)
+
+
+## Where in the recorded throw someone is `t` seconds after taking the grenade.
+static func drawn(t: float) -> float:
+	for i in range(1, TOSS.size()):
+		if t < TOSS[i][0]:
+			return remap(t, TOSS[i - 1][0], TOSS[i][0], TOSS[i - 1][1], TOSS[i][1])
+	return TOSS[-1][1] + .03 * sin((t - TOSS[-1][0]) * 2.5)
+
+
+## The recording of a death that suits a push, given in the space of the one who dies.
+static func death(push: Vector3, headshot: bool, crouched: bool) -> String:
+	if absf(push.x) > absf(push.z) * 1.2:
+		return "" if crouched else "death from right" if push.x < 0 else "death from left"
+	if crouched:
+		return "death crouching headshot front" if push.z > 0 else ""
+	if push.z > 0:
+		return "death from front headshot" if headshot else "death from the front"
+	return "death from back headshot" if headshot else "death from the back"
+
+
+## Where the parts of the body are `at` seconds into a recording, as Ragdoll wants them, for someone who
+## stands at the origin.
+static func body(name: String, at: float) -> Dictionary:
+	var m: Motion = _all[name]
+	var p := Pose.new()
+	p.mix(m, at / m.seconds)
+	var hips := Basis(p.turns[HIPS_TURN])
+	var pelvis := Transform3D(hips, (p.at[THIGH_L] + p.at[THIGH_R]) / 2 - hips * (SoldierBody.HIP * Vector3(0, 1, 1)))
+	var torso := Transform3D(_chest(p), pelvis * Vector3(0, .08, 0))
+	var out := {"pelvis": pelvis, "torso": torso, "head": Transform3D(Basis(p.turns[HEAD_TURN]), torso * SoldierBody.NECK)}
+	for i in 2:
+		var s: String = "_l" if i == 0 else "_r"
+		var side := Vector3(-1 if i == 0 else 1, 1, 1)
+		var leg := SoldierBody.reach(pelvis * (SoldierBody.HIP * side), _ankle(p, i), _knee(p, i), SoldierBody.THIGH, SoldierBody.SHIN)
+		var foot := Basis(p.turns[FOOT_TURN_L + i])
+		var shoulder: Vector3 = torso * (SoldierBody.SHOULDER * side)
+		var arm := SoldierBody.reach(shoulder, shoulder + p.at[HAND_L + i] - p.at[ARM_L + i], _elbow(p, i), SoldierBody.UPPER_ARM, SoldierBody.FOREARM)
+		out["thigh" + s] = leg[0]
+		out["shin" + s] = leg[1]
+		out["foot" + s] = Transform3D(foot, leg[1] * Vector3(0, -SoldierBody.SHIN, 0) - foot * SoldierBody.ANKLE)
+		out["upper_arm" + s] = arm[0]
+		out["forearm" + s] = arm[1]
+	return out
+
+
+## The chest leans as the line from the hips to the shoulders does, and turns as the ribs do.
+static func _chest(p: Pose) -> Basis:
+	var turned := Basis(p.turns[CHEST_TURN])
+	var line := ((p.at[ARM_L] + p.at[ARM_R]) / 2).normalized()
+	return Basis(Quaternion(turned * Vector3(0, .3979, .071).normalized(), line)) * turned
+
+
+static func _ankle(p: Pose, i: int) -> Vector3:
+	return p.at[FOOT_L + i] + Basis(p.turns[HIPS_TURN]).x * (.013 if i else -.013)
+
+
+static func _knee(p: Pose, i: int) -> Vector3:
+	var ahead := Basis(p.turns[FOOT_TURN_L + i]) * Vector3.FORWARD + Basis(p.turns[HIPS_TURN]) * Vector3.FORWARD
+	return p.at[SHIN_L + i] - (p.at[THIGH_L + i] + p.at[FOOT_L + i]) / 2 + ahead * .04
+
+
+static func _elbow(p: Pose, i: int) -> Vector3:
+	return p.at[FORE_L + i] - (p.at[ARM_L + i] + p.at[HAND_L + i]) / 2
+
+
 ## Being hit throws the chest and arms about, on top of whatever they do.
 func _recoil_from_hit(delta: float) -> void:
 	var m: Motion = _all["hit reaction"]
@@ -347,23 +451,21 @@ func _lay_out(v: SoldierView, st: PlayerState, aim: float) -> void:
 	var hips := Basis(_pose.turns[HIPS_TURN])
 	pelvis.basis = Basis(Vector3.UP, twist * .25) * hips
 	pelvis.origin = (_pose.at[THIGH_L] + _pose.at[THIGH_R]) / 2 - pelvis.basis * (SoldierBody.HIP * Vector3(0, 1, 1))
-	# The chest leans as the line from the hips to the shoulders does, and turns as the ribs do.
-	chest = Basis(_pose.turns[CHEST_TURN])
-	var line := ((_pose.at[ARM_L] + _pose.at[ARM_R]) / 2).normalized()
-	chest = Basis(Quaternion(chest * Vector3(0, .3979, .071).normalized(), line)) * chest
+	chest = _chest(_pose)
 	chest = Moves.turned(Vector3(v._tilt.y, 0, -v._tilt.x)) * chest
 	chest = turned * Basis(Vector3.RIGHT, st.pitch * .45 + v._recoil * .03) * chest
 	var ahead := turned * Basis(Vector3.RIGHT, st.pitch)
 	head = turned * Basis(Vector3.RIGHT, st.pitch * .8) * Basis(_pose.turns[HEAD_TURN])
-	head = head.orthonormalized().slerp(ahead * Basis(Vector3.BACK, -.12 * aim), (.5 + .3 * aim) * (1 - .6 * _loading))
+	head = head.orthonormalized().slerp(ahead * Basis(Vector3.BACK, -.12 * aim), (.5 + .3 * aim) * (1 - .6 * maxf(_loading, _tossing)))
 	var arms := turned * Basis(Vector3.RIGHT, st.pitch * .9)
 	gun = (arms * Basis(_pose.turns[GUN_TURN])).orthonormalized()
+	thrown = (arms * thrown).orthonormalized()
 	for i in 2:
 		wrists[i] = arms * (_pose.at[HAND_L + i] - _pose.at[ARM_L + i])
-		elbows[i] = arms * (_pose.at[FORE_L + i] - (_pose.at[ARM_L + i] + _pose.at[HAND_L + i]) / 2) + Vector3(0, -.03, 0)
-		ankles[i] = _pose.at[FOOT_L + i] + hips.x * (.013 if i else -.013)
+		elbows[i] = arms * _elbow(_pose, i) + Vector3(0, -.03, 0)
+		ankles[i] = _ankle(_pose, i)
 		feet[i] = Basis(_pose.turns[FOOT_TURN_L + i])
-		knees[i] = _pose.at[SHIN_L + i] - (_pose.at[THIGH_L + i] + _pose.at[FOOT_L + i]) / 2 + (feet[i] * Vector3.FORWARD + hips * Vector3.FORWARD) * .04
+		knees[i] = _knee(_pose, i)
 
 
 ## A standing foot stays where it is until it is too far from where it should be, and then steps there.

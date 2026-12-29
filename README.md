@@ -62,11 +62,11 @@ Z lies down and gets up again; C goes from lying to crouching; Space and Shift g
 
 ## How soldiers move
 
-`Motions` (`scripts/view/motions.gd`) mixes whole-body recordings of people with a gun, from Mixamo: standing, eight ways of walking, running, sprinting and crouching, turning on the spot, jumping, landing, reloading and being hit. Mixamo allows them in a finished game but not passing them on, so they are **not in this public repository**: `models/motions.res` is ignored by git, and must stay so. Without it, or with `recorded_soldiers` set to `false` under `feedback` in the tuning file, soldiers move as described under `Moves` below. `tools/make_motions.gd` says which packs to download and makes the file:
+`Motions` (`scripts/view/motions.gd`) mixes whole-body recordings of people with a gun, from Mixamo: standing, eight ways of walking, running, sprinting and crouching, turning on the spot, jumping, landing, reloading, throwing a grenade, being hit and dying. Mixamo allows them in a finished game but not passing them on, so they are **not in this public repository**: `models/motions.res` is ignored by git, and must stay so. A file made before the throw and the deaths were added is refused with an error, and has to be made again. Without it, or with `recorded_soldiers` set to `false` under `feedback` in the tuning file, soldiers move as described under `Moves` below. `tools/make_motions.gd` says which packs to download and makes the file:
 
     godot --headless --path . res://tools/make_motions.tscn -- <folder with the packs>
 
-- `SoldierView._share_out` says how much of the body follows `Motions`. Lying down, sliding, climbing, throws, the rocket launcher and loading a pistol or single shells do not; they stay as they are worked out in `SoldierView`, and one runs into the other.
+- `SoldierView._share_out` says how much of the body follows `Motions`. Lying down, sliding, climbing, the rocket launcher and loading a pistol or single shells do not; they stay as they are worked out in `SoldierView`, and one runs into the other.
 - The legs are set apart from where the soldier looks: they turn after him when he runs, and in quarter turns when he stands. A stride goes as fast as the ground passes, and standing feet stay where they are.
 - Nobody recorded held a real gun. It is put in the right hand, turned as that hand has turned since the recording of someone aiming. Aimed or fired it points exactly where the soldier looks. `RELOAD_IN` ties the recorded reload to `WeaponStats.loaded_at`.
 - A soldier who is hurt and lives flinches. The host tells everyone (`flinched`). It is only for show: it changes neither aim nor where bullets hit.
@@ -83,8 +83,10 @@ Z lies down and gets up again; C goes from lying to crouching; Space and Shift g
 
 ## Throws and deaths
 
-- A throw is a few poses in time (`DRAW` and `SWING` in `FirstPersonView`, and in `SoldierView` for everyone else), joined by `KeyPoses`. The rules let the grenade go `release_s` into the swing, so if that number changes, the pose at that time must change too.
-- `Ragdoll` takes over a body at death. The muscles hold for a moment, then the knees give and the body falls the way it was moving and was pushed; `Ragdoll.blow` says how hard each kind of kill pushes. It is only for show: nothing in the rules reads it, and every computer works out its own. After dying, the player's view rides in the head of one that is not drawn.
+- The recorded throw (`toss grenade`) was right-handed. `make_motions` turns it round, since here the left hand throws. `Motions.TOSS` ties it to the times in the rules: the pin, how long the grenade is held, and `release_s`.
+- Someone shot or struck on their feet staggers and drops as in one of six recorded deaths (one is also mirrored), picked by `Motions.death` from where the blow came from, whether it hit the head and whether they crouched. `Ragdoll` follows it, a little faster than life, and goes limp on the way down (`Motions.FALLS`), or sooner when something is in the way or the floor ends. Someone running, sliding, in the air, lying down or blown up goes limp at once, as below.
+- Lying down, with a launcher, or without the recordings, a throw is a few poses in time (`DRAW` and `SWING` in `FirstPersonView`, and in `SoldierView` for everyone else), joined by `KeyPoses`. The rules let the grenade go `release_s` into the swing, so if that number changes, the pose at that time must change too.
+- `Ragdoll` takes over a body at death. Without a recording the muscles hold for a moment, then the knees give and the body falls the way it was moving and was pushed; `Ragdoll.blow` says how hard each kind of kill pushes. It is only for show: nothing in the rules reads it, and every computer works out its own. After dying, the player's view rides in the head of one that is not drawn.
 
 ## Levels
 

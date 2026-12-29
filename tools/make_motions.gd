@@ -11,7 +11,7 @@ extends Node
 ## are in metres of our soldier and without the way covered; the arms are measured from the hips.
 
 const BONES := ["Hips", "LeftUpLeg", "RightUpLeg", "LeftLeg", "RightLeg", "LeftFoot", "RightFoot", "LeftArm", "RightArm", "LeftForeArm", "RightForeArm", "LeftHand", "RightHand"]
-const TURNED := ["Hips", "LeftFoot", "RightFoot", "Spine2", "Head", "RightHand"]
+const TURNED := ["Hips", "LeftFoot", "RightFoot", "Spine2", "Head", "RightHand", "LeftHand"]
 const FLIP := Basis(Vector3(-1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, -1))  ## they face +z
 const LEG := .888  ## their leg, hip to ankle
 const FOOT := .0873  ## and their ankle's height above the ground
@@ -20,7 +20,11 @@ const WAYS := ["forward", "forward left", "left", "backward left", "backward", "
 const RIFLE := ["idle", "idle aiming", "idle crouching", "idle crouching aiming", "turn 90 left", "turn 90 right",
 		"crouching turn 90 left", "crouching turn 90 right", "jump up", "jump loop", "jump down"]
 const BASIC := ["reloading", "hit reaction"]
+const THROW := "toss grenade"
+const FALLS := ["death from the front", "death from front headshot", "death from the back", "death from back headshot",
+		"death from right", "death crouching headshot front"]  ## these keep the way covered
 const PISTOL := ["pistol idle", "pistol run"]
+const PAIRS := [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]  ## of BONES, left and right
 
 
 func _ready() -> void:
@@ -34,6 +38,7 @@ func _ready() -> void:
 	for gait: String in ["walk ", "run ", "sprint ", "walk crouching "]:
 		for way: String in WAYS:
 			rifle.append(gait + way)
+	rifle.append_array(FALLS)
 	var out := {}
 	# No gun was recorded. In the first pose of these the right hand holds one straight ahead.
 	for pack: Array in [["Pro Rifle Pack", rifle, "idle aiming"], ["Basic Shooter Pack", BASIC, "rifle aiming idle"], ["Pistol_Handgun Locomotion Pack", PISTOL, "pistol idle"]]:
@@ -48,7 +53,16 @@ func _ready() -> void:
 			if d.is_empty():
 				get_tree().quit(1)
 				return
+			if name not in FALLS:
+				d.turns.resize(Motions.TURNS)
 			out[name] = d
+		if pack[0] == "Basic Shooter Pack":  # recorded right-handed, and here the left hand throws
+			var d := _read("%s/%s/%s.fbx" % [root, pack[0], THROW], back)
+			if d.is_empty():
+				get_tree().quit(1)
+				return
+			out[THROW] = _mirrored(d)
+	out["death from left"] = _mirrored(out["death from right"])
 	var res := Resource.new()
 	res.set_meta("motions", out)
 	var failed := ResourceSaver.save(res, Motions.FILE, ResourceSaver.FLAG_COMPRESS)
@@ -99,9 +113,15 @@ func _read(path: String, back: Quaternion) -> Dictionary:
 				turn *= back
 			turns[i].append(Vector4(turn.x, turn.y, turn.z, turn.w))
 	scene.free()
+	# The left hand turns as the gun it holds on to does, which at first points straight ahead.
+	var other := turns[6][0]
+	var undo := Quaternion(other.x, other.y, other.z, other.w).inverse()
+	for k in n:
+		var turn := Quaternion(turns[6][k].x, turns[6][k].y, turns[6][k].z, turns[6][k].w) * undo
+		turns[6][k] = Vector4(turn.x, turn.y, turn.z, turn.w)
 
 	var way := (places[0][-1] - places[0][0]) * Vector3(1, 0, 1)
-	if way.length() < .5:  # stays where it is
+	if way.length() < .5 or path.get_file().get_basename() in FALLS + [THROW]:  # stays where it is, or its way is wanted
 		way = Vector3.ZERO
 	for k in n:
 		var hips := places[0][k]
@@ -116,3 +136,20 @@ func _read(path: String, back: Quaternion) -> Dictionary:
 	for k in n - 1:
 		wave += Vector2.from_angle(-TAU * k / (n - 1)) * (places[5][k].y - places[6][k].y)
 	return {"seconds": a.length, "stride": way.length() * SCALE, "phase": -wave.angle() / TAU, "places": places, "turns": turns}
+
+
+## The same done the other way round. The gun's turn is then that of the hand that did not hold it by the
+## grip, and what the other one held comes last, beyond Motions.TURNS.
+func _mirrored(d: Dictionary) -> Dictionary:
+	var out := d.duplicate(true)
+	for i in range(0, PAIRS.size(), 2):
+		out.places[PAIRS[i]] = d.places[PAIRS[i + 1]].duplicate()
+		out.places[PAIRS[i + 1]] = d.places[PAIRS[i]].duplicate()
+	out.turns = [d.turns[0], d.turns[2], d.turns[1], d.turns[3], d.turns[4], d.turns[6], d.turns[5]].map(func(row: PackedVector4Array) -> PackedVector4Array: return row.duplicate())
+	for row: PackedVector3Array in out.places:
+		for k in row.size():
+			row[k].x *= -1
+	for row: PackedVector4Array in out.turns:
+		for k in row.size():
+			row[k] = Vector4(row[k].x, -row[k].y, -row[k].z, row[k].w)
+	return out

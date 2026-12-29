@@ -80,6 +80,8 @@ var _blow := []  ## what killed them, see Ragdoll.blow
 var _toss := 0.0  ## 1 while the left hand is off the gun for a throw
 var _toss_pose := [Vector3.ZERO, Vector3.ZERO, Vector3.DOWN, Vector3.ZERO]  ## as in DRAW
 var _toss_from := []  ## the pose the swing set off from
+var _toss_at := 0.0  ## seconds into the recorded throw
+var _toss_drawn := 0.0  ## and where in it the swing set off
 var _toss_act := PlayerState.Act.NONE
 var _body_yaw := 0.0
 var _enemy := false
@@ -228,6 +230,9 @@ func _fall() -> void:
 	_fallen = Ragdoll.new()
 	add_child(_fallen)
 	_fallen.start(from, soldier.velocity)
+	var st := soldier.state
+	if _climb < .01 and _slid < .1 and _prone < .01 and st.on_floor:
+		_fallen.stood(_root.global_transform, st.crouch_amount > .5)
 	if _blow:
 		_fallen.hit.callv(_blow)
 	_blow = []
@@ -328,7 +333,7 @@ func _process(delta: float) -> void:
 	var before := _motions.phase if _acted > .5 else _moves.phase
 	_stride(delta, Vector2(local.x, local.z))
 	if _acted > 0.0:
-		_motions.step(delta, self, _pace, _recorded_reload())
+		_motions.step(delta, self, _pace, _recorded_reload(), _recorded_toss(), _smooth(_toss))
 	else:
 		_motions.leave()
 	if (st.on_floor and st.move != PlayerState.Move.SLIDE or st.move == PlayerState.Move.WALL) and speed > 2.6 and (_motions.stepped(before) if _acted > .5 else _moves.landed(before)):
@@ -396,14 +401,14 @@ func _process(delta: float) -> void:
 	_hold(delta, left, right, chest)
 
 
-## How far Motions has the say. Lying down, sliding and climbing are not in it, and throws, launchers
+## How far Motions has the say. Lying down, sliding and climbing are not in it, and launchers
 ## and loading a pistol or single shells are not for the arms. Those stay as they are worked out here.
 func _share_out(delta: float) -> void:
 	_acted = (1 - _prone) * (1 - _climb) * (1 - _slid) if Motions.on() else 0.0
 	_acted = 0.0 if _acted < .01 else 1.0 if _acted > .99 else _acted
 	var knows := not rifle.launcher and not (soldier.state.reloading() and (rifle.pistol or rifle.by_shell))
 	_handled = move_toward(_handled, 1.0 if knows else 0.0, delta / .18)
-	_acted_arms = _acted * _smooth(_handled) * (1 - _smooth(_toss))
+	_acted_arms = _acted * _smooth(_handled)
 
 
 ## How far along the recorded reload they are, or -1. The rules say when the magazine is in.
@@ -416,6 +421,19 @@ func _recorded_reload() -> float:
 	return remap(t, 0, loaded, 0, Motions.RELOAD_IN) if t < loaded else remap(t, loaded, st.reload_total, Motions.RELOAD_IN, Motions.RELOAD_END)
 
 
+## How many seconds into the recorded throw they are. The rules say when the grenade is let go.
+func _recorded_toss() -> float:
+	var st := soldier.state
+	var t := st.action_time()
+	if st.action == PlayerState.Act.COOK:
+		_toss_at = Motions.drawn(t)
+		_toss_drawn = _toss_at
+	elif st.action == PlayerState.Act.THROW:
+		var away := GrenadeModel.release_at()
+		_toss_at = remap(t, 0, away, _toss_drawn, Motions.TOSS_AWAY) if t < away else remap(t, away, st.action_total, Motions.TOSS_AWAY, Motions.TOSS_END)
+	return _toss_at
+
+
 func _from_empty() -> bool:
 	return absf(soldier.state.reload_total - soldier.weapon.reload_empty_time) < .02 and not rifle.by_shell
 
@@ -424,7 +442,7 @@ func _from_empty() -> bool:
 ## soldier looks, with the eye behind the sights.
 func _hand_gun(chest: Transform3D) -> void:
 	var st := soldier.state
-	var steady := maxf(_smooth(_aim), 1 - smoothstep(.35, .6, _since_shot)) * (1 - _smooth(_tuck))
+	var steady := maxf(_smooth(_aim), 1 - smoothstep(.35, .6, _since_shot)) * (1 - _smooth(_tuck)) * (1 - _smooth(_toss))
 	var ahead := Basis(Vector3.UP, angle_difference(_body_yaw, st.yaw)) * Basis(Vector3.RIGHT, st.pitch)
 	var turn := _motions.gun.slerp(ahead, steady)
 	var grip := HandModel.place(rifle.right_hold, false).scaled_local(Vector3.ONE * HandModel.SIZE) * HandModel.WRIST
@@ -432,7 +450,7 @@ func _hand_gun(chest: Transform3D) -> void:
 	if _aim > .01:
 		var eye := chest * _head.transform * Vector3(0, .125, -.10)
 		var aside := eye - (at + turn * Vector3(rifle.sight_x, rifle.sight_y, 0))
-		at += (aside - turn.z * aside.dot(turn.z)) * _smooth(_aim) * .85 * (1 - _smooth(_tuck))
+		at += (aside - turn.z * aside.dot(turn.z)) * _smooth(_aim) * .85 * (1 - _smooth(_tuck)) * (1 - _smooth(_toss))
 	rifle.basis = rifle.basis.orthonormalized().slerp(turn, _acted_arms)
 	rifle.position = rifle.position.lerp(at, _acted_arms)
 
@@ -747,6 +765,11 @@ func _hold(delta: float, left: Vector3, right: Vector3, chest: Transform3D) -> v
 		var released := 0.0 if soldier.holds_grenade() else smoothstep(0, .06, st.action_time() - GrenadeModel.release_at()) if st.action == PlayerState.Act.THROW else 1.0
 		hands[0].take(HandModel.opened(grip, released))
 		var share := _smooth(_toss)
+		if _acted_arms > 0.0:  # the hand is turned as if it held a gun by the grip
+			var turn: Basis = _motions.thrown * HandModel.place(rifle.right_hold, true).basis
+			var wrist: Vector3 = left + _motions.wrists[0]
+			var recorded := Transform3D(turn.scaled(Vector3.ONE * HandModel.SIZE), wrist - turn * HandModel.WRIST * HandModel.SIZE)
+			at = (at * hands[0].transform).interpolate_with(recorded, _acted_arms) * hands[0].transform.affine_inverse()
 		hands[0].transform = on_gun.interpolate_with(at * hands[0].transform, share)
 		elbow = Vector3(-.6, -1, .1).lerp(_toss_pose[2], share)
 		_grenade.transform = hands[0].transform.orthonormalized() * HandModel.place(grip, true).affine_inverse()

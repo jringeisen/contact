@@ -1,6 +1,7 @@
 extends Node3D
 ## Lets many bodies fall, killed in every way, and checks how they end up: lying down, at rest,
-## above the ground, in one piece and with no joint bent the wrong way.
+## above the ground, in one piece and with no joint bent the wrong way. Those who were on their feet fall
+## as recorded where there are recordings, so it also counts how many of them did.
 ## Run: godot --headless --fixed-fps 60 --path . res://tests/falls.tscn [-- how many of each]
 
 const WAYS := ["shot", "head", "melee", "grenade"]
@@ -29,20 +30,24 @@ func _ready() -> void:
 	add_child(ground)
 	var kinds := []
 	for how: String in WAYS:
-		for pose: String in ["standing", "crouching", "running", "lying"]:
+		for pose: String in ["standing", "crouching", "running", "lying", "acted", "acted low"]:
 			kinds.append([how, pose])
 	var all := []
+	var acted := 0
 	for k in kinds.size():
 		for i in each:
-			var feet := Vector3(k * 8 - 48, 0, i * 8 - each * 4)
+			var feet := Vector3(k * 8 - 92, 0, i * 8 - each * 4)
 			var yaw := randf() * TAU
 			var r := Ragdoll.new()
 			add_child(r)
-			r.start(Ragdoll.standing(feet, yaw, 1.0 if kinds[k][1] == "crouching" else 0.0, Basis(Vector3.UP, yaw) * Vector3(0, 0, Soldier.LIE_LENGTH) if kinds[k][1] == "lying" else Vector3.ZERO), Basis(Vector3.UP, yaw) * Vector3(0, 0, -7) if kinds[k][1] == "running" else Vector3.ZERO)
+			r.start(Ragdoll.standing(feet, yaw, 1.0 if kinds[k][1] in ["crouching", "acted low"] else 0.0, Basis(Vector3.UP, yaw) * Vector3(0, 0, Soldier.LIE_LENGTH) if kinds[k][1] == "lying" else Vector3.ZERO), Basis(Vector3.UP, yaw) * Vector3(0, 0, -7) if kinds[k][1] == "running" else Vector3.ZERO)
+			if kinds[k][1].begins_with("acted"):
+				r.stood(Transform3D(Basis(Vector3.UP, yaw), feet), kinds[k][1] == "acted low")
 			var way := Vector3.FORWARD.rotated(Vector3.UP, randf() * TAU)
 			var push: Vector3 = way * {"shot": 1.7, "head": 1.7, "melee": 2.6, "grenade": 4.0}[kinds[k][0]]
 			r.hit(push, kinds[k][0], feet - way * 1.5)
 			all.append([k, r])
+			acted += int(r.acting != "")
 	var bent := 0.0
 	var apart := 0.0
 	var low := 9.0
@@ -57,6 +62,10 @@ func _ready() -> void:
 				apart = maxf(apart, (b["thigh" + s].transform * Vector3(0, -SoldierBody.THIGH, 0)).distance_to(b["shin" + s].position))
 				apart = maxf(apart, (b.torso.transform * (SoldierBody.SHOULDER * Vector3(-1 if s == "_l" else 1, 1, 1))).distance_to(b["upper_arm" + s].position))
 			low = minf(low, (b.pelvis.transform * Vector3(0, -.03, 0)).y)
+	if Motions.on():
+		check(acted > each * 3, "%d bodies fall as recorded" % acted)
+	else:
+		print("     no recordings here, so nobody falls as recorded")
 	var total_up := 0
 	for k in kinds.size():
 		var up := []
