@@ -14,6 +14,7 @@ const BUNDLE := "game.contact.prototype"
 ## What an update must be signed as: this game, by Jon's Apple developer account (Developer ID).
 const SIGNED := "=identifier \"%s\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = W74PSFSXZH" % BUNDLE
 const WORK := ".contact-update"  ## folder beside the app: the download, the new app, then the old one until the next start
+const MARK := "com.apple.quarantine"  ## what macOS puts on a fresh download
 const PATIENCE := 45  ## seconds of almost nothing arriving before a download is given up
 const LOOK_AGAIN := 600.0  ## seconds between looks
 ## Waits for this copy to close, then opens the app. $0 is the process, $1 the app, $2 what to tell the player.
@@ -249,7 +250,10 @@ func open_installed() -> void:
 	if there.is_empty():
 		failed.emit("Contact is no longer in the Applications folder.")
 		return
-	if (await _do("/usr/bin/codesign", ["--verify", "--deep", "--strict", "-R", SIGNED, there.app]))[0] == 0:
+	# Only touch the installed app if it has the mark. From an unsigned test build, macOS refuses
+	# that and warns the player that Contact was prevented from modifying apps.
+	if (await _do("/usr/bin/xattr", ["-p", MARK, there.app]))[0] == 0 \
+			and (await _do("/usr/bin/codesign", ["--verify", "--deep", "--strict", "-R", SIGNED, there.app]))[0] == 0:
 		await _open_normally(there.app)
 	_reopen(there.app, "")
 
@@ -257,7 +261,7 @@ func open_installed() -> void:
 ## Takes off the mark of a fresh download, for which macOS would run it from a hidden place
 ## again. The player has already told macOS to open this app, or its signature was checked.
 func _open_normally(what: String) -> void:
-	await _do("/usr/bin/xattr", ["-dr", "com.apple.quarantine", what])
+	await _do("/usr/bin/xattr", ["-dr", MARK, what])
 
 
 # --- Tools --------------------------------------------------------------------

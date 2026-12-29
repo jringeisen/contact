@@ -8,6 +8,8 @@ extends Node
 class Pretend extends "res://scripts/updates.gd":
 	var genuine := true  ## what codesign says
 	var open_now := false  ## what pgrep says
+	var marked := false  ## whether apps have the mark of a fresh download
+	var unmarked := []  ## the apps it was taken off
 	var reopened := []
 
 	func _run(program: String, args: Array) -> Array:
@@ -21,6 +23,10 @@ class Pretend extends "res://scripts/updates.gd":
 			"PlistBuddy":
 				var text := FileAccess.get_file_as_string(args[-1])
 				return [0 if text else 1, text]
+			"xattr":
+				if args[0] == "-p":
+					return [0 if marked else 1, ""]
+				unmarked.append(args[-1])
 			"pgrep":
 				return [0 if open_now else 1, ""]
 		return [0, ""]
@@ -244,7 +250,14 @@ func moving() -> void:
 	u = fresh("Downloads")
 	put_app(to, "0.2.0")
 	await u.open_installed()
-	check(u.reopened == [to, ""], "opens the one that is already there")
+	check(u.reopened == [to, ""] and u.unmarked.is_empty(), "opens the one that is already there, without touching it")
+	u.marked = true
+	await u.open_installed()
+	check(u.unmarked == [to], "takes the mark of a fresh download off it if there is one")
+	u.unmarked.clear()
+	u.genuine = false
+	await u.open_installed()
+	check(u.unmarked.is_empty(), "but not if Jon did not sign it")
 	await done(u)
 	u = fresh("Downloads")
 	u.homes[0] = "/proc/Applications"  # a folder this account may not change
