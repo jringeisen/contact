@@ -28,6 +28,9 @@ func setup(p_match: Match, s: Soldier, p_input: LocalInput) -> void:
 			other.fired.connect(func(from: Vector3, _hits: Array) -> void:
 				if from.distance_to(soldier.eye()) < other.weapon.ping_radius:
 					pings[other] = [from, 0.0])
+	game.waded.connect(func(s: Soldier, loud: bool) -> void:
+		if loud and s.state.team != soldier.state.team and s.global_position.distance_to(soldier.global_position) < Tuning.rounds().wade_heard_m:
+			pings[s] = [s.global_position, 0.0])
 	game.killed.connect(func(victim: Soldier, _k: Soldier, _h: bool, _how: String) -> void: pings.erase(victim))
 
 
@@ -44,6 +47,7 @@ func _ready() -> void:
 	var plan := Plan.new()
 	plan.half = _half
 	plan.shapes = _footprints()
+	plan.pools = game.level.pools
 	_picture.add_child(plan)
 
 
@@ -81,12 +85,15 @@ func _footprints() -> Array:
 class Plan extends Control:
 	var half: Vector2  ## of the level, in metres
 	var shapes := []
+	var pools: Array[Rect2] = []
 
 	func _draw() -> void:
 		var middle := (half + Vector2.ONE * BORDER) * PX_PER_M
 		var ground := half * PX_PER_M
 		draw_rect(Rect2(Vector2.ZERO, middle * 2), Color(.06, .07, .08))
 		draw_rect(Rect2(middle - ground, ground * 2), Color(.20, .22, .235))
+		for r in pools:
+			draw_rect(Rect2(middle + r.position * PX_PER_M, r.size * PX_PER_M), Color(.13, .25, .31))
 		for s: Array in shapes:
 			draw_colored_polygon(s[0], Color(.36, .39, .41) if s[1] < 1.7 else Color(.58, .61, .62))
 

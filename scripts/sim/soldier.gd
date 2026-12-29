@@ -106,6 +106,12 @@ func eye() -> Vector3:
 	return global_position + Vector3.UP * eye_height()
 
 
+## How far they stand in water, from 0 to 1 at the thighs. Jumping up in it, one is no freer until clear of it.
+func wading() -> float:
+	var deep: float = game.level.water - global_position.y
+	return clampf(deep / .6, 0.0, 1.0) if state.on_floor else float(deep > 0.0)
+
+
 ## Whether bullets meet a body on the ground rather than one that stands or crouches.
 func lying() -> bool:
 	return state.prone_amount > .5

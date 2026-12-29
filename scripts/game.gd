@@ -210,6 +210,8 @@ func _begin(info: Dictionary) -> void:
 	effects = Effects.new()
 	_round.add_child(effects)
 	effects.marks.use(level)
+	if level.water > -INF:
+		effects.wet(level)
 
 	_earned = 0
 	for r: Dictionary in info.roster:
@@ -258,6 +260,8 @@ func _begin(info: Dictionary) -> void:
 		if g.thrower == player and Shop.throw_price(g.kind):
 			hud.spend(Shop.grenade(g.kind).name, Profile.pay_throw(g.kind))
 			_hand_over())  # there may be no money left for the next one
+	current.waded.connect(func(s: Soldier, loud: bool) -> void:
+		effects.splash(s.global_position, 1.0 if loud else .4, false))
 	current.smoke_began.connect(func(s: Smoke) -> void:
 		effects.show_smoke(s, current)
 		Sfx.play_at("smoke", s.at, 0, 30))
@@ -401,6 +405,10 @@ func _connect_session() -> void:
 
 func _on_fired(from: Vector3, hits: Array, s: Soldier) -> void:
 	for h: Dictionary in hits:
+		if h.point.y < level.water and from.y > level.water:  # the water stops the eye, not the bullet
+			effects.splash(from.lerp(h.point, (from.y - level.water) / (from.y - h.point.y)), .5, h == hits[0])
+			if h.kind != "body":
+				continue
 		effects.impact(h.point, h.normal, h.kind, true, h == hits[0])
 	var gun := s.weapon
 	var quiet := gun.heard_from < WeaponStats.HEARD_FROM
@@ -428,6 +436,8 @@ func _on_exploded(at: Vector3, size := 1.0) -> void:
 	var d := at.distance_to(player.eye())
 	Sfx.play_at("explosion", at, 4, 90 * size, 1.0 / size)
 	view.blast(d / size)
+	if at.y < level.water + .6:
+		effects.splash(at, 5.0 * size)
 
 
 func _near_miss(from: Vector3, to: Vector3) -> void:

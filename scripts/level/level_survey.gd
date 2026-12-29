@@ -93,7 +93,7 @@ func _measure(tree: SceneTree, space: PhysicsDirectSpaceState3D, map: RID) -> bo
 			if Vector2(at.x - x, at.z - z + STEP).length() > .5 or at.y > .5:
 				continue
 			var s := Spot.new()
-			s.at = Vector3(at.x, 0.05, at.z)
+			s.at = Vector3(at.x, _ground(at.y), at.z)
 			for i in 8:
 				var hit: Dictionary = cast.call(s.at + Vector3.UP * LOW, direction(i) * 1.2)
 				if hit.is_empty():
@@ -148,13 +148,18 @@ func _find_way(map: RID, cast: Callable, at: Vector3, dir: Vector3, gap: float) 
 			return
 	var stand := NavigationServer3D.map_get_closest_point(map, top.position + dir * .5)
 	if absf(stand.y - top.position.y) < .35 and Vector2(stand.x - top.position.x, stand.z - top.position.z).length() < 1.1:
-		_add_way(at, stand, Link.THRUST if up > 2.3 else Link.CLIMB)
+		_add_way(at, stand, Link.THRUST if up > (2.3 if at.y > _level.water else 1.6) else Link.CLIMB)  # one jumps less high out of water
 		if _add_way(stand, at, Link.DROP) and up > 1.5:
 			roofs.append(stand)
 	elif up < 1.3:
 		var far := NavigationServer3D.map_get_closest_point(map, at + dir * (gap + 1.3))
-		if far.y < .4 and (far - at).dot(dir) > gap + .6 and absf((far - at).cross(dir).y) < .5:
-			_add_way(at, Vector3(far.x, .05, far.z), Link.VAULT)
+		if far.y < at.y + .35 and (far - at).dot(dir) > gap + .6 and absf((far - at).cross(dir).y) < .5:
+			_add_way(at, Vector3(far.x, _ground(far.y), far.z), Link.VAULT)
+
+
+## Just above the ground, which is at 0 unless it is flooded. `y` is from the ways for bots, a little too high.
+func _ground(y: float) -> float:
+	return .05 if y > -.25 else maxf(y - .2, _level.low + .05)
 
 
 func _find_ladders(map: RID) -> void:
@@ -188,7 +193,7 @@ func _add_way(from: Vector3, to: Vector3, kind: Link) -> bool:
 ## Places with something tall at one side, spread over the whole level.
 func _pick_spawns(tree: SceneTree, cast: Callable) -> bool:
 	for s in spots:
-		if s.tall == 0 or spawn_spots.any(func(o: Spot) -> bool: return o.at.distance_to(s.at) < 4.5):
+		if s.tall == 0 or s.at.y < _level.water or spawn_spots.any(func(o: Spot) -> bool: return o.at.distance_to(s.at) < 4.5):
 			continue
 		var best := -1.0
 		for i in 8:

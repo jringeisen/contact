@@ -30,9 +30,9 @@ var _mine := {}  ## plain material -> the one drawn
 var _from_above := {}  ## the same for floors
 
 
-static func make(id: String, half: Vector2) -> ScannedArea:
+static func make(id: String, half: Vector2, low := 0.0) -> ScannedArea:
 	var s := ScannedArea.new()
-	s.area = AABB(Vector3(-half.x - 1, 0, -half.y - 1), Vector3(half.x * 2 + 2, TOP, half.y * 2 + 2))
+	s.area = AABB(Vector3(-half.x - 1, low, -half.y - 1), Vector3(half.x * 2 + 2, TOP - low, half.y * 2 + 2))
 	var path := "res://data/light/%s.res" % id
 	if ResourceLoader.exists(path):
 		s._light = load(path)

@@ -341,9 +341,13 @@ func _process(delta: float) -> void:
 		_motions.step(delta, self, _pace, _recorded_reload(), _recorded_toss(), _smooth(_toss))
 	else:
 		_motions.leave()
-	if (st.on_floor and st.move != PlayerState.Move.SLIDE or st.move == PlayerState.Move.WALL) and speed > 2.6 and (_motions.stepped(before) if _acted > .5 else _moves.landed(before)):
+	if (st.on_floor and st.move != PlayerState.Move.SLIDE or st.move == PlayerState.Move.WALL) and speed > (2.6 if soldier.wading() < .25 else 1.0) and (_motions.stepped(before) if _acted > .5 else _moves.landed(before)):
 		var on := "metal" if st.move == PlayerState.Move.WALL else Sfx.underfoot(global_position, get_world_3d())
-		Sfx.play_at(Sfx.step_on(on), global_position, (-4 if st.sprinting else -9) + _loudness(), 26)
+		if on == "water":  # as Match._step_water has it: only at a run does it carry
+			var loud := speed > Match.WADE_QUIET and st.crouch_amount < .5
+			Sfx.play_at(Sfx.step_on(on), global_position, (-2.0 if loud else -16.0) + _loudness(), 40 if loud else 14)
+		else:
+			Sfx.play_at(Sfx.step_on(on), global_position, (-4 if st.sprinting else -9) + _loudness(), 26)
 	if absf(global_position.y - _rung_y) > Ladder.RUNG * 2:
 		if climbing:
 			Sfx.play_at(Sfx.step_on("metal"), global_position, -7 + _loudness(), 26)

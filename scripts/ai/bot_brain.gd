@@ -523,7 +523,7 @@ func _follow(c: PlayerCommand, delta: float, may_sprint: bool) -> void:
 ## On a long straight: run along a wall if there is one, or slide, or thrust over the ground.
 func _try_trick(c: PlayerCommand, dir: Vector3, straight: float) -> void:
 	_trick = .4
-	if not me.state.on_floor or straight < 6.0 or _rng.randf() > Tuning.rounds().bot_move_chance:
+	if not me.state.on_floor or me.wading() > 0.0 or straight < 6.0 or _rng.randf() > Tuning.rounds().bot_move_chance:
 		return
 	var right := dir.cross(Vector3.UP)
 	var thrust: bool = Tuning.movement().advanced_movement

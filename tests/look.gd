@@ -17,6 +17,8 @@ func _ready() -> void:
 	for i in 3:
 		await get_tree().process_frame
 	RenderingServer.render_loop_enabled = true
+	for i in 12:  # reflections are drawn one side a frame
+		await RenderingServer.frame_post_draw
 	for a: String in args.slice(1):
 		cam.projection = Camera3D.PROJECTION_PERSPECTIVE
 		if a == "plan":

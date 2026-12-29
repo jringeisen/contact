@@ -27,8 +27,8 @@ func _ready() -> void:
 	for n: String in names:
 		if n != "metal":  # a surface, not a sound
 			check(there(n), "asked for in the code: " + n)
-	for kind: String in ["hard", "metal", "wood", "dirt", "body"]:
-		check(there("impact_" + kind) and (kind == "body" or there(Sfx.step_on(kind))), "impacts and steps on " + kind)
+	for kind: String in ["hard", "metal", "wood", "dirt", "water", "body"]:
+		check((there("impact_" + kind) or kind == "water") and (kind == "body" or there(Sfx.step_on(kind))), "impacts and steps on " + kind)
 
 	var twice := 0
 	for sound: String in Sfx._takes:
@@ -41,7 +41,7 @@ func _ready() -> void:
 
 	# Steps are how an enemy is heard coming, so no surface and no take may give one away.
 	var steps: Array[float] = []
-	for kind: String in ["hard", "metal", "wood", "dirt"]:
+	for kind: String in ["hard", "metal", "wood", "dirt", "water"]:
 		var each: Array[float] = []
 		for t: String in Sfx._takes[Sfx.step_on(kind)]:
 			each.append(loudness(t))

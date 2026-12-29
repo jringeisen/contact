@@ -24,7 +24,8 @@ static func step(s: Soldier, cmd: PlayerCommand, delta: float) -> void:
 	var st := s.state
 	var move := cmd.move.limit_length(1.0)
 	var pace: float = s.weapon.walk_speed / t.run_speed  # light guns are quicker in everything
-	var sprint: float = t.sprint_speed * pace
+	var wet := s.wading()
+	var sprint: float = t.sprint_speed * pace * lerpf(1.0, t.wade_scale, wet)
 
 	st.jump_ask = t.jump_buffer if cmd.jump else down(st.jump_ask, delta)
 	st.slide_ask = t.slide_buffer if cmd.slide else down(st.slide_ask, delta)
@@ -50,12 +51,12 @@ static func step(s: Soldier, cmd: PlayerCommand, delta: float) -> void:
 	if st.move == PlayerState.Move.NORMAL:
 		if _try_ladder(s, wish):
 			pass
-		elif st.on_floor and st.slide_ask > 0.0 and st.slide_wait == 0.0 and flat.length() > t.run_speed * pace * 1.05:
+		elif st.on_floor and st.slide_ask > 0.0 and st.slide_wait == 0.0 and wet < .3 and flat.length() > t.run_speed * pace * 1.05:
 			_start_slide(s, flat, sprint * t.slide_start_scale)
 		elif not st.on_floor and move.y > .3:
 			if not _try_mantle(s, wish.normalized(), flat, delta) and t.advanced_movement:
 				_try_wall(s, flat, wish, sprint)
-	elif st.move == PlayerState.Move.SLIDE and not st.on_floor:
+	elif st.move == PlayerState.Move.SLIDE and (not st.on_floor or wet > .5):
 		_end_slide(st)
 
 	_lie(s, cmd, delta)
@@ -108,7 +109,8 @@ static func step(s: Soldier, cmd: PlayerCommand, delta: float) -> void:
 static func _run(s: Soldier, cmd: PlayerCommand, move: Vector2, wish: Vector3, sprint: float, delta: float) -> void:
 	var t := Tuning.movement()
 	var st := s.state
-	var speed: float = sprint if st.sprinting else s.weapon.walk_speed * lerpf(lerpf(1.0, t.crouch_scale, st.crouch_amount), t.prone_scale, st.prone_amount)
+	var wet := s.wading()
+	var speed: float = sprint if st.sprinting else s.weapon.walk_speed * lerpf(1.0, t.wade_scale, wet) * lerpf(lerpf(1.0, t.crouch_scale, st.crouch_amount), t.prone_scale, st.prone_amount)
 	speed *= lerpf(1.0, s.weapon.aim_walk_speed / s.weapon.walk_speed, st.aim_amount)
 	if move.y < 0.0:
 		speed *= t.backward_scale
@@ -122,7 +124,7 @@ static func _run(s: Soldier, cmd: PlayerCommand, move: Vector2, wish: Vector3, s
 			# Speed from a slide or a jump wears off rather than stopping dead.
 			var target := speed
 			if onward and fast > sprint and not cmd.aim:
-				target = maxf(speed, fast - t.overspeed_drag * delta)
+				target = maxf(speed, fast - t.overspeed_drag * lerpf(1.0, t.wade_drag, wet) * delta)
 			flat = flat.move_toward(wish * target, t.accel * delta)
 	elif move != Vector2.ZERO:
 		# Steering in the air turns the speed rather than losing it.
@@ -146,7 +148,8 @@ static func _run(s: Soldier, cmd: PlayerCommand, move: Vector2, wish: Vector3, s
 
 static func _jump(s: Soldier, delta: float) -> void:
 	var t := Tuning.movement()
-	s.velocity.y = launch(t.jump_height, t.gravity, delta)
+	# Out of water one jumps less high, or hopping along would be quicker than wading.
+	s.velocity.y = launch(t.jump_height * lerpf(1.0, t.wade_jump, s.wading()), t.gravity, delta)
 	s.state.jump_ask = 0.0
 	s.state.coyote = 0.0
 	s.state.thrusting = false
@@ -198,7 +201,7 @@ static func _lie(s: Soldier, cmd: PlayerCommand, delta: float) -> void:
 	var t := Tuning.movement()
 	var st := s.state
 	var here := s.global_position
-	var down := cmd.prone and (st.on_floor or st.coyote > 0.0) and st.move == PlayerState.Move.NORMAL
+	var down := cmd.prone and s.wading() < .15 and (st.on_floor or st.coyote > 0.0) and st.move == PlayerState.Move.NORMAL
 	if st.prone_amount == 0.0:
 		if not down or st.crouch_amount < .6:
 			return

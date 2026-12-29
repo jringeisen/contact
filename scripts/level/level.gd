@@ -23,6 +23,9 @@ var circle := Vector3(33, 21, 21)  ## the attack helicopter's round: half its le
 var haze := .008  ## how thick the lit air is on High; thinner suits a level with long views
 var lane := 12.0  ## where the outer lanes begin, in z; bots and respawns spread over all three
 
+var water := -INF  ## height of the water; whoever stands lower wades. See README, "Water"
+var low := 0.0  ## the lowest ground, if some of it is flooded
+var pools: Array[Rect2] = []  ## where the water is, in x and z, for the minimap
 var worn := 1.0  ## how many cracks, leaks and stains there are
 
 var spawns := [[], []]  ## Transform3D for each team, at its own end; at least six
@@ -74,7 +77,8 @@ func _ready() -> void:
 	glass.metallic_specular = 0.8
 	glass.set_meta("made_of", "glass")
 
-	scanned = ScannedArea.make(id, half)
+	Sfx.water = water
+	scanned = ScannedArea.make(id, half, low)
 	_surfaces()
 	b = LevelBuilder.new(self)
 	b.wear = Wear.new(self)
@@ -181,13 +185,37 @@ func _navigation() -> void:
 	nav.agent_height = 1.8
 	nav.agent_max_climb = .3
 	nav.agent_max_slope = 44
-	nav.filter_baking_aabb = AABB(Vector3(-half.x, -.5, -half.y), Vector3(half.x * 2, walk_top + .5, half.y * 2))
+	nav.filter_baking_aabb = AABB(Vector3(-half.x, low - .5, -half.y), Vector3(half.x * 2, walk_top + .5 - low, half.y * 2))
 	_region = NavigationRegion3D.new()
 	add_child(_region)
 	var source := NavigationMeshSourceGeometryData3D.new()
 	NavigationServer3D.parse_source_geometry_data(nav, source, self)
 	NavigationServer3D.bake_from_source_geometry_data(nav, source)
+	if water > -INF:
+		_wet_ways(nav)
 	_region.navigation_mesh = nav
+
+
+## Ways through water in a region of their own, which counts as further because wading is slow.
+func _wet_ways(nav: NavigationMesh) -> void:
+	var verts := nav.get_vertices()
+	var dry := []
+	var wet := []
+	for i in nav.get_polygon_count():
+		var p := nav.get_polygon(i)
+		var y := 0.0
+		for v in p:
+			y += verts[v].y / p.size()
+		(wet if y < water - .2 else dry).append(p)
+	var flooded: NavigationMesh = nav.duplicate()
+	for part: Array in [[nav, dry], [flooded, wet]]:
+		part[0].clear_polygons()
+		for p: PackedInt32Array in part[1]:
+			part[0].add_polygon(p)
+	var region := NavigationRegion3D.new()
+	region.navigation_mesh = flooded
+	region.travel_cost = 1 / float(Tuning.movement().wade_scale)
+	add_child(region)
 
 
 # --- Light ------------------------------------------------------------------

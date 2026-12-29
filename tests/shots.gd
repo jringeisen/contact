@@ -148,6 +148,17 @@ func _ready() -> void:
 			game.current.go_off("smoke", shot[3], p)
 			await frames(200)
 			await save(shot[0])
+	if "wade" in only:  # with LEVEL=market: enemies in the water, and shots into it
+		place.call(Vector3(-4, -.85, 6.6), PI / 2 - .25, -.16)
+		for i in 2:
+			var e: Soldier = game.current.soldiers[-1 - i]
+			e.spawn(Vector3(-8.6 - i * 2.4, -.85, 5.0 + i * 1.8), 2.0 + i)
+		await frames(40)
+		for i in 3:
+			game.effects.splash(Vector3(-6.4 - i * .5, 0, 5.4 + i * .5), .5, false)
+			game.current.waded.emit(game.current.soldiers[-1 - i % 2], true)
+			await frames(5)
+		await save("wade")
 	if "dressed" in only:  # everything bought, on the player on someone else, and as the one who shot the player
 		var gun := func(id: String, finish: String, stars: int) -> Array: return [id, {"attachments": {}, "marks": {}, "finish": finish, "stars": stars}]
 		p.carry_next([gun.call("m4", "tiger", 3), p.loadout()[1], Shop.allowed_kit({"throw": "flash", "gear": {"g": "gloves_red"}})])

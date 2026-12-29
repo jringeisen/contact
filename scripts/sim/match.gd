@@ -24,7 +24,11 @@ signal support_fired(sup: Support, from: Vector3, to: Vector3, normal: Vector3, 
 signal incoming(f: Support.Falling)
 signal rocket_launched(rocket: Rocket)
 signal rocket_ended(rocket: Rocket, how: Rocket.End, normal: Vector3)
+signal waded(soldier: Soldier, loud: bool)  ## a stride through water, or a jump into it
 signal ticked  ## after everyone has moved
+
+const STRIDE := 1.3  ## metres waded for each splash
+const WADE_QUIET := 1.7  ## m/s through water that nobody hears
 
 const REMEMBER := 24  ## ticks of past positions kept, so .4 s of delay is made up for
 
@@ -47,6 +51,7 @@ var salt := randi()  ## makes the scatter of shots differ between rounds
 var _support_count := 0
 var _until_score := 0.0
 var past := {}  ## Soldier -> their last [feet, height], newest last
+var _strides := {}  ## Soldier -> metres waded since the last splash
 var rescues := 0  ## times the out-of-bounds safety net was needed (should stay 0)
 
 
@@ -135,6 +140,7 @@ func _step(delta: float) -> void:
 			if s.state.respawn_in <= 0.0:
 				respawn(s)
 
+	_step_water(delta)
 	if points:
 		_step_points(delta)
 		if over:
@@ -183,12 +189,36 @@ func _step_points(delta: float) -> void:
 		finished.emit(0 if score[0] > score[1] else 1)
 
 
+## Wading is heard: by bots, who then know where it was, and it shows on the minimap of players. Going
+## slowly or crouched makes no noise that carries.
+func _step_water(delta: float) -> void:
+	if level.water == -INF:
+		return
+	for s in soldiers:
+		if not s.state.on_foot() or s.wading() < .25:
+			_strides.erase(s)
+			continue
+		var speed := Vector2(s.velocity.x, s.velocity.z).length()
+		var plunged := not _strides.has(s) and s.velocity.y < -2.0
+		_strides[s] = _strides.get(s, 0.0) + speed * delta
+		if _strides[s] < STRIDE and not plunged:
+			continue
+		_strides[s] = 0.0
+		var loud := plunged or speed > WADE_QUIET and s.state.crouch_amount < .5
+		waded.emit(s, loud)
+		if loud:
+			for other: Soldier in brains:
+				if brains[other] is BotBrain and other.state.alive:
+					brains[other].hear(s.global_position, s.state.team, Tuning.rounds().wade_heard_m)
+
+
 func throw_grenade(by: Soldier, from: Vector3, speed: Vector3, fuse: float, kind := "frag") -> void:
 	var g := Grenade.new()
 	g.kind = kind
 	g.thrower = by
 	g.fuse = fuse
 	g.velocity = speed
+	g.water = level.water
 	add_child(g)
 	g.global_position = from
 	g.reset_physics_interpolation()

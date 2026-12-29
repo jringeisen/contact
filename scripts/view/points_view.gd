@@ -34,7 +34,7 @@ func _ready() -> void:
 		_shader.code = CODE
 	for p in game.points:
 		var band := _band(p.reach)
-		band.position = p.at + Vector3.UP * (TALL / 2 + .02)
+		band.position = Vector3(p.at.x, maxf(p.at.y, game.level.water) + TALL / 2 + .02, p.at.z)
 		add_child(band)
 		_bands.append(band)
 
