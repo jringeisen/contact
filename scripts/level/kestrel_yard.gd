@@ -253,7 +253,7 @@ func _container_yard() -> void:
 		_container(side * 11.4, 2.6, 27.5, 0, GREEN if west else RED)
 		_container(side * 27.6, 0, 28.6, .06 * side, GREY)
 		_barrier(side * 6.4, 13.2, 0)
-		_barrier(side * 7.0, 22.4, PI / 2 + .1 * side)
+		_wreck("jeep", Transform3D(Basis(Vector3.UP, .3 * side), Vector3(side * 7.0, 0, 22.2)))
 		_drum(side * 25.0, 20.6, dark_paint)
 		_drum(side * 25.7, 20.9, dark_paint)
 		_drum(side * 25.2, 21.4, yellow)
@@ -318,7 +318,7 @@ func _spawn_end(side: float) -> void:
 func _midfield() -> void:
 	for side: float in [-1.0, 1.0]:
 		_barrier(side * 18.0, -4.6, PI / 2)
-		_barrier(side * 18.4, 4.2, PI / 2 + .15 * side)
+		_wreck("van", Transform3D(Basis(Vector3.UP, .15 * side), Vector3(side * 18.4, 0, 3.8)))
 		_pallets(side * 16.0, 9.2)
 		_crate(side * 21.4, 0, -9.8, 1.3, .25)
 		_crate(side * 21.2, 0, 8.2, 1.3, -.1)
@@ -465,6 +465,17 @@ func _backdrop() -> void:
 			far.block(yellow, x, 0, z, Vector3(.7, 17, .7), 0, false)
 	far.block(yellow, 38, 17, 42.5, Vector3(40, 1.4, 1), 0, false)
 	far.block(yellow, 38, 17, 49.5, Vector3(40, 1.4, 1), 0, false)
+	# A scrapyard behind the south wall, one van in the grip of the gantry crane.
+	for heap: Array in [[-20.0, 38.6, 1.0], [20.5, 38.4, -1.0]]:
+		for w: Array in [["van", 0, 0, 0, .1, 0], ["jeep", 4.6, 0, .6, -.2, 0], ["van", -4.5, 0, .5, .3, 0], ["jeep", 2.0, 1.85, .4, 1.5, .06], ["van", -2.4, 1.8, .2, 1.75, -.05],
+				["van", .4, 3.6, .3, 1.3, .12], ["jeep", -3.0, 3.65, .5, .4, -.16], ["jeep", .2, 5.45, .2, .5, .2]]:
+			_wreck(w[0], Transform3D(Basis(Vector3.UP, w[4] * heap[2]) * Basis(Vector3.BACK, w[5]), Vector3(heap[0] + w[1] * heap[2], w[2] - .1, heap[1] + w[3])), false)
+	var hook := Vector3(37, 9.6, 46)
+	_wreck("van", Transform3D(Basis(Vector3.UP, 1.2) * Basis(Vector3.RIGHT, .16), hook - Vector3.UP * 1.9), false)
+	for x: float in [-.3, .3]:
+		far.block(steel, hook.x + x, hook.y, hook.z, Vector3(.1, 7.6, .1), 0, false)
+	far.block(dark_paint, 37, 17.1, 46, Vector3(1.6, .8, 8), 0, false)
+	far.block(dark_paint, hook.x, hook.y - .1, hook.z, Vector3(1.1, .5, 1.1), .4, false)
 	far.finish()
 
 
@@ -472,6 +483,7 @@ func _backdrop() -> void:
 
 func _light() -> void:
 	_daylight()
+	_photo_sky(50, .88)
 	# Inside is darker than the open sky would make it.
 	_probe(Vector3(0, 3.7, 0), Vector3(26.2, 7.6, 18.2), Color(.42, .44, .48), .55)
 	for side: float in [-1.0, 1.0]:

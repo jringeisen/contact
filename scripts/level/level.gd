@@ -37,6 +37,7 @@ var survey: LevelSurvey  ## null for the first second
 var scanned: ScannedArea
 var b: LevelBuilder
 var props: Props
+var _soot: PlaneMesh
 var concrete: Material
 var dark_concrete: Material
 var asphalt: Material
@@ -81,9 +82,9 @@ func _ready() -> void:
 	_build()
 	b.wear.spread(worn)
 	b.finish()
-	props.finish()
 	_bounds()
 	_backdrop()
+	props.finish()
 	_light()
 	_navigation()
 	_patrol()
@@ -206,21 +207,9 @@ func _daylight() -> void:
 	sun.shadow_blur = 1.2
 	add_child(sun)
 
-	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(.26, .40, .58)
-	sky_mat.sky_horizon_color = Color(.72, .73, .72)
-	sky_mat.sky_curve = .13
-	sky_mat.ground_horizon_color = Color(.62, .61, .58)
-	sky_mat.ground_bottom_color = Color(.28, .26, .23)
-	sky_mat.sun_angle_max = 12
-	sky_mat.sun_curve = .08
-	sky_mat.sky_cover = _clouds()
-	sky_mat.sky_cover_modulate = Color(1, .97, .93, .75)
-	var sky := Sky.new()
-	sky.sky_material = sky_mat
 	environment = Environment.new()
 	environment.background_mode = Environment.BG_SKY
-	environment.sky = sky
+	environment.sky = Sky.new()
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	environment.ambient_light_energy = 1.15
 	environment.tonemap_mode = Environment.TONE_MAPPER_AGX
@@ -238,6 +227,25 @@ func _daylight() -> void:
 	var we := WorldEnvironment.new()
 	we.environment = environment
 	add_child(we)
+
+
+## Hangs a photographed sky (textures/skies/<level>.jpg) with its sun over the level's own. Call it once
+## `sun` is turned. `picture_sun` is how high the sun stands in the picture, in degrees; `energy` is how
+## bright it is drawn. It also gives the light from the sky, so bake that again after a change.
+func _photo_sky(picture_sun: float, energy: float, haze_top := .2, tint := Color.WHITE, ground := Color(.28, .26, .23)) -> void:
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://scripts/view/sky.gdshader")
+	m.set_shader_parameter("picture", load("res://textures/skies/%s.jpg" % id))
+	var to := sun.basis.z
+	m.set_shader_parameter("to_sun", Vector2(to.x, to.z).normalized())
+	var high := asin(to.y) / (PI / 2)
+	m.set_shader_parameter("rise", clampf((picture_sun / 90 - high * high) / (high - high * high), .6, 1.6))
+	m.set_shader_parameter("tint", tint)
+	m.set_shader_parameter("energy", energy)
+	m.set_shader_parameter("haze", environment.fog_light_color)
+	m.set_shader_parameter("haze_top", haze_top)
+	m.set_shader_parameter("ground", ground)
+	environment.sky.sky_material = m
 
 
 # --- Props ------------------------------------------------------------------
@@ -351,6 +359,54 @@ func _place(name: String, xf: Transform3D, kind: String, size := Vector3.ZERO) -
 		b.solid(kind, xf.translated_local(Vector3.UP * full.y / 2), full)
 
 
+## A burned-out "van" or "jeep", its front towards -z of `xf`. When solid, bullets and looks pass
+## through the empty windows, but people do not. Those out of reach need not be, and cast no shadow.
+func _wreck(kind: String, xf: Transform3D, solid := true) -> void:
+	props.put("wreck_" + kind, xf, solid)
+	if not solid:
+		return
+	add_child(_scorch(xf))
+	var part := func(y: float, z: float, size: Vector3) -> void:
+		b.solid("metal", xf * Transform3D(Basis.IDENTITY, Vector3(0, y, z)), size)
+	if kind == "van":
+		part.call(.55, 0, Vector3(1.8, 1.06, 4.3))  # up to the windows
+		part.call(1.76, .1, Vector3(1.6, .2, 3.9))  # roof
+		for z: float in [-.95, .25, 1.45, 2.0]:  # posts
+			for x: float in [-.8, .8]:
+				b.solid("metal", xf * Transform3D(Basis.IDENTITY, Vector3(x, 1.38, z)), Vector3(.12, .7, .14))
+	else:
+		part.call(.53, 0, Vector3(1.7, .98, 3.9))
+		part.call(1.62, .75, Vector3(1.5, .18, 2.3))
+		for z: float in [-.35, .5, 1.8]:
+			for x: float in [-.72, .72]:
+				b.solid("metal", xf * Transform3D(Basis.IDENTITY, Vector3(x, 1.27, z)), Vector3(.12, .6, .14))
+
+
+## Soot on the ground around a wreck, darkest under it, where the baked light is too coarse for its shadow.
+func _scorch(xf: Transform3D) -> MeshInstance3D:
+	if _soot == null:
+		var noise := FastNoiseLite.new()
+		noise.frequency = .06
+		var img := Image.create_empty(64, 96, true, Image.FORMAT_RGBA8)
+		for x in 64:
+			for y in 96:
+				var out := (Vector2(absf(x - 31.5) / 32, absf(y - 47.5) / 48) - Vector2(.42, .62)).max(Vector2.ZERO) / Vector2(.58, .38)
+				img.set_pixel(x, y, Color(.012, .010, .009, .88 * smoothstep(.95, .0, out.length() + noise.get_noise_2d(x, y) * .5 * out.length())))
+		img.generate_mipmaps()
+		_soot = PlaneMesh.new()
+		_soot.size = Vector2(3.6, 6.0)
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.albedo_texture = ImageTexture.create_from_image(img)
+		_soot.material = m
+	var node := MeshInstance3D.new()
+	node.mesh = _soot
+	node.transform = xf.translated_local(Vector3.UP * .045)
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return node
+
+
 ## Tyres lying on each other.
 func _tyres(x: float, z: float, count: int) -> void:
 	for i in count:
@@ -398,21 +454,3 @@ func _probe(at: Vector3, size: Vector3, ambient: Color, energy: float) -> void:
 	p.ambient_color_energy = energy
 	p.max_distance = 60
 	add_child(p)
-
-
-func _clouds() -> Texture2D:
-	var n := FastNoiseLite.new()
-	n.seed = 9
-	n.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	n.frequency = .004
-	n.fractal_octaves = 6
-	var ramp := Gradient.new()
-	ramp.offsets = PackedFloat32Array([.0, .48, .78, 1.0])
-	ramp.colors = PackedColorArray([Color(.8, .8, .82, 0), Color(.8, .8, .82, 0), Color(.86, .85, .84, .75), Color(.7, .7, .72, .95)])
-	var t := NoiseTexture2D.new()
-	t.width = 1024
-	t.height = 512
-	t.seamless = true
-	t.noise = n
-	t.color_ramp = ramp
-	return t

@@ -144,6 +144,14 @@ Pictures of each effect, or what it costs to draw (`cost` in place of the folder
 
     godot --path . --fixed-fps 60 --resolution 960x540 res://tests/blasts.tscn -- <folder> [grenade near barrage hits launch wreck ...]
 
+## Skies
+
+Each level has a photographed sky from Poly Haven (CC0), `textures/skies/<level id>.jpg`: the half above the horizon, with the sun in the middle.
+
+- `tools/make_skies.py` names, downloads and makes them. `scripts/view/sky.gdshader` draws one with a single texture read, and blends the horizon into the haze.
+- A level hangs its sky with `_photo_sky`, last in `_light`, once its sun and haze are set. It turns the picture so that its sun stands where the level's sun is, and squeezes or stretches it so that the heights agree roughly.
+- The sky also gives the light in the shade. Its brightness is chosen so that shade is about as light as before; keep that, or soldiers get hard to see. Bake the light again after a change.
+
 ## Photographed objects
 
 The crates, barrels, barriers, furniture, market goods and clutter in the levels are photographed objects from Poly Haven (CC0).
@@ -166,6 +174,10 @@ The crates, barrels, barriers, furniture, market goods and clutter in the levels
 
       LEVEL=crash godot --headless --path . res://tests/hits.tscn
       LEVEL=crash godot --path . --fixed-fps 60 --resolution 960x540 res://tests/hits.tscn -- <folder> "wall=-17,1.6,-6.5>-18.5,1.5,-8" "blast=-12,1.7,3>-13.5,0,4!"
+
+### Burned-out vehicles
+
+`tools/make_wrecks.py` makes a van and a jeep (`wreck_van`, `wreck_jeep`) from two CC0 models on OpenGameArt: glass and tyres off, metal dented, rust and soot from photographs. It needs Blender's `bpy`. `Level._wreck` puts one down, with soot on the ground under it. Out of reach, pass `solid` as false. A solid one can be shot through at its windows.
 
 ## Ladders
 
