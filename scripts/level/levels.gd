@@ -7,7 +7,7 @@ const ALL := {
 	"crash": {"name": "Talon Down", "about": "Helicopter crash in a desert town", "script": preload("res://scripts/level/crash_site.gd")},
 	"crane": {"name": "Kingpost", "about": "Building site round a crane to climb", "script": preload("res://scripts/level/crane_site.gd")},
 	"market": {"name": "Undertow", "about": "Flooded market under a highway", "script": preload("res://scripts/level/market.gd")},
-	"nightjar": {"name": "Nightjar Junction", "about": "Night rail yard with a train running through", "script": preload("res://scripts/level/night_yard.gd")},
+	"nightjar": {"name": "Nightjar Junction", "about": "Night rail yard with a passing train", "script": preload("res://scripts/level/night_yard.gd")},
 	"ship": {"name": "Deadweight", "about": "Container ship in a thunderstorm", "script": preload("res://scripts/level/cargo_ship.gd")},
 	"highline": {"name": "Highline", "about": "Cable-car station in the snow", "script": preload("res://scripts/level/highline.gd")},
 	"silo": {"name": "Blackwell", "about": "Missile silo with moving blast doors", "script": preload("res://scripts/level/silo.gd")},

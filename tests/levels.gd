@@ -14,7 +14,7 @@ func _ready() -> void:
 	add_child(g)
 	while g.level == null or not g.menu.visible or g.menu._box.get_child_count() < 5: await get_tree().process_frame
 	for turn in 3:
-		for id: String in ["crash", "silo", "kestrel"] if turn else ["crash", "kestrel"]:
+		for id: String in Levels.ALL.keys().slice(1) + ["kestrel"] if turn == 0 else ["crash", "silo", "kestrel"]:
 			g.menu.show_levels()
 			await wait(2)
 			var card: Button = g.menu._box.find_child(id, true, false)

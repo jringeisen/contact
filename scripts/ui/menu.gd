@@ -261,7 +261,7 @@ func show_levels(back := show_start) -> void:
 	_box.add_child(row)
 	for id: String in Levels.ALL:
 		var info: Dictionary = Levels.ALL[id]
-		var b := _card(id, Vector2(362, 292), "res://pictures/%s.jpg" % id, info.name, info.about)
+		var b := _card(id, Vector2(332, 276), "res://pictures/%s.jpg" % id, info.name, info.about)
 		row.add_child(b)
 		b.pressed.connect(func() -> void:
 			Settings.level = id
