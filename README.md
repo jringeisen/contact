@@ -128,6 +128,7 @@ Eight squads of three fly over the island, jump, look for guns, and fight inside
 - `Drop` moves someone falling or under a parachute, and `Car.drive` a car. Like `Mover`, they keep all they need in `PlayerState`, so a tick can be played again after the host corrects it. A car with a driver is wherever its driver is.
 - `RoyaleBrain` is a `BotBrain` that agrees with its squad on a landing place, finds a gun, stays near a person in its squad, rides along when they drive, and leaves for the next area in time. Bots do not drive, and do not climb towers.
 - `RoyaleView` draws helicopters, parachutes, things on the ground, cars and the edge of the area; `RoyaleHud` and `BigMap` are the screen.
+- The jeep and the transport helicopter are made by `tools/make_vehicles.py` from two downloads, which are too large for this repository: their pages are in `CREDITS.md`. It thins them out, packs the jeep's pictures together and paints the helicopter, and prints where wheels, steering wheel and rotors are for `FieldModels`. It needs `numpy`, `scipy`, `pillow`, Node and a folder with `meshoptimizer` in `NODE_MODULES`. Run `godot --headless --import` afterwards. People sit where `Car.SEATS` and `Royale.DOOR` say.
 - Tests: the rules, whole rounds between bots, two computers in one squad, and pictures.
 
       godot --headless --fixed-fps 60 --path . res://tests/royale.tscn

@@ -75,7 +75,7 @@ func _ready() -> void:
 		_flyers.append(n)
 		_sound(n, "rotor", -5.0 if royale.berth(player)[0] == i else -1.0, 45.0)
 	for c in royale.cars:
-		var n := FieldModels.car(c.id % 2 == 0)
+		var n := FieldModels.car()
 		add_child(n)
 		_cars.append([c, n, null, c.place().origin, 0.0, 0.0, false, 0.0])
 	var ring := CylinderMesh.new()
@@ -313,7 +313,7 @@ func _show_car(row: Array, delta: float) -> void:
 		var w: Node3D = n.get_node("wheel%d" % i)
 		w.rotation.y = row[5] if i < 2 else 0.0
 		w.get_node("turn").rotation.x = row[4]
-	n.get_node("steer").basis = Basis(Vector3.RIGHT, -.95 + PI / 2) * Basis(Vector3.UP, row[5] * 2.5)
+	n.get_node("steer").basis = Basis(FieldModels.STEER_AXIS, row[5] * 2.5)
 	row[7] -= delta
 	if row[7] <= 0.0:
 		row[7] = .16

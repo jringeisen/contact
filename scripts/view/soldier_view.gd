@@ -540,6 +540,12 @@ func _stand_body(back: Vector3) -> void:
 		_torso.basis = _pelvis.basis.inverse() * upper
 		_head.basis = upper.inverse() * Basis(Vector3.UP, _look) * Basis(Vector3.RIGHT, soldier.state.pitch * .8)
 		return
+	if _flight == PlayerState.Move.RIDE:  # on the edge of the floor, legs out of the door
+		_pelvis.position = Vector3(0, .91, .06)
+		_pelvis.basis = Basis(Vector3.RIGHT, .12)
+		_torso.basis = Basis(Vector3.RIGHT, -.10 + sin(_swing * .8) * .015)
+		_head.basis = (_pelvis.basis * _torso.basis).inverse() * Basis(Vector3.UP, clampf(_look, -1.2, 1.2)) * Basis(Vector3.RIGHT, soldier.state.pitch * .8)
+		return
 	if _flight in [PlayerState.Move.FALL, PlayerState.Move.CHUTE]:
 		var arch := .20 if _flight == PlayerState.Move.FALL else .04
 		_pelvis.position = Vector3(0, SoldierBody.HIP_Y, 0)
@@ -615,6 +621,11 @@ func _stand_feet(delta: float, back: Vector3) -> void:
 		var steady := Basis(Vector3.RIGHT, .25)
 		_put_leg(0, Vector3(-.15, .12, -.36), steady, Vector3(-.3, 1, -.4))
 		_put_leg(1, Vector3(.13, .13, -.40), steady, Vector3(.25, 1, -.4))
+		return
+	if _flight == PlayerState.Move.RIDE:
+		for i in 2:
+			var side := -1.0 if i == 0 else 1.0
+			_put_leg(i, Vector3(.13 * side, .42, -.42 + .05 * sin(_swing * 1.4 + i * 2.0)), Basis(Vector3.RIGHT, -.15), Vector3(.12 * side, .4, -1))
 		return
 	if _flight in [PlayerState.Move.FALL, PlayerState.Move.CHUTE]:
 		for i in 2:
@@ -804,7 +815,7 @@ func _free_arms(left: Vector3, right: Vector3, chest: Transform3D) -> void:
 		var wrist: Vector3
 		if car:
 			var wheel := FieldModels.STEER - Car.SEATS[0]
-			var turn := Basis(Vector3.RIGHT, -.95 + PI / 2)
+			var turn := Basis(Vector3.RIGHT, FieldModels.STEER_TILT)
 			var rim := wheel + turn * Vector3(side * .18, 0, 0)
 			hand.transform = (Transform3D(turn, rim) * HandModel.on_rung(Vector3.ZERO, i == 0)).scaled_local(Vector3.ONE * HandModel.SIZE)
 			hand.bend(HandModel.FIST)

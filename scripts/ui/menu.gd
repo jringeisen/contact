@@ -208,7 +208,7 @@ func show_credits() -> void:
 	_screen = show_credits
 	_clear()
 	var credits: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/credits.json"))
-	_title("Credits", "Gun and soldier models, changed for this game. License: %s, %s" % [credits.license, credits.license_url])
+	_title("Credits", "Gun, soldier and vehicle models, changed for this game. License: %s, %s" % [credits.license, credits.license_url])
 	var list := VBoxContainer.new()
 	list.add_theme_constant_override("separation", 12)
 	list.size_flags_horizontal = SIZE_EXPAND_FILL

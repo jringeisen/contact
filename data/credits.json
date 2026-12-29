@@ -134,6 +134,20 @@
    "author": "SpatialNeglect",
    "url": "https://skfb.ly/onKJv",
    "changes": "Refitted to the game's skeleton with fewer triangles and joined pictures, goggles swung up, gun, hands and eyelashes removed. With parts by ErhanMatur, Bzovius, SrGeneroso, shedmon, Albin and Mayess"
+  },
+  {
+    "gun": "Jeep",
+    "title": "Willys Jeep US Army",
+    "author": "SpatialNeglect",
+    "url": "https://skfb.ly/6WMIn",
+    "changes": "Fewer triangles, joined pictures, darker paint and canvas seats, machine gun and glass removed, wheels and steering wheel made to turn"
+  },
+  {
+    "gun": "Transport helicopter",
+    "title": "Blackhawk helicopter",
+    "author": "Tankboi2468",
+    "url": "https://skfb.ly/oHnJF",
+    "changes": "New painted textures, second side door opened, rotors made to spin, fewer triangles in the seats"
   }
  ],
  "sounds": [

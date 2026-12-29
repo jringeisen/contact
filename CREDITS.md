@@ -1,6 +1,6 @@
 # Credits
 
-The guns and soldiers are models by other artists, used under [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/) (CC BY 4.0).
+The guns, soldiers, the jeep and the transport helicopter are models by other artists, used under [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/) (CC BY 4.0).
 That license allows changing them and using them in a game that is shared or sold, as long as the authors stay credited.
 **Keep the Credits screen in the game's main menu (it reads `data/credits.json`) and this file with the source.**
 
@@ -25,6 +25,8 @@ That license allows changing them and using them in a game that is shared or sol
 | RPG-7 | [Low-Poly RPG-7](https://sketchfab.com/3d-models/low-poly-rpg-7-5243ac034391491f9a47f797ea212afe) | [TastyTony](https://sketchfab.com/TastyTony) | Tubes made rounder, new painted textures | github.com/VixidDev/Heatstroke |
 | US soldier | [S.W.A.T. Operator- 4k Followers Special Remaster](https://skfb.ly/oBpzo) | [SpatialNeglect](https://sketchfab.com/jeandiz) | Refitted to the game's skeleton with fewer triangles and joined pictures, goggles swung up, gun, hands and eyelashes removed, vest and pouches recolored tan. With parts by bobeer, VassKacsoHunor, Simon Coenen, Bzovius, Albin and Shedmon | Sketchfab, by Jon, 2026-12-29 |
 | Russian soldier | [FSB Operator](https://skfb.ly/onKJv) | [SpatialNeglect](https://sketchfab.com/jeandiz) | Refitted to the game's skeleton with fewer triangles and joined pictures, goggles swung up, gun, hands and eyelashes removed. With parts by ErhanMatur, Bzovius, SrGeneroso, shedmon, Albin and Mayess | Sketchfab, by Jon, 2026-12-29 |
+| Jeep | [Willys Jeep US Army](https://skfb.ly/6WMIn) | [SpatialNeglect](https://sketchfab.com/jeandiz) | Fewer triangles, joined pictures, darker paint and canvas seats, machine gun and glass removed, wheels and steering wheel made to turn | Sketchfab, by Jon, 2026-12-29 |
+| Transport helicopter | [Blackhawk helicopter](https://skfb.ly/oHnJF) | [Tankboi2468](https://sketchfab.com/3d-models/blackhawk-helicopter-172e790b08ec436da02b0816cd0a09e1) | New painted textures, second side door opened, rotors made to spin, fewer triangles in the seats | Sketchfab, by Jon, 2026-12-29 |
 
 Every gun was also reduced to its outside and moved to the game's scale and axes by `tools/make_guns.py`. The license was read from the license file or page data that came with each download on 2026-12-25 (the RPG-7 on 2026-12-26); the model pages themselves were not opened.
 Gun names and maker's marks on the models may be trademarks. The license above does not cover those.

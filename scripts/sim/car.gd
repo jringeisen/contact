@@ -4,12 +4,12 @@ extends RefCounted
 ## computer moves it at once and can play the drive again, as it does walking. The car itself only
 ## remembers where it was left and how much it can still take.
 
-const SEATS := [Vector3(-.42, .34, .10), Vector3(.42, .34, .10), Vector3(-.42, .42, 1.05), Vector3(.42, .42, 1.05)]  ## feet; the driver first
-const HALF := Vector3(.92, .50, 2.0)  ## of the body, which is solid
+const SEATS := [Vector3(-.40, .49, .22), Vector3(.41, .49, .24), Vector3(-.25, .49, 1.44), Vector3(.25, .49, 1.44)]  ## feet; the driver first
+const HALF := Vector3(.84, .50, 1.9)  ## of the body, which is solid
 const MIDDLE := .78  ## its height above the ground
 const RADIUS := .88  ## of what the driver is moved with
 const TALL := 1.9
-const BASE := 2.5  ## metres between the axles
+const BASE := 2.23  ## metres between the axles
 const LAYER := 8
 
 var royale: Royale
