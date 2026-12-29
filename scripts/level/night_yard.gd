@@ -31,7 +31,7 @@ func _init() -> void:
 	lane = 13.0
 	worn = .8
 	dark = .5
-	baked_fill = .055
+	baked_fill = .10
 	# Beside the workshops, and across the track in the middle.
 	points = [[Vector3(-26, 0, 4), 4.5], [Vector3.ZERO, 6.0], [Vector3(26, 0, 4), 4.5]]
 
@@ -587,10 +587,10 @@ func _light() -> void:
 	# The moon.
 	sun.rotation_degrees = Vector3(-34, 152, 0)
 	sun.light_color = Color(.62, .76, 1.0)
-	sun.light_energy = .42
+	sun.light_energy = .62
 	sun.light_angular_distance = .4
 	environment.ambient_light_energy = 1.7
-	environment.tonemap_exposure = 1.9
+	environment.tonemap_exposure = 2.15
 	environment.fog_light_color = Color(.055, .072, .105)
 	environment.fog_density = .0035
 	environment.fog_sky_affect = .1

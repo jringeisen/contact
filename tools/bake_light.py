@@ -1,7 +1,7 @@
 """Works out the light in a level that comes from the sky, or bounces off the ground and walls,
 sunlight and lamplight included. Run it again after moving anything, or changing a light, the
 sky or a surface. Needs a screen, numpy and embreex. Takes about a minute for each level.
-Run: python3 tools/bake_light.py kestrel [crash crane]   -> writes data/light/<level>.res"""
+Run: python3 tools/bake_light.py kestrel [crash crane nightjar]   -> writes data/light/<level>.res"""
 import json
 import os
 import subprocess

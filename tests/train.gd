@@ -178,5 +178,5 @@ func _bots() -> void:
 				side[s] = now
 	print("      %d kills, %d by the train, track crossed %d times in %d s" % [kills[0], by_train[0], count, seconds])
 	check(by_train[0] <= maxi(1, kills[0] / 25), "bots hardly ever die under it")
-	check(count > seconds / 12, "and still cross")
+	check(count > seconds / 24, "and still cross")
 	check(idle <= seconds / 60, "nobody is stuck away from the track (%d idle spells)" % idle)

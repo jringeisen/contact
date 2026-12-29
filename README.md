@@ -3,7 +3,7 @@
 **To play:** download the newest zip from the Releases page of this repository, open it, and open Contact. It offers to move itself to your Applications folder, and from there it updates itself. It needs a Mac, Apple or Intel.
 
 A first-person shooter for the Mac, built with [Godot 4.7.2](https://godotengine.org) and GDScript.
-This version has three levels (Kestrel Yard, a rail freight yard, Talon Down, a desert town with a downed helicopter, and Kingpost, a building site with a tower crane to climb), thirteen long guns, three pistols and a rocket launcher to buy and upgrade, grenades, smoke, melee, rewards for kills in a row, bots, things to spend money on after that (gun finishes, starting a gun over for a star, soldier gear and boosts), two kinds of round (team deathmatch, and capturing three points), and play together over a network.
+This version has four levels (Kestrel Yard, a rail freight yard, Talon Down, a desert town with a downed helicopter, Kingpost, a building site with a tower crane to climb, and Nightjar Junction, a rail yard at night with a train running through), thirteen long guns, three pistols and a rocket launcher to buy and upgrade, grenades, smoke, melee, rewards for kills in a row, bots, things to spend money on after that (gun finishes, starting a gun over for a star, soldier gear and boosts), two kinds of round (team deathmatch, and capturing three points), and play together over a network.
 
 ## Work on it
 
@@ -102,6 +102,22 @@ Z lies down and gets up again; C goes from lying to crouching; Space and Shift g
 - To see a place as a player does: `res://tests/shots.tscn -- <folder> at=<name>:<x>,<y>,<z>,<yaw>,<pitch>`, with `--fixed-fps 60`.
 - For small round things such as sandbags, turn `casts` off and add a `shade`, a box that only casts the shadow. They cost far less that way.
 
+### The train
+
+Nightjar Junction has a `Train` (`scripts/level/train.gd`), made in the level's `_ready` as `Level.train`. Others can have one too: give it an x to run along z at, keep 3.4 m on both sides free, and leave a tunnel of 40 m at both ends.
+
+- **Where it is depends only on the match tick and the match's `salt`**, so it needs no messages: `front(tick)`, `due(z, tick)`, `hits(feet, tick)`. One comes in every 60 s or so, never at the same moment of the minute, from either end.
+- `Soldier.step` puts its solid part where that player saw it (`sky_tick`), for walking and for shots, and `Match` puts it back to now afterwards. `place` goes straight to the physics server, which takes effect at once.
+- Whoever is under it, in front of it or on top dies, by the host's word only. It counts like one's own grenade: a life lost, no point for anyone.
+- The bells ring 6 s ahead and the horn sounds a moment before it comes in. Bots stop at the track 3 s ahead (`BotBrain._mind_train`), and nobody is put there when they come back.
+- `Wagons` builds its cars, and the parked ones.
+- `tests/train.tscn` checks all of this, and lets bots play around it.
+
+### Night
+
+- `Level.dark` shortens how far bots see someone who has not just fired a loud gun. Anyone who has is seen from as far as by day.
+- OpenGL draws few lamps at once, so the lamps of a night level are in `Level.baked_lamps`, which only `tools/bake_light.py` reads: both their own light and what bounces is baked. `baked_fill` is the light in the darkest corner. Too little of it makes soldiers in the shade impossible to see.
+
 Only one level exists at a time. `Game._use_level` swaps it, behind the menu when one is picked. When playing together the host picks, and everyone else's game builds the same one.
 
 ## Realistic surfaces
@@ -115,7 +131,7 @@ Every level is drawn with photographed surfaces and light that was worked out be
 - The reflection probes in rooms give no light of their own where the baked light is known, or they would hide it.
 - After moving anything in a level, or changing its sun, sky, lamps or a surface, work its light out again, or old shadows stay behind. It takes about a minute a level and needs a screen, `numpy` and `embreex`. A level without the file still works, with plain light from the sky:
 
-      python3 tools/bake_light.py kestrel crash crane
+      python3 tools/bake_light.py kestrel crash crane nightjar
       godot --headless --import
 
 - `tools/make_scanned.py` downloads the photographs from Poly Haven (CC0) and makes `textures/scanned/`. New files there need the import settings of the others: VRAM compression, mipmaps, and for normals `normal_map=1`.
@@ -331,6 +347,7 @@ One player hosts and the others join; there is no server elsewhere. `Session` is
     godot --headless --path . res://tests/map.tscn
     godot --headless --fixed-fps 60 --path . res://tests/shop.tscn
     godot --headless --path . res://tests/hits.tscn
+    godot --headless --fixed-fps 60 --path . res://tests/train.tscn
 
 `prone` checks lying down, the room it needs, what bullets hit, the bipod on every gun that takes one, and both online. Name parts to run only those (`down room bullets bipod looks online`):
 

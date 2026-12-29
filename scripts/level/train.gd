@@ -36,6 +36,7 @@ var _bells: Array[AudioStreamPlayer3D] = []
 var _engine: AudioStreamPlayer3D
 var _wheels: AudioStreamPlayer3D
 var _horn: AudioStreamPlayer3D
+var _held := false
 var _quiet := true  ## behind the menu
 var _blown := -1  ## the train that has sounded its horn
 var _headlight := SpotLight3D.new()
@@ -240,7 +241,7 @@ func be(tick: float, p_salt: int) -> void:
 
 
 func _process(_delta: float) -> void:
-	if not _quiet:
+	if not (_quiet or _held):
 		_show(shown - 1.0 + Engine.get_physics_interpolation_fraction())
 
 
@@ -290,3 +291,18 @@ func _run(p: AudioStreamPlayer3D, on: bool) -> void:
 			p.stop()
 
 
+
+
+## All of it in view at one place, behind the cover at the start of a round, so that nothing has
+## to be prepared when it first comes.
+func rehearse(at: Vector3) -> void:
+	_held = true
+	for car in _cars:
+		car.transform = Transform3D(Basis.IDENTITY, at)
+		car.show()
+	for n: Node3D in _bulbs + _lamps:
+		n.show()
+
+
+func rehearsed() -> void:
+	_held = false

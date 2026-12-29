@@ -451,6 +451,24 @@ func _ready() -> void:
 					for i in 4:
 						await frames(8)
 						await save("%s%d" % [shot, i])
+	if "train" in only and game.level.train:  # coming, passing, and what it does to the player
+		var train := game.level.train
+		var n := 0
+		while train.way(n) < 0:  # from the north
+			n += 1
+		var at := func(z: float) -> int: return roundi(train.starts(n) + (z + train.edge) / Train.SPEED * 60.0)
+		game.hud.show()
+		game.view.camera.make_current()
+		for shot: Array in [["train_comes", Vector3(-4.6, .05, 6.4), .16, -10.0], ["train_passes", Vector3(-10.5, .05, 2.0), -PI / 2 + .3, 30.0], ["train_kills", Vector3(-.4, .05, 4.0), 0.0, 3.0]]:
+			game.current.tick = at.call(shot[3]) - 40
+			_pose_enemy(Vector3(-3.6, .05, -3.0) if shot[0] == "train_comes" else Vector3(-20, .05, 26), PI * .9)
+			place.call(shot[1], shot[2], .03)
+			await frames(40 if shot[0] != "train_kills" else 75)
+			if shot[0] == "train_comes":
+				var e: Soldier = game.current.soldiers[-1]
+				e.fired.emit(e.eye(), [{"point": Vector3(-6, 1.5, 6), "normal": Vector3.UP, "kind": "none"}])
+				await frames(1)
+			await save(shot[0])
 	if "ladder" in only and game.level.ladders:  # hands on the rungs, then others on theirs
 		var l: Ladder = game.level.ladders[0]
 		var facing := atan2(l.out.x, l.out.z)
