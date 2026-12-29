@@ -105,10 +105,10 @@ func ways() -> void:
 		brain._way = w
 		brain._repath = 99
 		bots.append([s, brain, w, 0])
-	for i in 420 if level.ladders else 140:
+	for i in 3300 if level.carriers else 420 if level.ladders else 140:
 		await ticks(1)
 		for b: Array in bots:
-			if b[1]._way == null and b[3] == 0:
+			if b[1]._way != b[2] and b[3] == 0:  # done, or already on another way
 				b[3] = 1 if b[0].global_position.distance_to(b[2].to) < 1.6 else 2
 	for b: Array in bots:
 		var name: String = LevelSurvey.Link.keys()[b[2].kind].to_lower()

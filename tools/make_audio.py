@@ -105,3 +105,29 @@ d = 4.0; a = t(d)
 beat = (np.maximum(0, np.sin(2 * np.pi * 3.5 * a)) ** 3 + .6 * np.maximum(0, np.sin(2 * np.pi * 3.5 * a + 2.1)) ** 3)
 x = nz(d, 40, 260) * (.35 + beat) + sum(g * np.sin(2 * np.pi * f * a) for f, g in ((29, .30), (58, .22), (87.5, .12), (175, .05))) + .10 * nz(d, 700, 3000) * (.4 + beat)
 save("engines", x, .7, 0)
+
+
+# snow underfoot: the recorded steps on earth, muffled, with many small grains giving way. As loud as those steps.
+rng = np.random.default_rng(17)
+for i in range(6):
+    dirt = recorded(f"step_dirt_{i}")
+    n = len(dirt)
+    crunch = np.zeros(n)
+    for _ in range(150):
+        when = abs(rng.normal(0, .035)) if rng.random() < .55 else .09 + abs(rng.normal(0, .035))  # heel, then toe
+        long = int(SR * rng.uniform(.002, .008))
+        at = int(when * SR)
+        if at + long < n:
+            crunch[at:at + long] += rng.standard_normal(long) * np.hanning(long) * rng.uniform(.2, 1) ** 2
+    crunch = band(crunch, 900, 5200)
+    x = band(dirt, 60, 900) / np.abs(dirt).max() * .5 + crunch / np.abs(crunch).max() * .8
+    loud = lambda y: np.sqrt(np.convolve(y ** 2, np.ones(2205) / 2205, "valid").max())
+    x *= loud(dirt) / loud(x)
+    save(f"step_snow_{i}", x, np.abs(x).max(), .08)
+
+# a cable car under way: the rope's hum and the wheels on it. Whole turns only, so that it loops.
+long = 2.0
+a = t(long)
+hum = sum(g * np.sin(2 * np.pi * f * a + p) for f, g, p in ((46, .8, 0), (92, .5, 1), (138, .3, 2), (231, .22, .3), (462, .10, 1.2), (693, .05, .4)))
+roll = band(np.tile(rng.standard_normal(len(a)), 3), 90, 1400)[len(a):2 * len(a)]
+save("cable", (hum * (1 + .12 * np.sin(2 * np.pi * 3 * a)) + 1.1 * roll / np.abs(roll).max() * (1 + .35 * np.sin(2 * np.pi * 6 * a))), .5, 0)

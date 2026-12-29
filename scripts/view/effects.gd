@@ -180,7 +180,7 @@ func impact(point: Vector3, normal: Vector3, kind: String, bullet := true, heard
 		match what:
 			"metal":
 				_sparks(point, normal)
-			"gravel", "sand":  # clods thrown up
+			"gravel", "sand", "snow", "slush":  # clods thrown up
 				_puff(point, normal, Color(look[3].darkened(.2), .9), 6, .5, 4.5, .45)
 			"wood":  # splinters
 				_chips(point, normal, Color(.62, .47, .30))
@@ -191,7 +191,7 @@ func impact(point: Vector3, normal: Vector3, kind: String, bullet := true, heard
 	if not bullet:
 		return
 	if heard:
-		Sfx.play_at("impact_" + (kind if kind in ["body", "metal", "wood", "dirt"] else "hard"), point, -9, 32)
+		Sfx.play_at("impact_" + (kind if kind in ["body", "metal", "wood", "dirt"] else "dirt" if kind == "snow" else "hard"), point, -9, 32)
 
 
 ## For a level with water, before the first splash.

@@ -50,11 +50,13 @@ var faced := 0.0  ## the way to look after getting out of a helicopter
 var prone_amount := 0.0  ## 0 crouched or standing, 1 lying down
 var lie_yaw := 0.0  ## the way the body lies; the legs follow the view when there is room for them
 var lie_rise := 0.0  ## how much higher the ground is at the boots than under the head
+var rides := 0  ## which of the level's carriers takes them along, counted from 1; 0 for none
+var ride_at := Vector3.ZERO  ## where they are in it. Their speed and `eye_before` are within it too.
 var mount := 0.0  ## 1 while a bipod stands on the ground and carries the gun
 
 const MOVEMENT := ["move", "move_time", "air_time", "coyote", "jump_ask", "slide_ask", "slide_wait", "energy", "energy_wait",
 	"thrusting", "thrust_used", "origin_y", "wall_normal", "wall_place", "wall_runs", "mantle_y", "mantle_go", "low_left", "ladder", "ladder_wait", "spin", "faced",
-	"prone_amount", "lie_yaw", "lie_rise", "mount"]
+	"prone_amount", "lie_yaw", "lie_rise", "mount", "rides", "ride_at"]
 
 var health := MAX_HEALTH
 var alive := true
@@ -105,7 +107,7 @@ func load_movement(d: Array) -> void:
 
 
 func reset_movement(floor_y: float) -> void:
-	load_movement([Move.NORMAL, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, false, false, floor_y, Vector3.ZERO, 0.0, 0, 0.0, Vector3.ZERO, 0.0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+	load_movement([Move.NORMAL, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, false, false, floor_y, Vector3.ZERO, 0.0, 0, 0.0, Vector3.ZERO, 0.0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0, Vector3.ZERO])
 
 
 ## Alive and on the ground, where others can see, shoot and bump into them.

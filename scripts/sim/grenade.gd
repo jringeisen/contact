@@ -16,6 +16,8 @@ var thrower: Soldier
 var kind := "frag"  ## or "smoke" or "flash"
 var fuse := 4.0
 var water := -INF  ## height of the surface
+var rides := 0  ## which of the level's carriers takes it along, counted from 1
+var age := 0.0  ## ticks since it was thrown
 var rolling := false  ## on the ground, not in the air
 
 

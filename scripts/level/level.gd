@@ -24,6 +24,7 @@ var circle := Vector3(33, 21, 21)  ## the attack helicopter's round: half its le
 var haze := .008  ## how thick the lit air is on High; thinner suits a level with long views
 var lane := 12.0  ## where the outer lanes begin, in z; bots and respawns spread over all three
 
+var light_top := ScannedArea.TOP  ## the baked light goes up to this height; more for a level that is not flat
 var water := -INF  ## height of the water; whoever stands lower wades. See README, "Water"
 var pools: Array[Rect2] = []  ## where the water is, in x and z, for the minimap
 var dark := 1.0  ## at night, the share of their range at which bots see someone who has not just fired
@@ -38,6 +39,7 @@ var spawns := [[], []]  ## Transform3D for each team, at its own end; at least s
 var patrol_points: PackedVector3Array = []  ## where bots go when they know of nobody
 var points: Array = []  ## [middle, radius] of A, B and C, to capture; A nearest to team 0
 var ladders: Array[Ladder] = []
+var carriers: Array[Carrier] = []  ## what moves by itself and takes people along
 var lookouts: PackedVector3Array = []  ## high places that a bot sometimes goes up to and watches from
 var sun: DirectionalLight3D
 var environment: Environment
@@ -84,7 +86,7 @@ func _ready() -> void:
 	glass.set_meta("made_of", "glass")
 
 	Sfx.water = water
-	scanned = ScannedArea.make(id, half, low)
+	scanned = ScannedArea.make(id, half, low, light_top)
 	_surfaces()
 	b = LevelBuilder.new(self)
 	b.wear = Wear.new(self)
@@ -98,6 +100,9 @@ func _ready() -> void:
 	_light()
 	_navigation()
 	_patrol()
+	_carriers()
+	hold(0)
+	show_carriers(0)
 	LevelSurvey.make(self)
 
 
@@ -143,11 +148,40 @@ func begin(_match: Match) -> void:
 	pass
 
 
+## Fills `carriers`. Last, so that they are not taken for ground to walk on.
+func _carriers() -> void:
+	pass
+
+
+## The height of the ground there, apart from what stands on it: not 0 everywhere in a level with terraces.
+func floor_at(_at: Vector3) -> float:
+	return 0.0
+
+
+## How high something is above the ground.
+func above_floor(at: Vector3) -> float:
+	return at.y - floor_at(at)
+
+
 ## The camera behind the menu, `time` seconds after the menu first showed.
 func menu_view(time: float) -> Transform3D:
 	var a := sin(time * .05) * .5 + .9
 	var from := Vector3(sin(a) * half.x * .833, 9 + sin(time * .07) * 2, cos(a) * half.y * .8125)
 	return Transform3D(Basis.IDENTITY, from).looking_at(Vector3(0, 2.5, 0))
+
+
+# --- What moves ---------------------------------------------------------------
+
+## Puts everything that carries people where it is at a tick, for walking, shooting and looking.
+func hold(tick: float) -> void:
+	for c in carriers:
+		c.hold(tick)
+
+
+## And draws it there.
+func show_carriers(tick: float) -> void:
+	for c in carriers:
+		c.view.position = c.at(tick)
 
 
 # --- Bounds and ways --------------------------------------------------------

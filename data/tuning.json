@@ -78,6 +78,7 @@
   "bot_move_chance": 0.35,
   "bot_lookout_chance": 0.12,
   "bot_lookout_time": 9.0,
+  "bot_ride_chance": 0.06,
   "bot_storm_chance": 0.45,
   "wade_heard_m": 18.0
  },

@@ -59,14 +59,15 @@ func _span() -> Vector2:
 func _footprints() -> Array:
 	var out := []
 	for body in game.level.get_children():
-		if not body is StaticBody3D or not body.collision_layer & Soldier.LAYER_WORLD:
+		if not body is StaticBody3D or not body.collision_layer & Soldier.LAYER_WORLD or body.has_meta("moves"):
 			continue
 		for c in body.get_children():
 			if not c is CollisionShape3D or not c.shape is BoxShape3D and not c.shape is CylinderShape3D:
 				continue
 			var half: Vector3 = c.shape.size / 2 if c.shape is BoxShape3D else Vector3(c.shape.radius, c.shape.height / 2, c.shape.radius)
 			var box: AABB = c.transform * AABB(-half, half * 2)
-			if box.end.y < .8 or box.position.y > 1.7:  # underfoot, or overhead like a roof
+			var ground: float = game.level.floor_at(box.get_center())
+			if box.end.y < ground + .8 or box.position.y > ground + 1.7:  # underfoot, or overhead like a roof
 				continue
 			var points := PackedVector2Array()
 			for x: float in [-1.0, 1.0]:
@@ -77,7 +78,7 @@ func _footprints() -> Array:
 			var hull := Geometry2D.convex_hull(points)
 			hull.remove_at(hull.size() - 1)  # repeats the first point
 			if hull.size() >= 3:
-				out.append([hull, box.end.y])
+				out.append([hull, box.end.y - ground])
 	out.sort_custom(func(a: Array, b: Array) -> bool: return a[1] < b[1])
 	return out
 
@@ -160,6 +161,14 @@ func _draw() -> void:
 		for i in 14:
 			var p := Vector2.from_angle(a - i * .035) * RADIUS
 			draw_line(c, c + p, Color(Hud.ALLY, .5 * (1 - i / 14.0)), 3.0)
+	for carrier: Carrier in game.level.carriers if is_instance_valid(game.level) else []:
+		var at := carrier.at(game.on_screen())
+		if Vector2(at.x - here.x, at.z - here.z).length() < REACH + 4:
+			var shape := PackedVector2Array()
+			for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+				shape.append(c + place(at + Vector3(carrier.size.x * corner.x, 0, carrier.size.y * corner.y) / 2))
+			for part in Geometry2D.intersect_polygons(shape, rim):
+				draw_colored_polygon(part, Color(Hud.INK, .35))
 	for g in game.grenades:
 		if g.kind != "frag":
 			continue

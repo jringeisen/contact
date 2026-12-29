@@ -562,6 +562,8 @@ func _process(delta: float) -> void:
 	_tune(delta)
 	if current and not menu.visible and not armory.visible and not _away and Settings.steady and _steady.count(delta, Engine.max_fps if Engine.max_fps > 0 else 60):
 		_scale_view()
+	if level:
+		level.show_carriers(current.on_screen() if current else _menu_time * 60)
 	if _menu_camera.current:
 		_menu_time += delta
 		_menu_camera.global_transform = level.menu_view(_menu_time)

@@ -41,7 +41,7 @@ func _ready() -> void:
 
 	# Steps are how an enemy is heard coming, so no surface and no take may give one away.
 	var steps: Array[float] = []
-	for kind: String in ["hard", "metal", "wood", "dirt", "water"]:
+	for kind: String in ["hard", "metal", "wood", "dirt", "water", "snow"]:
 		var each: Array[float] = []
 		for t: String in Sfx._takes[Sfx.step_on(kind)]:
 			each.append(loudness(t))

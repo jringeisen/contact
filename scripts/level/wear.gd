@@ -43,7 +43,7 @@ func _init(level: Level) -> void:
 
 
 ## Notes the faces of a box that are large enough to be worn.
-func box(set_name: String, xf: Transform3D, size: Vector3) -> void:
+func box(set_name: String, xf: Transform3D, size: Vector3, snowed := false) -> void:
 	if not (WALLS.has(set_name) or FLOORS.has(set_name)):
 		return
 	for axis in 3:
@@ -54,7 +54,7 @@ func box(set_name: String, xf: Transform3D, size: Vector3) -> void:
 		for side: float in [-1.0, 1.0]:
 			var n: Vector3 = xf.basis[axis].normalized() * side
 			var at: Vector3 = xf.origin + n * size[axis] / 2
-			if n.y < -.3 or not _in_sight(at, n):
+			if n.y < -.3 or snowed and n.y > .7 or not _in_sight(at, n):
 				continue
 			var up := c if absf(xf.basis[c].y) >= absf(xf.basis[a].y) else a
 			var v: Vector3 = xf.basis[up].normalized()

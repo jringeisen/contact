@@ -225,6 +225,7 @@ func spawn(at: Vector3, yaw: float) -> void:
 	_aim_step = 0.0
 	state.sprinting = false
 	state.sprint_wait = 0.0
+	_ride_with(0)
 	state.reset_movement(at.y)
 	state.yaw = yaw
 	state.pitch = 0.0
@@ -242,7 +243,16 @@ func step(cmd: PlayerCommand, delta: float) -> void:
 	if not state.alive:
 		return
 	seen_at = cmd.seen
+	var level: Level = game.level
+	var now: float = game.sky_tick(cmd.seen)
 	var eye_now := eye()
+	if level.carriers:
+		level.hold(now)
+		if state.rides:  # what they saw, a tick ago and two
+			var c := level.carriers[state.rides - 1]
+			eye_now = c.at(now - 1) + state.ride_at + Vector3.UP * eye_height()
+			state.eye_before += c.at(now - 2)
+			global_position = c.at(now) + state.ride_at
 	_height_before = eye_height()
 	_shown_eye = state.eye_before.lerp(eye_now, cmd.lag)
 	# Pressing sprint drops a reload; holding it through one does not.
@@ -266,13 +276,20 @@ func step(cmd: PlayerCommand, delta: float) -> void:
 			game.apply_damage(self, self, PlayerState.MAX_HEALTH * 10, false, "train")
 			if not state.alive:
 				return
+		if level.carriers:
+			_change_carrier(now)
 		_step_action(cmd, delta)
 		if not state.alive:  # held a live grenade too long
+			_go_along(now)
 			return
 		_step_weapon(cmd, delta)
 	if cmd.reward > 0:
 		game.use_reward(self, cmd.reward - 1)
 	state.eye_before = eye_now
+	if level.carriers:
+		if state.rides:
+			state.eye_before -= level.carriers[state.rides - 1].at(now - 1)
+		_go_along(now)
 	state.since_damage += delta
 	if state.since_damage > REGEN_DELAY:
 		state.health = minf(max_health(), state.health + REGEN_RATE * delta)
@@ -280,6 +297,46 @@ func step(cmd: PlayerCommand, delta: float) -> void:
 			state.damaged_by.clear()
 	state.position = global_position
 	state.velocity = velocity
+
+
+## Notes which carrier takes them along from here on, if any. Speed is within it, so that
+## they walk about in it as on the ground; getting off, they keep what it gave them.
+func _change_carrier(now: float) -> void:
+	var all: Array[Carrier] = game.level.carriers
+	var on := Carrier.under(all, global_position, now) if state.move != PlayerState.Move.ABOARD else 0
+	if on != state.rides:
+		if state.rides:
+			velocity += all[state.rides - 1].speed(now)
+		if on:
+			velocity -= all[on - 1].speed(now)
+		_ride_with(on)
+	state.ride_at = global_position - all[on - 1].at(now) if on else Vector3.ZERO
+
+
+## Takes them, and everything that carries people, back from what they were looking at to the present.
+func _go_along(now: float) -> void:
+	var present: float = game.sky_tick(-1.0)
+	if present != now:
+		game.level.hold(present)
+	if state.rides:
+		global_position = game.level.carriers[state.rides - 1].at(present) + state.ride_at
+
+
+## In something that moves people do not bump into each other: the host works out each one's steps where
+## that one saw it, and the others are somewhere else by then.
+func _ride_with(on: int) -> void:
+	if on == state.rides:
+		return
+	state.rides = on
+	collision_mask = collision_mask & ~LAYER_SOLDIER if on else collision_mask | LAYER_SOLDIER
+
+
+## How far what they ride has gone since the tick they were looking at.
+func _gone_on() -> Vector3:
+	if state.rides == 0:
+		return Vector3.ZERO
+	var c: Carrier = game.level.carriers[state.rides - 1]
+	return c.at(game.sky_tick(-1.0)) - c.at(game.sky_tick(seen_at))
 
 
 ## The helicopter they are the gunner of, or null. On a computer that joined, word of it can
@@ -295,7 +352,7 @@ func ride() -> Support:
 
 ## Into the gunner's seat. The body is off the ground until `alight`.
 func board() -> void:
-	left_at = global_position if state.on_floor and state.move == PlayerState.Move.NORMAL else Vector3.INF
+	left_at = global_position if state.on_floor and state.move == PlayerState.Move.NORMAL and state.rides == 0 else Vector3.INF
 	left_yaw = state.yaw
 	if holds_live_grenade():
 		_throw(Vector3.ZERO)
@@ -309,6 +366,7 @@ func board() -> void:
 	_burst_left = 0
 	_click = 0.0
 	_melee_ask = 0.0
+	_ride_with(0)
 	state.reset_movement(global_position.y)
 	state.move = PlayerState.Move.ABOARD
 	_set_height(STAND_HEIGHT)
@@ -317,6 +375,7 @@ func board() -> void:
 
 ## Back on the ground, with everything they carried.
 func alight(at: Vector3, yaw: float) -> void:
+	_ride_with(0)
 	state.reset_movement(at.y)
 	state.faced = yaw
 	state.yaw = yaw
@@ -485,7 +544,7 @@ func _throw(speed: Vector3) -> void:
 	var from := eye()
 	var hand := from + view_basis() * Vector3(-.13, .055, -.50)
 	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, hand, LAYER_WORLD))
-	game.throw_grenade(self, from if hit else hand, speed, state.fuse, held_kind())
+	game.throw_grenade(self, (from if hit else hand) + _gone_on(), speed, state.fuse, held_kind())
 
 
 ## Hits the nearest enemy within reach in front.
@@ -845,7 +904,7 @@ func _set_height(h: float) -> void:
 ## guessing ahead of the host to check its guess against, or to start over from.
 func save() -> Array:
 	var st := state
-	return [global_position, velocity, st.on_floor, st.crouch_amount, st.sprinting, st.slot, st.ammo, st.reserve,
+	return [st.ride_at if st.rides else global_position, velocity, st.on_floor, st.crouch_amount, st.sprinting, st.slot, st.ammo, st.reserve,
 		st.stowed_ammo, st.stowed_reserve, st.grenades, st.action, st.action_left, st.action_total, st.fuse,
 		st.aim_amount, st.reload_left, st.reload_total, st.fire_cooldown, st.sprint_lock, st.bloom, st.shots_fired,
 		_was_firing, _click, _burst_left, _melee_ask, _had_grenade_down,
@@ -854,9 +913,7 @@ func save() -> Array:
 
 func load_save(d: Array) -> void:
 	var st := state
-	var far := global_position.distance_to(d[0]) > 3.0
-	global_position = d[0]
-	st.position = d[0]
+	var before := global_position
 	velocity = d[1]
 	st.velocity = d[1]
 	st.on_floor = d[2]
@@ -892,7 +949,14 @@ func load_save(d: Array) -> void:
 	st.sprint_wait = d[32]
 	st.specials = d[33]
 	st.special_held = d[34]
+	var rode := st.rides
 	st.load_movement(d.slice(35))
+	var rides := st.rides if st.rides >= 0 and st.rides <= game.level.carriers.size() else 0
+	st.rides = rode
+	_ride_with(rides)
+	global_position = d[0] + (game.level.carriers[st.rides - 1].at(game.sky_tick(-1.0)) if st.rides else Vector3.ZERO)
+	st.position = global_position
+	var far := before.distance_to(global_position) > 3.0
 	weapon = guns[st.slot]
 	_set_height(height())
 	_collider.disabled = not st.on_foot()

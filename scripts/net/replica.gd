@@ -225,15 +225,18 @@ func _remove(g: Grenade) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	was_now = now()
 	tick += 1
 	_show_others()
 	_step_water(delta)
 	if level.train:
 		level.train.be(now(), salt)
+	take_along()
 	while _later and (_view >= _later[0][0] or _later[0][0] - _view > 60):
 		_later.pop_front()[1].call()
 	for g: Grenade in grenades.duplicate():
 		if g.fuse > delta:
+			_carry(g)
 			g.step(delta)
 		else:  # the host says when it goes off
 			g.fuse -= delta

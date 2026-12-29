@@ -221,6 +221,24 @@ The crates, barrels, barriers, furniture, market goods and clutter in the levels
 
 `tools/make_wrecks.py` makes a van and a jeep (`wreck_van`, `wreck_jeep`) from two CC0 models on OpenGameArt: glass and tyres off, metal dented, rust and soot from photographs. It needs Blender's `bpy`. `Level._wreck` puts one down, with soot on the ground under it. Out of reach, pass `solid` as false. A solid one can be shot through at its windows.
 
+## Things that carry people
+
+A level adds a `Carrier` to `carriers`: where it stops, how long it travels and rests, its floor (`size`), its solid parts (`body`) and what is drawn (`view`). `Carrier.at(tick)` is the only place that says where it is, so the host, everyone who joined, and a shot judged as of an earlier tick all agree, and nothing about it is sent. Highline's two cable cars are the first.
+
+- Someone on board has `PlayerState.rides` set and is worked out in the car's own terms; `Soldier._change_carrier` takes them on and off. Jumping out keeps the car's speed. Grenades ride along too.
+- Riders of one car do not block each other. They are moved with the car, and the physics only knows of that one tick later, which online would make them push each other about.
+- `LevelSurvey` makes a ride between the two `decks` of a carrier, so bots find it like any other way. One that sees nobody takes a ride now and then (`bot_ride_chance`).
+- `cars` checks riding, shooting, jumping out, grenades and bots. `together.py` with `LEVEL=highline` rides and shoots between two computers:
+
+      LEVEL=highline godot --headless --fixed-fps 60 --path . res://tests/cars.tscn
+      LEVEL=highline python3 tests/together.py 40 10 0.01
+
+## Snow and terraces
+
+- `LevelBuilder.snow` is a material laid on the upper faces of what is built while it is set. Snow has its own footsteps, bullet marks and puffs.
+- A level whose ground is not flat overrides `floor_at`, which bots, the minimap and the survey ask, and sets `light_top` so that the baked light covers its height.
+- `tools/make_firs.tscn` draws the firs once into `textures/firs.png`; `Firs` puts them on the mountains as flat pictures. `scripts/view/snowfall.gdshader` moves the falling snow on the graphics card, round whoever looks.
+
 ## Ladders
 
 A level adds a `Ladder` (foot, height of the floor above, the way out from the rungs) to `ladders` and draws it itself; Kingpost's `_ladder` does both. The floor needs a gap in its rail there.
