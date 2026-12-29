@@ -3,7 +3,7 @@
 **To play:** download the newest zip from the Releases page of this repository, open it, and open Contact. It offers to move itself to your Applications folder, and from there it updates itself. It needs a Mac, Apple or Intel.
 
 A first-person shooter for the Mac, built with [Godot 4.7.2](https://godotengine.org) and GDScript.
-This version has four levels (Kestrel Yard, a rail freight yard, Talon Down, a desert town with a downed helicopter, Kingpost, a building site with a tower crane to climb, and Undertow, a flooded market under a highway), thirteen long guns, three pistols and a rocket launcher to buy and upgrade, grenades, smoke, melee, rewards for kills in a row, bots, things to spend money on after that (gun finishes, starting a gun over for a star, soldier gear and boosts), two kinds of round (team deathmatch, and capturing three points), and play together over a network.
+This version has eight levels (Kestrel Yard, a rail freight yard; Talon Down, a desert town with a downed helicopter; Kingpost, a building site with a tower crane to climb; Undertow, a flooded market under a highway; Nightjar Junction, a rail yard at night with a train running through; Deadweight, a cargo ship in a thunderstorm; Highline, a snowy mountain base on three terraces with cable cars to ride; and Blackwell, a missile silo with moving blast doors), thirteen long guns, three pistols and a rocket launcher to buy and upgrade, grenades, smoke, melee, rewards for kills in a row, bots, things to spend money on after that (gun finishes, starting a gun over for a star, soldier gear and boosts), two kinds of round (team deathmatch, and capturing three points), and play together over a network.
 
 ## Work on it
 
@@ -34,10 +34,13 @@ and `PLACES` in `scripts/view/rifle_model.gd` says where hands, sights and attac
 
 ## Controls
 
-`LocalInput` holds every key. They follow the PC defaults of Call of Duty: right click aims, left click fires, C crouches or slides, Ctrl lies down, E throws a grenade, Q smoke or flash, V strikes, R reloads, 3 to 6 call in rewards, Tab held shows the scores. Z, G and F, the keys before 0.26.0, still work for lying down and the two grenades.
+`KeyBindings.ACTIONS` lists everything there is to press, with its keys. Something new belongs there and asks `LocalInput._held` or `_press`, never for a key itself; texts on the screen get the key's name from `KeyBindings.key`. The player changes them under Settings, "Change keys": up to two keys or mouse buttons each, kept in `Settings.keys`. A key does one thing only, so giving it to something takes it from what had it.
+
+The keys at first follow the PC defaults of Call of Duty: right click aims, left click fires, C crouches or slides, Ctrl lies down, E throws a grenade, Q smoke or flash, V strikes, R reloads, 3 to 6 call in rewards, Tab held shows the scores. Z, G and F, the keys before 0.26.0, still work for lying down and the two grenades.
 
 - "Aim" is set to "Click" at first: one right click aims until the next one, or until Shift. Apple's Magic Mouse cannot hold right while clicking left, so it needs this. "Hold" aims only while right is held, as Call of Duty does at first.
-- macOS turns Ctrl and a left click into a right click. `LocalInput._button` turns it back, so firing works while Ctrl is held.
+- macOS turns Ctrl and a left click into a right click. `LocalInput._button` turns it back, so firing works while Ctrl is held. Once the player takes Ctrl off everything, it is left as a right click.
+- So on a trackpad, Ctrl and a click does not aim. A click with two fingers does, and so does X, for which no button is needed at all.
 
 ## Movement, gunplay and tuning
 
@@ -147,6 +150,8 @@ Blackwell (`silo.gd`) is the missile silo: all of it is under ground, and nine b
 
 `TICK=<n>` before `look` shows a level as it is at that tick. `shots` with `silo` and `silo_rewards` takes pictures of doors and rewards.
 
+Three things follow the clock in their own way: `Train.be`, `Level.hold` (cable cars) and `Level.keep_time` (blast doors). The first two are put where each person saw them while that person moves and shoots; doors are not.
+
 Only one level exists at a time. `Game._use_level` swaps it, behind the menu when one is picked. When playing together the host picks, and everyone else's game builds the same one.
 
 ## Water
@@ -173,7 +178,7 @@ Every level is drawn with photographed surfaces and light that was worked out be
 - The reflection probes in rooms give no light of their own where the baked light is known, or they would hide it.
 - After moving anything in a level, or changing its sun, sky, lamps or a surface, work its light out again, or old shadows stay behind. It takes about a minute a level and needs a screen, `numpy` and `embreex`. A level without the file still works, with plain light from the sky:
 
-      python3 tools/bake_light.py kestrel crash crane market nightjar
+      python3 tools/bake_light.py kestrel crash crane market nightjar ship highline silo
       godot --headless --import
 
 - `tools/make_scanned.py` downloads the photographs from Poly Haven (CC0) and makes `textures/scanned/`. New files there need the import settings of the others: VRAM compression, mipmaps, and for normals `normal_map=1`.
@@ -302,7 +307,7 @@ Kills without dying earn support: a recon sweep at 3, an airstrike at 5, an atta
 - When a person calls the helicopter they ride in it (`Support.crewed`), at a minigun in the right-hand door. `Soldier.board`, `_step_aboard` and `alight` are the way in, the ride and the way out; meanwhile `state.move` is `ABOARD`. Use `state.on_foot()` instead of `alive` for anything that needs them on the ground. The numbers are `gunner_*`.
 - Where the gunner is and what they hit follow from the tick they saw (`PlayerCommand.seen`), so their own computer shows every shot at once and the host agrees. `LocalInput` keeps the sight on the place it points at while the helicopter flies on, and moves it `gunner_follow` of the way with an enemy in sight within `gunner_follow_m` of it. A round that passes within `gunner_near_m` of an enemy hits. `tests/streaks.tscn -- ride 8` counts the kills of someone who aims about as well as a person.
 - Nothing hurts the gunner but losing the helicopter. If it lasts, `Match.put_down` puts them back where they were, or at a safe place if an enemy can see that one. A bot's helicopter, and that of someone who left, fires by itself.
-- `AirView` draws all of it from the shapes in `AirModels`. The keys are `REWARD_KEYS` in `LocalInput`.
+- `AirView` draws all of it from the shapes in `AirModels`. The keys are in `KeyBindings`.
 
 ## Ranks and badges
 

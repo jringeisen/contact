@@ -17,6 +17,7 @@ var _version: HBoxContainer  ## the version, and the button to update
 var _progress: ProgressBar  ## while updating or moving
 var _progress_text: Label
 var _screen := Callable()  ## rebuilds what is showing
+var _asking := []  ## waiting for a new key: the action, which of its keys, and the screen to go back to
 
 
 func _ready() -> void:
@@ -51,6 +52,7 @@ func _fit() -> void:
 
 
 func _clear() -> void:
+	_asking = []
 	for c in _box.get_children():
 		_box.remove_child(c)
 		c.queue_free()
@@ -253,13 +255,13 @@ func show_levels(back := show_start) -> void:
 	_clear()
 	_title("Choose a level", "")
 	var row := GridContainer.new()
-	row.columns = 3
-	row.add_theme_constant_override("h_separation", 20)
-	row.add_theme_constant_override("v_separation", 20)
+	row.columns = 4
+	row.add_theme_constant_override("h_separation", 18)
+	row.add_theme_constant_override("v_separation", 18)
 	_box.add_child(row)
 	for id: String in Levels.ALL:
 		var info: Dictionary = Levels.ALL[id]
-		var b := _card(id, Vector2(420, 330), "res://pictures/%s.jpg" % id, info.name, info.about)
+		var b := _card(id, Vector2(362, 292), "res://pictures/%s.jpg" % id, info.name, info.about)
 		row.add_child(b)
 		b.pressed.connect(func() -> void:
 			Settings.level = id
@@ -757,7 +759,8 @@ func _button(text: String, action: Callable, primary := false, into: Container =
 	if primary:
 		for n: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 			b.add_theme_color_override(n, Color(.08, .07, .05))
-	b.pressed.connect(action)
+	if action.is_valid():
+		b.pressed.connect(action)
 	b.size_flags_horizontal = SIZE_EXPAND_FILL
 	into.add_child(b)
 	if take_focus:
@@ -768,7 +771,11 @@ func _button(text: String, action: Callable, primary := false, into: Container =
 
 
 func _settings(into: Container) -> void:
-	into.add_child(_label("Settings", 22, Color(.96, .76, .36)))
+	var top := _row(into)
+	var heading := _label("Settings", 22, Color(.96, .76, .36))
+	heading.size_flags_horizontal = SIZE_EXPAND_FILL
+	top.add_child(heading)
+	_button("Change keys", show_keys.bind(_screen), false, top).size_flags_stretch_ratio = .6
 	_slider("Mouse sensitivity", "sensitivity", .1, 3, .05, func(v: float) -> String: return "%.2f" % v, [], into)
 	_slider("Aim", "toggle_aim", 0, 1, 1, func(v: float) -> String: return ["Hold", "Click"][int(v)], [false, true], into)
 	_slider("Field of view", "fov", 70, 110, 1, func(v: float) -> String: return "%d°" % int(v), [], into)
@@ -804,7 +811,89 @@ func _slider(text: String, key: String, lo: float, hi: float, step: float, show_
 	into.add_child(row)
 
 
+## Every action with its keys. Pressing one asks for another. `said` is shown on top, and `at` is the button to be on.
+func show_keys(back: Callable, said := "", at := "") -> void:
+	_screen = show_keys.bind(back)
+	_clear()
+	_title("Keys", said if said else "Pick one, then press the new key or mouse button. Esc keeps the old one, Delete leaves it empty.")
+	var halves := _halves()
+	var actions := KeyBindings.ACTIONS.keys()
+	for i in actions.size():
+		var action: String = actions[i]
+		var row := _row(halves[0 if i < ceili(actions.size() / 2.0) else 1])
+		var codes := KeyBindings.codes(action)
+		var l := _label(KeyBindings.ACTIONS[action].name, 18, Color(.94, .95, .93) if codes else Color(.96, .76, .36))
+		l.custom_minimum_size.x = 210
+		row.add_child(l)
+		for slot in KeyBindings.SLOTS:
+			var b := _button(KeyBindings.title(codes[slot]) if slot < codes.size() else "–", Callable(), false, row)
+			b.name = "%s_%d" % [action, slot]
+			b.custom_minimum_size = Vector2(170, 38)
+			b.clip_text = true
+			b.pressed.connect(_ask_key.bind(b, action, slot, back))
+			if b.name == at:
+				b.grab_focus.call_deferred()
+	_note("The mouse wheel also switches guns. Whether one click keeps aiming or you hold it is \"Aim\" under Settings.")
+	var last := _row()
+	_button("Back", back, false, last)
+	_button("Put all keys back", func() -> void:
+		Settings.keys = {}
+		Settings.save()
+		show_keys(back, "All keys are as they were at first."), false, last)
+	show()
+
+
+func _ask_key(b: Button, action: String, slot: int, back: Callable) -> void:
+	if _asking:
+		return
+	_asking = [action, slot, back]
+	b.text = "Press a key…"
+
+
+## While a new key is asked for, nothing else gets to see what is pressed.
+func _input(event: InputEvent) -> void:
+	if _asking.is_empty() or not visible or not (event is InputEventKey or event is InputEventMouseButton):
+		return
+	get_viewport().set_input_as_handled()
+	if not event.pressed or event.is_echo():
+		return
+	var action: String = _asking[0]
+	var slot: int = _asking[1]
+	var back: Callable = _asking[2]
+	var at := "%s_%d" % [action, slot]
+	var code: int = event.physical_keycode if event is InputEventKey else -event.button_index
+	if code == KEY_ESCAPE:
+		show_keys(back, "", at)
+		return
+	if code in [KEY_DELETE, KEY_BACKSPACE]:
+		code = KEY_NONE
+	elif not KeyBindings.allowed(code):
+		if code > 0:
+			show_keys(back, "%s cannot be used here." % KeyBindings.title(code), at)
+		return  # the wheel; keep waiting
+	var had := KeyBindings.action_of(code)
+	Settings.keys = KeyBindings.with(action, slot, code)
+	Settings.save()
+	var said := ""
+	if had and had != action:
+		said = "%s is now \"%s\" instead of \"%s\"." % [KeyBindings.title(code), KeyBindings.ACTIONS[action].name, KeyBindings.ACTIONS[had].name]
+		if not KeyBindings.codes(had):
+			said += " \"%s\" has no key any more." % KeyBindings.ACTIONS[had].name
+	show_keys(back, said, at)
+
+
 func _controls() -> void:
 	_gap(4)
-	_box.add_child(_label("WASD move   Shift sprint   Space jump (hold to boost)   C crouch, or slide while sprinting   Ctrl lie down   R reload\nLeft click fire   Right click aim, and again to stop (or hold it: see Aim above)   V melee\n1 rifle   2 pistol or launcher (or mouse wheel)   E grenade (hold to shorten the fuse)   Q smoke or flash grenade   Tab scores   Esc pause\nLadder: walk into it to climb, back away to go down   Space jump off   C let go\nKills in a row earn support: 3 recon at 3 kills, 4 airstrike at 5 (hold to aim), 5 helicopter at 7 (you fire its minigun), 6 artillery at 10", 16, Color(.8, .82, .8)))
+	var k := func(action: String) -> String: return KeyBindings.key(action)
+	var walk: Array = ["forward", "left", "back", "right"].map(k)
+	var lines := [
+		"%s move   %s sprint   %s jump (hold to boost)   %s crouch, or slide while sprinting   %s lie down   %s reload" % [
+			("" if walk.all(func(w: String) -> bool: return w.length() == 1) else " ").join(walk), k.call("sprint"), k.call("jump"), k.call("crouch"), k.call("prone"), k.call("reload")],
+		"%s fire   %s aim%s   %s melee" % [k.call("fire"), KeyBindings.every("aim"), ", and again to stop" if Settings.toggle_aim else " while held", k.call("melee")],
+		"%s rifle   %s pistol or launcher (or mouse wheel)   %s grenade (hold to shorten the fuse)   %s smoke or flash grenade   %s scores   Esc pause" % [
+			k.call("gun_1"), k.call("gun_2"), k.call("grenade"), k.call("special"), k.call("scores")],
+		"Ladder: walk into it to climb, back away to go down   %s jump off   %s let go" % [k.call("jump"), k.call("crouch")],
+		"Kills in a row earn support: %s recon at 3 kills, %s airstrike at 5 (hold to aim), %s helicopter at 7 (you fire its minigun), %s artillery at 10" % KeyBindings.REWARDS.map(k),
+	]
+	_box.add_child(_label("\n".join(lines), 16, Color(.8, .82, .8)))
 	_gap(4)

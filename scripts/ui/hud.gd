@@ -82,7 +82,7 @@ func setup(p_match: Match, s: Soldier, cam: Camera3D, p_input: LocalInput) -> vo
 				_killer = "%s's %s" % [killer.state.name, cause] if cause else killer.state.name)
 	game.reward_earned.connect(func(s: Soldier, kind: int) -> void:
 		if s == soldier:
-			var key: String = OS.get_keycode_string(LocalInput.REWARD_KEYS[kind])
+			var key: String = KeyBindings.key(KeyBindings.REWARDS[kind])
 			_levels.append(["%s ready" % Support.name_of(kind, game.level.indoors), ("Hold %s to aim, let go to call it in" if kind == Support.Kind.AIRSTRIKE else "Press %s to call it in") % key, 0.0, "reward"]))
 	game.support_called.connect(_on_support)
 	game.support_ended.connect(func(sup: Support, by: Soldier) -> void:
@@ -414,7 +414,7 @@ func _draw_gunner(c: Vector2, st: PlayerState) -> void:
 	draw_rect(Rect2(at + Vector2(0, 14), Vector2(260 * strong, 6)), (ENEMY if strong < .4 else ALLY).lerp(Color.WHITE, _shot_at))
 	_text(at + Vector2(0, 42), "Gun drone" if game.level.indoors else "Helicopter", 16, Color(INK, .75))
 	if _ride_time < 6.0:
-		_text(c + Vector2(0, -110), "Hold left click to fire.  Right click zooms in", 20, Color(INK, clampf((6.0 - _ride_time) * 2, 0, 1)), HORIZONTAL_ALIGNMENT_CENTER)
+		_text(c + Vector2(0, -110), "Fire: %s     Zoom: %s" % [KeyBindings.every("fire"), KeyBindings.every("aim")], 20, Color(INK, clampf((6.0 - _ride_time) * 2, 0, 1)), HORIZONTAL_ALIGNMENT_CENTER)
 
 
 ## White for a hit, gold for one to the head, red for a kill, and red with a gold ring for both.
@@ -516,7 +516,7 @@ func _draw_rewards(st: PlayerState) -> void:
 		draw_rect(box, Color(0, 0, 0, .55 if held else .35))
 		draw_rect(box, Color(ink, .9 if held else .25), false, 2.0 if held else 1.0)
 		_reward_icon(kind, box.get_center() + Vector2(0, -3), ink)
-		_text(box.position + Vector2(6, 17), OS.get_keycode_string(LocalInput.REWARD_KEYS[kind]), 14, ink, HORIZONTAL_ALIGNMENT_LEFT, true)
+		_text(box.position + Vector2(6, 17), KeyBindings.short(KeyBindings.REWARDS[kind]), 14, ink, HORIZONTAL_ALIGNMENT_LEFT, true)
 		_text(box.end - Vector2(6, 6), "x%d" % held if held > 1 else ("" if held else str(need)), 14, ink, HORIZONTAL_ALIGNMENT_RIGHT, true)
 		var before := Support.kills_for(kind - 1) if kind else 0
 		var full := clampf((st.streak - before) / float(maxi(1, need - before)), 0, 1)
