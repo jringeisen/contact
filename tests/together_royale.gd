@@ -63,6 +63,7 @@ func host() -> void:
 	var foe := m.soldiers[5]
 	foe.hold(0, WeaponStats.from_table("m4"), 30, 60)
 	place(foe, her.global_position + Vector3(0, .1, 0), 0)
+	her.state.reserve = her.weapon.reserve  # or they would pick up the ammo at once
 	var count := r.loot.size()
 	m.apply_damage(foe, her, 500, false)
 	await wait(.6)

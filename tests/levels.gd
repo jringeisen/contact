@@ -43,6 +43,7 @@ func _ready() -> void:
 	var links := NavigationServer3D.map_get_links(get_world_3d().navigation_map).size()
 	check(links == g.level.survey.ways.size() and NavigationServer3D.map_get_regions(get_world_3d().navigation_map).size() == 1, "no ways left over (%d links, %d ways)" % [links, g.level.survey.ways.size()])
 	Settings.level = "island"
+	Settings.mode = "walk"
 	g.start_round()
 	await wait(8)
 	check(g.level.id == "island" and g.current.soldiers.size() == 1, "nobody else on the island")

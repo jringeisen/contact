@@ -257,7 +257,10 @@ func _ready() -> void:
 		var area := r.area(m.tick)
 		for i in 40:
 			var from: Vector3 = area[0] + Vector3.FORWARD.rotated(Vector3.UP, i * .35) * (area[1] - 14.0)
-			if game.level.inland(from) > 20.0:
+			var to: Vector3 = from + (from - area[0]).normalized() * 30.0
+			from.y = game.level.ground(from) + 1.6
+			to.y = game.level.ground(to) + 3.0
+			if game.level.inland(from) > 20.0 and i > 3 and m.clear(from, to) and m.open_sky(from):
 				on_ground(p, from, i * .35)
 				break
 		await frames(4)

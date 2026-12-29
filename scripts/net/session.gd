@@ -661,6 +661,8 @@ func _happened(tick: int, e: Array) -> void:
 		"finished":
 			r.score = e[2]
 			r.over = true
+			if r.royale and e[1] >= 0:
+				r.royale.places[e[1]] = 1
 			r.finished.emit(e[1])
 		"car":
 			var c: Car = r.royale.cars[e[1]]

@@ -106,16 +106,34 @@ Only one level exists at a time. `Game._use_level` swaps it, behind the menu whe
 
 ## Gannet Island
 
-The large map (800 m across) for a mode still to come. So far it is only there to walk round and to find out how fast it can be drawn: `walk` in `Levels.ALL` leaves the bots out, and N goes to the next of its places.
+The large map (800 m across) for Closing Ground, below. It can also be walked round alone: `walk` in `Modes` leaves the bots out, and N goes to the next of its places. Every tower has a ladder to the top, and every window in a wall can be climbed out of.
 
 - `IslandGround` is the shape of the land: the coast, the level places and the roads are lists of points at the top. Heights are kept every 2 m. `height` gives the ground anywhere, exactly as it is drawn and stood on.
 - The ground is drawn in pieces of 100 m, the far ones with a twenty-fifth of the triangles. `island_ground.gdshader` picks grass, sand, rock, gravel or asphalt for each spot.
 - `gannet_island.gd` gathers buildings, walls and rocks in squares of 50 m, so that what is behind the player is not drawn. Only small things and what is inside a building stop being drawn, at `DETAIL` metres. Trees have fewer leaves from `TREE_NEAR` on. Nothing solid ever goes away.
-- `measured` is off, so nobody works out ways and cover for bots. Doing that when the level is built would take too long at this size; it has to be done beforehand and kept in a file. It has no baked light either.
-- `island` runs along every road, up the stairs of every house that has them, and into the sea, and `bench` knows its places:
+- `measured` is off, so nobody works out cover for bots, and it has no baked light. Where bots can walk is worked out beforehand and kept in `models/island_ways.res`. **Make it again after moving anything solid there**, which takes about 40 seconds; `tests/royale` fails if that was forgotten:
+
+      godot --headless --path . res://tools/bake_ways.tscn
+
+- `island` runs along every road, up the stairs of every house that has them, up every ladder (`-- climb`), out of the windows, and into the sea, and `bench` knows its places:
 
       godot --headless --fixed-fps 60 --path . res://tests/island.tscn
       LEVEL=island godot --path . res://tests/bench.tscn -- 1
+
+## Closing Ground
+
+Eight squads of three fly over the island, jump, look for guns, and fight inside an area that shrinks to nothing. One life each; the last squad with anyone alive wins. People fill the first squads and bots the rest. Nothing bought gives an advantage: everyone lands with empty hands, and only the finishes for a gun come along when that gun is picked up. F picks up a gun and gets in and out of a car, Space jumps and opens the parachute, M shows the whole map.
+
+- `Royale` (`Match.royale`, null in every other mode) has the rules. The flight, the areas, and what lies where at the start follow from the round's `salt`, the tick, and the level's `loot_spots` and `car_spots`, so nothing of that is sent when playing together. What happens to things later is told by its signals. The areas are in `AREAS`, the rest in `royale` in `data/tuning.json`.
+- `Drop` moves someone falling or under a parachute, and `Car.drive` a car. Like `Mover`, they keep all they need in `PlayerState`, so a tick can be played again after the host corrects it. A car with a driver is wherever its driver is.
+- `RoyaleBrain` is a `BotBrain` that agrees with its squad on a landing place, finds a gun, stays near a person in its squad, rides along when they drive, and leaves for the next area in time. Bots do not drive, and do not climb towers.
+- `RoyaleView` draws helicopters, parachutes, things on the ground, cars and the edge of the area; `RoyaleHud` and `BigMap` are the screen.
+- Tests: the rules, whole rounds between bots, two computers in one squad, and pictures.
+
+      godot --headless --fixed-fps 60 --path . res://tests/royale.tscn
+      SALTS=1,2 godot --headless --fixed-fps 60 --path . res://tests/royale.tscn -- bots
+      SCENE=together_royale python3 tests/together.py 40 10 0.01
+      godot --path . --fixed-fps 60 --resolution 960x540 res://tests/royale_shots.tscn -- <folder> [fly fall chute ground loot car edge watch map end]
 
 ## Realistic surfaces
 
