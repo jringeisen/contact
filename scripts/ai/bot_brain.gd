@@ -57,6 +57,7 @@ var _post: ControlPoint  ## the point it is going to, or standing on
 var _press := false  ## keeps going there while shooting at the enemy now in sight
 var _smoked := 0.0  ## time left firing into smoke that an enemy has just gone behind
 var _guard := 0.0  ## time it stays on one that is already safe
+var _routes := 0  ## Level.routes when it last chose its way
 var _rng := RandomNumberGenerator.new()
 
 
@@ -120,6 +121,10 @@ func command(delta: float) -> PlayerCommand:
 	_cover_wait -= delta
 	_trick -= delta
 	_hold_jump -= delta
+	if _routes != game.level.routes and _way == null:  # a door has opened or is about to shut
+		_routes = game.level.routes
+		if _path_i < _path.size():
+			_go_to(_path[-1])
 	if _cover == null and _way == null and _cover_wait <= 0.0 and _needs_cover():
 		_find_cover()
 	_lost_for = 0.0 if _visible else _lost_for + delta

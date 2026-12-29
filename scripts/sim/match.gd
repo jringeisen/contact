@@ -104,6 +104,7 @@ func where(s: Soldier, at: float) -> Array:
 func _physics_process(delta: float) -> void:
 	tick += 1
 	if not over:
+		level.keep_time(tick)
 		_step(delta)
 		for s: Soldier in past:
 			past[s].append([s.global_position, s.height(), s.lie()])
@@ -128,6 +129,8 @@ func _step(delta: float) -> void:
 			if s.state.move != PlayerState.Move.ABOARD and not level.has_room(s.global_position):
 				rescues += 1
 				respawn(s)
+			elif s.state.on_foot() and level.deadly(s.global_position):
+				apply_damage(s, s, PlayerState.MAX_HEALTH * 10, false, "fall")
 		else:
 			if brains.get(s) is RemoteBrain:
 				brains[s].due(s)  # what they press while down counts for nothing
@@ -347,6 +350,15 @@ func strike_line(look: Vector3) -> Vector3:
 func drop(sup: Support, spot: Vector3, seconds: float) -> void:
 	var f := Support.Falling.new()
 	var top := level.inside(Vector3(spot.x, level.sky, spot.z))
+	if level.indoors:  # from under the ceiling, and in the room it was meant for
+		var middle := sup.at + Vector3.UP * 1.2
+		if sup.kind == Support.Kind.AIRSTRIKE:
+			var wall := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(middle, Vector3(spot.x, middle.y, spot.z), Soldier.LAYER_WORLD))
+			if wall:
+				spot = wall.position.move_toward(middle, .5)
+			top = level.inside(Vector3(spot.x, sup.at.y + 2.0, spot.z))
+		elif not clear(top, Vector3(top.x, level.walk_top, top.z)):  # a room lower than the hall
+			top.y = spot.y + 2.0
 	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(top, top + Vector3.DOWN * (level.sky + 15.0), Soldier.LAYER_WORLD))
 	f.at = hit.position + Vector3.UP * .1 if hit else Vector3(top.x, .1, top.z)
 	f.lands = tick + roundi(seconds * Support.TICKS)
@@ -376,7 +388,7 @@ func clear(from: Vector3, to: Vector3) -> bool:
 
 
 func open_sky(from: Vector3) -> bool:
-	return clear(from, Vector3(from.x, level.sky, from.z))
+	return level.indoors or clear(from, Vector3(from.x, level.sky, from.z))
 
 
 ## Hurts enemies and whoever caused it, unless spared; less with distance, and not through walls.

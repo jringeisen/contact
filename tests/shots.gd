@@ -230,6 +230,66 @@ func _ready() -> void:
 		for i in 3:
 			await frames([124, 24, 45][i])
 			await save("streaks_shells%d" % i)
+	if "silo" in only:  # with LEVEL=silo: doors, alarm and the rewards that work under a roof
+		var foes := func(at: Array) -> void:
+			for i in at.size():
+				game.current.soldiers[-1 - i].spawn(at[i], PI / 2)
+		foes.call([Vector3(16.6, .05, -.8), Vector3(23.2, .05, .2)])
+		game.current.tick = roundi((45 - 5.4) * 60)
+		place.call(Vector3(29.4, .05, .3), PI / 2, 0.0)
+		await frames(30)
+		await save("silo_alarm")
+		foes.call([Vector3(16.6, .05, -.8), Vector3(18.6, .05, .5)])
+		game.current.tick = 45 * 60 + 60
+		await frames(140)
+		await save("silo_falling")
+		place.call(Vector3(-11.6, .05, 4.5), -PI / 2 + .1, .10)
+		foes.call([Vector3(-6.6, .05, -4.2), Vector3(4.8, 4.3, 0), Vector3(3, .05, -10.8)])
+		game.current.tick = 2 * 45 * 60 - 9 * 60
+		await frames(40)
+		await save("silo_hall")
+		place.call(Vector3(11.6, .05, -26.4), PI - 1.0, 0.0)
+		foes.call([Vector3(4.4, .05, -20.4), Vector3(8.6, .05, -16.2)])
+		game.current.tick = 60 * 60
+		await frames(40)
+		await save("silo_control")
+	if "silo_rewards" in only:
+		game.current.tick = 60 * 60
+		var foes := func(at: Array) -> void:
+			for i in at.size():
+				game.current.soldiers[-1 - i].spawn(at[i], PI / 2)
+		place.call(Vector3(-11.4, 4.35, 5.0), -PI / 2 + .78, -.32)
+		foes.call([Vector3(-1.6, .05, -8), Vector3(1, .05, -8.4), Vector3(7, .05, 6)])
+		p.state.rewards = [1, 1, 1, 1]
+		p.state.streak = 7
+		_key(KEY_4, true)
+		await frames(24)
+		await save("silo_strike_aim")
+		_key(KEY_4, false)
+		await frames(60)
+		await save("silo_strike_fly")
+		await frames(84)
+		await save("silo_strike_blast")
+		await frames(90)
+		game.current.use_reward(p, 3)
+		await frames(238)
+		await save("silo_busters")
+		await frames(500)
+		if not p.state.alive:
+			place.call(Vector3(-11.4, 4.35, 5.0), -PI / 2 + .78, -.32)
+		p.state.rewards = [0, 0, 1, 0]
+		game.current.use_reward(p, 2)
+		await frames(280)
+		foes.call([Vector3(-6.6, .05, -4.2), Vector3(8, .05, 4), Vector3(3, .05, -10.8)])
+		await _follow(game.current.soldiers[-1], 30)
+		await save("silo_gunner")
+		game.hud.hide()
+		cam.make_current()
+		var up: Support = game.current.supports[-1]
+		var there := up.pose(game.current.tick)
+		cam.look_at_from_position(there * Vector3(2.4, -.4, -3), there.origin)
+		await save("silo_drone")
+		game.hud.show()
 	if "gunner" in only:  # riding in the helicopter, firing, being shot down
 		p.state.rewards = [0, 0, 1, 0]
 		place.call(Vector3(-40, .05, -29), -PI / 2, 0.0)

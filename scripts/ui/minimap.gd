@@ -152,6 +152,13 @@ func _draw() -> void:
 		for i in 14:
 			var p := Vector2.from_angle(a - i * .035) * RADIUS
 			draw_line(c, c + p, Color(Hud.ALLY, .5 * (1 - i / 14.0)), 3.0)
+	for d: BlastDoor in game.level.doors if is_instance_valid(game.level) else []:
+		var across := d.global_basis.x * d.wide / 2
+		var p := place(d.global_position - across)
+		var q := place(d.global_position + across)
+		if maxf(p.length(), q.length()) < RADIUS - 3:
+			draw_line(c + p, c + q, Color(0, 0, 0, .7), 7.5, true)
+			draw_line(c + p, c + q, d.colour, 4.5, true)
 	for g in game.grenades:
 		if g.kind != "frag":
 			continue

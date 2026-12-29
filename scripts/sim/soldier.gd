@@ -252,6 +252,7 @@ func step(cmd: PlayerCommand, delta: float) -> void:
 	if state.move == PlayerState.Move.ABOARD:
 		_step_aboard(cmd, delta)
 	else:
+		game.level.mind(self, delta)
 		Mover.step(self, cmd, delta)
 		_step_action(cmd, delta)
 		if not state.alive:  # held a live grenade too long

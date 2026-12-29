@@ -66,24 +66,30 @@ func setup(p_match: Match, s: Soldier, cam: Camera3D, p_input: LocalInput) -> vo
 				Sfx.play_ui(["hitmarker", "hit_head", "killmarker", "kill_head"][int(head) + 2 * int(lethal)], -4 if head or lethal else -8))
 	game.killed.connect(func(victim: Soldier, killer: Soldier, head: bool, how: String) -> void:
 		_feed.push_front([killer.state.name, victim.state.name, killer.state.team, victim.state.team, how if how != "shot" else ("headshot" if head else "shot"), 0.0, _stars_of(killer) if how == "shot" else 0, _rank_of(killer), _rank_of(victim)])
+		if game.level.indoors and Support.cause(how, true):
+			_feed[0][4] = Support.cause(how, true)
 		_feed[0][4] = _feed[0][4].replace("_", " ")
 		_feed.resize(mini(_feed.size(), 5))
 		if victim == soldier:
 			_killer_card = Ranks.card_of(killer) if killer != soldier else {}
 			_killer_stars = _stars_of(killer) if how == "shot" else 0
 			var cause: String = {"airstrike": "airstrike", "helicopter": "helicopter", "barrage": "barrage", "rocket": "rocket", "minigun": "minigun"}.get(how, "")
-			if killer == soldier:
+			if cause and game.level.indoors and how in Support.HOW:
+				cause = Support.cause(how, true)
+			if how == "fall":
+				_killer = "the fall"
+			elif killer == soldier:
 				_killer = "your own %s" % (cause if cause else "grenade")
 			else:
 				_killer = "%s's %s" % [killer.state.name, cause] if cause else killer.state.name)
 	game.reward_earned.connect(func(s: Soldier, kind: int) -> void:
 		if s == soldier:
 			var key: String = OS.get_keycode_string(LocalInput.REWARD_KEYS[kind])
-			_levels.append(["%s ready" % Support.NAMES[kind], ("Hold %s to aim, let go to call it in" if kind == Support.Kind.AIRSTRIKE else "Press %s to call it in") % key, 0.0, "reward"]))
+			_levels.append(["%s ready" % Support.name_of(kind, game.level.indoors), ("Hold %s to aim, let go to call it in" if kind == Support.Kind.AIRSTRIKE else "Press %s to call it in") % key, 0.0, "reward"]))
 	game.support_called.connect(_on_support)
 	game.support_ended.connect(func(sup: Support, by: Soldier) -> void:
 		if by:
-			_alerts.push_front(["%s shot down the helicopter" % ("You" if by == soldier else by.state.name), by.state.team == soldier.state.team, 0.0]))
+			_alerts.push_front(["%s shot down the %s" % ["You" if by == soldier else by.state.name, "gun drone" if game.level.indoors else "helicopter"], by.state.team == soldier.state.team, 0.0]))
 	game.support_hit.connect(func(by: Soldier, down: bool) -> void:
 		if by == soldier:
 			_hit_lethal = down
@@ -96,7 +102,7 @@ func setup(p_match: Match, s: Soldier, cam: Camera3D, p_input: LocalInput) -> vo
 			_shot_at = 1.0
 			Sfx.play_ui("impact_metal", -6))
 	input.nothing_to_call.connect(func(kind: int) -> void:
-		notice("%s: %d kills in a row earns one" % [Support.NAMES[kind], Support.kills_for(kind)]))
+		notice("%s: %d kills in a row earns one" % [Support.name_of(kind, game.level.indoors), Support.kills_for(kind)]))
 	var map := Minimap.new()
 	map.setup(p_match, s, p_input)
 	map.position = Vector2(48, 44)
@@ -119,7 +125,7 @@ func setup(p_match: Match, s: Soldier, cam: Camera3D, p_input: LocalInput) -> vo
 
 func _on_support(sup: Support) -> void:
 	var ours := sup.owner.state.team == soldier.state.team
-	var what: String = Support.NAMES[sup.kind]
+	var what: String = Support.name_of(sup.kind, game.level.indoors)
 	var who := "Your" if sup.owner == soldier else sup.owner.state.name + "'s"
 	alert("%s %s" % [who, what.to_lower()] if ours else "Enemy %s" % what.to_lower(), ours)
 	Sfx.play_ui("radio" if ours else "alarm", -8 if ours else -5)
@@ -318,7 +324,7 @@ func _draw() -> void:
 	if _aboard:
 		_draw_gunner(c, st)
 		if input.choosing_strike:
-			_text(c + Vector2(0, 104), "Let go to call in the airstrike.  Right click cancels" if input.strike_ok else "Point at the ground", 20, INK if input.strike_ok else ENEMY, HORIZONTAL_ALIGNMENT_CENTER)
+			_text(c + Vector2(0, 104), "Let go to call in the %s.  Right click cancels" % Support.name_of(Support.Kind.AIRSTRIKE, game.level.indoors).to_lower() if input.strike_ok else "Point at the ground", 20, INK if input.strike_ok else ENEMY, HORIZONTAL_ALIGNMENT_CENTER)
 	elif st.on_foot():
 		if soldier.looks_through_scope():
 			_draw_scope(c)
@@ -331,7 +337,7 @@ func _draw() -> void:
 		_draw_energy(c, st)
 		_draw_falling(c)
 		if input.choosing_strike:
-			_text(c + Vector2(0, 104), "Let go to call in the airstrike.  Right click cancels" if input.strike_ok else "Point at the ground", 20, INK if input.strike_ok else ENEMY, HORIZONTAL_ALIGNMENT_CENTER)
+			_text(c + Vector2(0, 104), "Let go to call in the %s.  Right click cancels" % Support.name_of(Support.Kind.AIRSTRIKE, game.level.indoors).to_lower() if input.strike_ok else "Point at the ground", 20, INK if input.strike_ok else ENEMY, HORIZONTAL_ALIGNMENT_CENTER)
 	elif not st.alive:
 		_text(c + Vector2(0, -30), "Killed by %s" % _killer, 34, INK, HORIZONTAL_ALIGNMENT_CENTER, true)
 		if _killer_stars:
@@ -355,6 +361,9 @@ func _draw() -> void:
 		var out := Vector2.UP.rotated(-a)
 		var side := out.orthogonal() * 9
 		draw_colored_polygon(PackedVector2Array([c + out * 138, c + out * 124 + side, c + out * 124 - side]), Color(.90, .18, .12, fade))
+	var news: Array = game.level.news() if is_instance_valid(game.level) else ["", false]  # it may be changing
+	if news[0]:
+		_text(Vector2(48 + Minimap.RADIUS, 44 + Minimap.RADIUS * 2 + 28), news[0], 18, GOLD if news[1] else Color(INK, .85), HORIZONTAL_ALIGNMENT_CENTER, true)
 	_draw_rewards(st)
 	_draw_score()
 	_draw_feed()
@@ -405,7 +414,7 @@ func _draw_gunner(c: Vector2, st: PlayerState) -> void:
 	var strong := clampf(sup.health / float(Tuning.streaks().helicopter_health), 0, 1)
 	draw_rect(Rect2(at + Vector2(0, 14), Vector2(260, 6)), SHADE)
 	draw_rect(Rect2(at + Vector2(0, 14), Vector2(260 * strong, 6)), (ENEMY if strong < .4 else ALLY).lerp(Color.WHITE, _shot_at))
-	_text(at + Vector2(0, 42), "Helicopter", 16, Color(INK, .75))
+	_text(at + Vector2(0, 42), "Gun drone" if game.level.indoors else "Helicopter", 16, Color(INK, .75))
 	if _ride_time < 6.0:
 		_text(c + Vector2(0, -110), "Hold left click to fire.  Right click zooms in", 20, Color(INK, clampf((6.0 - _ride_time) * 2, 0, 1)), HORIZONTAL_ALIGNMENT_CENTER)
 

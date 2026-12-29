@@ -1,7 +1,7 @@
 extends Node3D
 ## Stills of a level with nobody in it, from any place.
 ## Run: LEVEL=crash godot --path . --resolution 960x540 res://tests/look.tscn -- <folder> [name=x,y,z>x,y,z[@fov] ...]
-## Each view goes from the first point towards the second. `plan` looks straight down on everything.
+## TICK shows the level as it is at that tick of a round. Each view goes from the first point towards the second. `plan` looks straight down on everything.
 
 
 func _ready() -> void:
@@ -9,6 +9,8 @@ func _ready() -> void:
 	RenderingServer.render_loop_enabled = false
 	var level := Levels.make(OS.get_environment("LEVEL"))
 	add_child(level)
+	if OS.has_environment("TICK"):
+		level.keep_time(float(OS.get_environment("TICK")))
 	level.sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	RenderingServer.directional_shadow_atlas_set_size(4096, true)
 	var cam := Camera3D.new()

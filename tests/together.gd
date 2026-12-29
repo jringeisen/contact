@@ -75,6 +75,11 @@ func clear_strip() -> Array:
 	for x in range(-44, 25):
 		for z in range(-28, 29):
 			tries.append([Vector3(x, .05, z), Vector3(x + 20, .05, z)])
+	if game.level.indoors:  # along the ends, where no door comes between
+		tries.clear()
+		for x in range(62, 80):
+			for z in range(-25, 5):
+				tries.append([Vector3(x * .5, .05, z), Vector3(x * .5, .05, z + 20)])
 	for pair: Array in tries:
 		var along: Vector3 = (pair[1] - pair[0]).normalized()
 		var side := along.cross(Vector3.UP)
@@ -92,6 +97,18 @@ func clear_strip() -> Array:
 
 func level_end(team: int) -> Vector3:
 	return game.level.spawns[team][0].origin
+
+
+## Where a straight way north begins, with nothing on it.
+func long_walk() -> Vector3:
+	return Vector3(-36.4, .05, 18.5) if game.level.indoors else Vector3(-44.5, .05, 25)
+
+
+## Far apart at opposite ends, in sight of whatever flies there.
+func corner(side: int) -> Vector3:
+	if game.level.indoors:
+		return Vector3(side * 8, .05, side * 2.2)
+	return Vector3(44, .05, 25) if side > 0 else Vector3(-44, .05, -28)
 
 
 ## Somewhere to stand on a point.
@@ -160,8 +177,8 @@ func host() -> void:
 	check(m.soldiers.size() == 2 and not her.state.is_bot, "a round for two")
 
 	# Walking about.
-	put(me, Vector3(44, .05, 25), 0)
-	put(her, Vector3(-44.5, .05, 25), 0)
+	put(me, long_walk() * Vector3(-1, 1, 1), 0)
+	put(her, long_walk(), 0)
 	say("walk")
 	var lies: Array = await hear("lying")
 	check(her.state.prone_amount > .99 and absf(angle_difference(her.state.lie_yaw, lies[1])) < .05, "sees them lie down")
@@ -201,14 +218,14 @@ func host() -> void:
 	var thrown := [0, 0]
 	m.grenade_thrown.connect(func(_g: Grenade) -> void: thrown[0] += 1)
 	m.exploded.connect(func(_a: Vector3, _size: float) -> void: thrown[1] += 1)
-	put(me, Vector3(44, .05, 25), 0)
+	put(me, corner(1), 0)
 	say("throw")
 	await hear("threw")
 	check(thrown == [1, 1], "sees their grenade fly and go off")
 
 	# Smoke and flash. They choose smoke, pay for it as they throw it, and both have the same cloud.
 	await hear("chose_smoke")
-	put(her, Vector3(-44, .05, -28), PI)
+	put(her, corner(-1), PI)
 	say("smoke")
 	await hear("smoked")
 	check(m.smokes.size() == 1 and her.state.specials == 0 and her.state.grenades == 1, "they throw smoke")
@@ -222,8 +239,8 @@ func host() -> void:
 	await hear("saw_flash")
 
 	# A rocket each way: theirs brings down a helicopter, and then ours is seen by them.
-	put(her, Vector3(-44, .05, -28), PI)
-	put(me, Vector3(44, .05, 25), 0)
+	put(her, corner(-1), PI)
+	put(me, corner(1), 0)
 	me.state.rewards = [0, 0, 1, 0]
 	m.use_reward(me, 2)
 	var target := m.supports[-1]
@@ -233,11 +250,11 @@ func host() -> void:
 	her.damaged.connect(keep)
 	say("launcher")
 	await hear("fitted")
-	put(her, Vector3(-44, .05, -28), PI)
+	put(her, corner(-1), PI)
 	await hear("launched", 45)
 	check(flights == [[her, Rocket.End.BLAST]] and target not in m.supports, "their rocket hits the helicopter (%s)" % [flights])
 	put(me, strip[0], atan2(-to_me.x, -to_me.z))
-	put(her, Vector3(44, .05, 25), 0)
+	put(her, corner(1), 0)
 	me.next_sidearm = WeaponStats.from_table("rpg7")
 	put(me, strip[0], atan2(-to_me.x, -to_me.z))
 	say("yours")
@@ -247,7 +264,7 @@ func host() -> void:
 	her.damaged.disconnect(keep)
 
 	# Rewards for kills in a row, called in from the other computer.
-	her.spawn(Vector3(-44, .05, -28), PI)
+	her.spawn(corner(-1), PI)
 	m.spawned.emit(her)
 	var calls := []
 	m.support_called.connect(func(sup: Support) -> void: calls.append([sup.kind, sup.began, sup.at, sup.place(sup.began + 400)]))
@@ -259,7 +276,7 @@ func host() -> void:
 	say("calls", calls)
 	await hear("saw_calls")
 	if not me.state.alive:
-		put(me, Vector3(44, .05, 25), 0)
+		put(me, corner(1), 0)
 	heals[0] = false
 	her.state.streak = 9
 	m.apply_damage(me, her, 500, false)
@@ -268,8 +285,8 @@ func host() -> void:
 	check(her.state.rewards == [0, 0, 1, 0], "and the last one after the tenth kill")
 
 	# They ride in the helicopter and fire at us; then we shoot it down.
-	put(me, Vector3(44, .05, 25), 0)
-	put(her, Vector3(-44, .05, -28), PI)
+	put(me, corner(1), 0)
+	put(her, corner(-1), PI)
 	var home := her.global_position
 	var struck := [0]
 	var rounds := [0]
@@ -319,7 +336,7 @@ func host() -> void:
 	await hear("returned")
 
 	# The end.
-	put(me, Vector3(44, .05, 25), 0)
+	put(me, corner(1), 0)
 	m.score[0] = 29
 	m.apply_damage(her, me, 500, false)
 	await wait(2.5)
@@ -398,8 +415,10 @@ func join(args: PackedStringArray) -> void:
 	say("in_round")
 
 	await hear("walk")
-	check(await until(func() -> bool: return me.global_position.distance_to(Vector3(-44.5, .05, 25)) < .5), "is put where the host says")
+	check(await until(func() -> bool: return me.global_position.distance_to(long_walk()) < .5), "is put where the host says")
 	await wait(.5)
+	if game.level.doors:
+		check(game.level._last > 0.0 and absf(game.level._last - r.now()) < 3.0, "doors stand as the host's clock says (%.1f ticks off)" % (game.level._last - r.now()))
 	var before := r.corrections
 	var from := me.global_position
 	var used := {}
@@ -623,7 +642,7 @@ func join(args: PackedStringArray) -> void:
 	say("saw_fall")
 
 	await hear("ride")
-	await until(func() -> bool: return me.global_position.distance_to(Vector3(-44, .05, -28)) < 1.0)
+	await until(func() -> bool: return me.global_position.distance_to(corner(-1)) < 1.0)
 	await wait(.5)
 	var rounds := [0, 0]
 	marks[0] = 0

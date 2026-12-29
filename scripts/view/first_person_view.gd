@@ -409,6 +409,10 @@ func _fly(sup: Support, delta: float) -> void:
 	for i in 2:
 		var side := -1.0 if i == 0 else 1.0
 		var hand: HandModel = _gunners[i][0]
+		if sup.small():  # nobody sits in a drone
+			hand.hide()
+			_gunners[i][1].hide()
+			continue
 		var at := gun * Vector3(AirModels.GRIP.x * side, AirModels.GRIP.y, AirModels.GRIP.z)
 		var upright := Transform3D(gun.basis * Basis(Vector3.BACK, side * 1.35), at)
 		hand.transform = (from_eye * upright * HandModel.on_rung(Vector3.ZERO, i == 0)).scaled_local(Vector3.ONE * HandModel.SIZE)

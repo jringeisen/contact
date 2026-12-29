@@ -123,6 +123,11 @@ def bake(folder):
         solid = np.concatenate([t[4] for t in traced]) > .25
         print(f"{len(tris)} triangles, {len(probes)} places, {solid.mean():.0%} inside something, {len(lamps)} lamps")
         first = np.concatenate([t[0] for t in traced])
+        # Lamps that are not drawn as lights: what they shine straight at a place counts too.
+        for lamp in (l for l in lamps if l.get("whole")):
+            near = np.flatnonzero(np.linalg.norm(probes - np.array(lamp["at"], np.float32), axis=1) < lamp["range"])
+            for face in range(6):
+                first[near, face] += np.minimum(lamplight(lamp, probes[near], np.tile(FACES[face], (len(near), 1))), 3.0)
         light = spread(first, solid, n)
         for bounce in range(1, BOUNCES):
             last = light.reshape(-1, 3)
