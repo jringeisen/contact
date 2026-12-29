@@ -25,15 +25,16 @@ and `PLACES` in `scripts/view/rifle_model.gd` says where hands, sights and attac
 | `scripts/view`, `scripts/ui` | Cameras, models, effects, sound, HUD and menus. These read the rules' state and never change it. |
 | `data/weapons.json` | Copy of the project's weapon table: stats, attachments, levels, prices and pay, plus the grenade and melee numbers under `equipment`. |
 | `data/supplies.json` | What else money buys, with every price: smoke and flash grenades, finishes, stars, soldier gear and boosts. |
+| `data/ranks.json` | Ranks and badges: names, what gives XP and how much, and what each badge takes. |
 | `data/tuning.json` | Every movement number, how aiming, spread and recoil behave for all guns, how loud and strong the feedback is, and how respawns and bots behave (`match`), and the rewards for kills in a row (`streaks`). |
 | `data/moves.json` | How recorded people moved. Made by `tools/make_moves.py`; do not edit it. |
 | `models/motions.res` | Mixamo's recordings of whole soldiers. Not in this repository, because they may not be passed on; made by `tools/make_motions.tscn`. |
 | `data/credits.json` | The artists shown on the Credits screen. |
-| `scripts/profile.gd` | The player's money, rifles, levels, fittings and whatever else they bought, saved to `user://profile.json`. |
+| `scripts/profile.gd` | The player's money, rifles, levels, fittings, whatever else they bought, and their rank and badges, saved to `user://profile.json`. |
 
 ## Controls
 
-`LocalInput` holds every key. They follow the PC defaults of Call of Duty: right click aims, left click fires, C crouches or slides, Ctrl lies down, E throws a grenade, Q smoke or flash, V strikes, R reloads, 3 to 6 call in rewards. Z, G and F, the keys before 0.26.0, still work for lying down and the two grenades.
+`LocalInput` holds every key. They follow the PC defaults of Call of Duty: right click aims, left click fires, C crouches or slides, Ctrl lies down, E throws a grenade, Q smoke or flash, V strikes, R reloads, 3 to 6 call in rewards, Tab held shows the scores. Z, G and F, the keys before 0.26.0, still work for lying down and the two grenades.
 
 - "Aim" is set to "Click" at first: one right click aims until the next one, or until Shift. Apple's Magic Mouse cannot hold right while clicking left, so it needs this. "Hold" aims only while right is held, as Call of Duty does at first.
 - macOS turns Ctrl and a left click into a right click. `LocalInput._button` turns it back, so firing works while Ctrl is held.
@@ -226,6 +227,20 @@ Kills without dying earn support: a recon sweep at 3, an airstrike at 5, an atta
 - Where the gunner is and what they hit follow from the tick they saw (`PlayerCommand.seen`), so their own computer shows every shot at once and the host agrees. `LocalInput` keeps the sight on the place it points at while the helicopter flies on, and moves it `gunner_follow` of the way with an enemy in sight within `gunner_follow_m` of it. A round that passes within `gunner_near_m` of an enemy hits. `tests/streaks.tscn -- ride 8` counts the kills of someone who aims about as well as a person.
 - Nothing hurts the gunner but losing the helicopter. If it lasts, `Match.put_down` puts them back where they were, or at a safe place if an enemy can see that one. A bot's helicopter, and that of someone who left, fires by itself.
 - `AirView` draws all of it from the shapes in `AirModels`. The keys are `REWARD_KEYS` in `LocalInput`.
+
+## Ranks and badges
+
+Players climb from Private I to Sergeant Major III, and win badges in bronze, silver and gold. Both are for show only: they unlock nothing and no rule of a round may read them. Every number is in `data/ranks.json`; `Ranks` reads it.
+
+- `Tally` listens to a round and counts what the player does, on their own computer, whether that one hosts, joined or plays alone. `Profile.serve` adds it up and saves it. A new badge needs a row in the table, a drawing in `Insignia.SIGNS`, and a line in `Tally` that counts it under the same id. `best` in a row keeps the highest count instead of the sum.
+- What others see is a card, `{"rank", "badges"}`, which travels in the kit (`Profile.kit`). It comes from another computer, so read it through `Ranks.allowed_card` or `Ranks.card_of`. Nothing proves it is true: progress is a file on each player's own computer.
+- Bots have no rank.
+- `Insignia` draws the pictures as SVG while the game runs. They are the game's own; do not copy those of an army or another game.
+- They show in the lobby, in the list of kills, on "Killed by", in `Scoreboard` (Tab, and after the round) and on the "Rank and badges" screen, where players pick the three badges others see.
+- `ranks` checks all of it; with a folder and a screen it takes pictures instead:
+
+      godot --headless --fixed-fps 60 --path . res://tests/ranks.tscn
+      godot --path . --resolution 1600x900 res://tests/ranks.tscn -- <folder>
 
 ## Rocket launcher
 

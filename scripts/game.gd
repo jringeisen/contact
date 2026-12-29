@@ -14,6 +14,7 @@ var hud: Hud
 var menu := Menu.new()
 var armory := ArmoryScreen.new()
 var frame_info := FrameInfo.new()
+var tally: Tally  ## what this round does for the player's rank and badges
 var session := Session.new()  ## the connection to others, when playing together
 var paused := false
 
@@ -56,6 +57,7 @@ func _ready() -> void:
 	_menu_camera.fov = 50
 	Settings.changed.connect(apply_quality)
 	menu.level_picked.connect(_on_level_picked)
+	menu.card_changed.connect(_show_card)
 	# The window only reaches its full-screen size some time after launch.
 	get_viewport().size_changed.connect(_scale_view)
 	_connect_session()
@@ -269,6 +271,14 @@ func _begin(info: Dictionary) -> void:
 	current.rocket_ended.connect(effects.end_rocket)
 	current.exploded.connect(_on_exploded)
 	current.finished.connect(_on_finished)
+	tally = Tally.new()
+	tally.watch(current, player)
+	tally.promoted.connect(func(step: int) -> void:
+		hud.promoted(step)
+		_show_card())
+	tally.badge_won.connect(func(id: String, tier: int) -> void:
+		hud.badge_won(id, tier)
+		_show_card())
 	current.killed.connect(_on_killed)
 	current.assisted.connect(func(helper: Soldier, _victim: Soldier) -> void:
 		if helper == player:
@@ -372,6 +382,8 @@ func _connect_session() -> void:
 		menu.show_together(why))
 	session.seat_left.connect(func(id: int) -> void:
 		_give_to_bot(current.soldiers[id])
+		current.soldiers[id].kit = current.soldiers[id].kit.duplicate()
+		current.soldiers[id].kit.erase("card")  # a bot has no rank
 		current.soldiers[id].state.is_bot = true
 		current.brains[current.soldiers[id]].reset())
 	session.seat_taken.connect(func(id: int, person: Dictionary) -> void:
@@ -458,7 +470,8 @@ func _on_finished(winner: int) -> void:
 		return
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	var mine := player.state.team
-	menu.show_end(winner == mine, current.score[mine], current.score[1 - mine], player.state.kills, player.state.deaths, _earned)
+	hud.hide()
+	menu.show_end(winner == mine, current.score[mine], current.score[1 - mine], player.state.kills, player.state.deaths, _earned, tally.report(), Scoreboard.rows(current, player))
 
 
 func set_paused(on: bool) -> void:
@@ -477,6 +490,16 @@ func set_paused(on: bool) -> void:
 ## New purchases and fittings reach the player at the next spawn.
 func _on_armory_closed() -> void:
 	menu.refresh()
+	_hand_over()
+
+
+## The player's rank or badges are not what they were: tells everyone who sees them.
+func _show_card() -> void:
+	if current:
+		player.kit = player.kit.duplicate()
+		player.kit["card"] = Profile.card()
+	if session.hosting:
+		session.share_lobby()
 	_hand_over()
 
 

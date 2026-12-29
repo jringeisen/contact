@@ -7,6 +7,7 @@ signal resume_pressed
 signal quit_round_pressed
 signal armory_pressed
 signal level_picked
+signal card_changed  ## what others see of the player, see Ranks
 
 var session: Session
 var _margin := MarginContainer.new()
@@ -73,7 +74,9 @@ func show_start() -> void:
 	_level_button(show_start, what)
 	_mode_button(show_start, what)
 	_button("Play together", show_together, false, left)
-	_armory_button(left)
+	var own := _row(left)
+	_armory_button(own)
+	_button("Rank and badges", show_record.bind(show_start), false, own)
 	_slider("Enemies", "enemies", 1, 6, 1, func(v: float) -> String: return str(int(v)), [], left)
 	_slider("Teammates", "teammates", 0, 5, 1, func(v: float) -> String: return str(int(v)), [], left)
 	_slider("Bot skill", "bot_skill", 0, 1, .1, func(v: float) -> String: return "%d%%" % roundi(v * 100), [], left)
@@ -154,19 +157,25 @@ func _show_work(title: String, under: String) -> void:
 	_title(title, under)
 	_progress_text = _label("", 18, Color(.8, .82, .8))
 	_box.add_child(_progress_text)
-	_progress = ProgressBar.new()
-	_progress.max_value = 1
-	_progress.step = .001
-	_progress.show_percentage = false
-	_progress.custom_minimum_size = Vector2(700, 14)
+	_progress = _bar(14)
+	_progress.custom_minimum_size.x = 700
+	_box.add_child(_progress)
+	_gap(8)
+	show()
+
+
+func _bar(high: float) -> ProgressBar:
+	var bar := ProgressBar.new()
+	bar.max_value = 1
+	bar.step = .001
+	bar.show_percentage = false
+	bar.custom_minimum_size.y = high
 	for part: Array in [["background", Color(.20, .22, .23, .9)], ["fill", Color(.86, .56, .17)]]:
 		var s := StyleBoxFlat.new()
 		s.bg_color = part[1]
 		s.set_corner_radius_all(3)
-		_progress.add_theme_stylebox_override(part[0], s)
-	_box.add_child(_progress)
-	_gap(8)
-	show()
+		bar.add_theme_stylebox_override(part[0], s)
+	return bar
 
 
 func _show_progress(what: String, share: float) -> void:
@@ -338,26 +347,178 @@ func show_pause() -> void:
 	show()
 
 
-func show_end(won: bool, mine: int, theirs: int, kills: int, deaths: int, earned: int) -> void:
-	_screen = show_end.bind(won, mine, theirs, kills, deaths, earned)
+func show_end(won: bool, mine: int, theirs: int, kills: int, deaths: int, earned: int, report := {}, teams := [], fresh := true) -> void:
+	_screen = show_end.bind(won, mine, theirs, kills, deaths, earned, report, teams, false)
 	_clear()
 	_title("You won" if won else "You lost", "%d to %d. You had %d kills and %d deaths." % [mine, theirs, kills, deaths])
-	_box.add_child(_label("You earned %s this round." % Money.text(earned), 24, Color(.96, .76, .36)))
-	_gap(8)
+	var halves := _halves()
+	var left := halves[0]
+	if report:
+		_progress_made(report, left, fresh)
+	left.add_child(_label("You earned %s this round." % Money.text(earned), 20, Color(.96, .76, .36)))
+	if teams:
+		var board := Scoreboard.new()
+		board.fill(teams)
+		halves[1].add_child(board)
 	if session.active() and not session.hosting:
-		_box.add_child(_label("Waiting for the host to start the next round.", 20))
-		_armory_button()
-		_button("Leave", quit_round_pressed.emit)
+		left.add_child(_label("Waiting for the host to start the next round.", 20))
+		var own := _row(left)
+		_armory_button(own)
+		_button("Rank and badges", show_record.bind(_screen), false, own)
+		_button("Leave", quit_round_pressed.emit, false, left)
 	else:
-		_button("Play again", play_pressed.emit, true)
-		if not session.hosting:
-			_button("Change side", show_sides.bind(_screen))
-		var what := _row()
+		_button("Play again", play_pressed.emit, true, left)
+		var what := _row(left)
 		_level_button(_screen, what)
 		_mode_button(_screen, what)
-		_armory_button()
-		_button("Back to lobby" if session.hosting else "Main menu", quit_round_pressed.emit)
+		var own := _row(left)
+		_armory_button(own)
+		_button("Rank and badges", show_record.bind(_screen), false, own)
+		var last := _row(left)
+		if not session.hosting:
+			_button("Change side", show_sides.bind(_screen), false, last)
+		_button("Back to lobby" if session.hosting else "Main menu", quit_round_pressed.emit, false, last)
 	show()
+
+
+## The player's rank, how far it is to the next one, and what this round did for it; see Tally.report.
+func _progress_made(report: Dictionary, into: Container, fresh: bool) -> void:
+	var step := Ranks.step_for(report.after)
+	var up := step - Ranks.step_for(report.before)
+	var bar := _rank_line(report.after, 92, into, "Promoted to %s" % Ranks.title(step) if up else "")
+	if fresh:
+		var to := bar.value
+		bar.value = 0.0 if up else Ranks.share(report.before)
+		var tw := bar.create_tween()
+		tw.tween_interval(.4)
+		tw.tween_property(bar, "value", to, 1.0).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	var table := GridContainer.new()
+	table.columns = 2
+	table.add_theme_constant_override("h_separation", 20)
+	table.add_theme_constant_override("v_separation", 1)
+	into.add_child(table)
+	for key: String in Ranks.table().earn:
+		if report.gained.has(key):
+			var row: Array = report.gained[key]
+			var what := _label(Ranks.table().earn_names[key] + ("  x%d" % row[0] if row[0] > 1 else ""), 17, Color(.8, .82, .8))
+			what.size_flags_horizontal = SIZE_EXPAND_FILL
+			table.add_child(what)
+			var xp := _label("+%s XP" % _number(row[1]), 17)
+			xp.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			table.add_child(xp)
+	var best := {}  # only the highest tier of each
+	for b: Array in report.badges:
+		best[b[0]] = b[1]
+	if best:
+		into.add_child(_label("New badge" if best.size() == 1 else "New badges", 18, Color(.96, .76, .36)))
+		var won := HFlowContainer.new()
+		won.add_theme_constant_override("h_separation", 16)
+		into.add_child(won)
+		for id: String in best:
+			var one := HBoxContainer.new()
+			won.add_child(one)
+			one.add_child(Insignia.shown(Insignia.badge(id, best[id]), 44))
+			one.add_child(_label("%s, %s" % [Ranks.badge(id).name, Ranks.TIERS[best[id]].to_lower()], 17))
+
+
+## A rank's picture and name, with a bar to the next. Returns the bar.
+func _rank_line(xp: int, px: float, into: Container, title := "") -> ProgressBar:
+	var step := Ranks.step_for(xp)
+	var row := _row(into)
+	row.add_theme_constant_override("separation", 18)
+	row.add_child(Insignia.shown(Insignia.rank(step), px))
+	var words := VBoxContainer.new()
+	words.size_flags_horizontal = SIZE_EXPAND_FILL
+	words.size_flags_vertical = SIZE_SHRINK_CENTER
+	row.add_child(words)
+	words.add_child(_label(title if title else Ranks.title(step), 26, Color(.96, .76, .36) if title else Color(.94, .95, .93)))
+	var bar := _bar(10)
+	bar.value = Ranks.share(xp)
+	words.add_child(bar)
+	words.add_child(_label("The highest rank there is" if step == Ranks.top_step() else "%s XP to %s" % [_number(Ranks.xp_at(step + 1) - xp), Ranks.title(step + 1)], 17, Color(.8, .82, .8)))
+	return bar
+
+
+static func _number(n: int) -> String:
+	return Money.text(n).trim_prefix("$")
+
+
+## The player's rank, all the ranks, and the badges, of which they pick the ones others see.
+func show_record(back := show_start) -> void:
+	_screen = show_record.bind(back)
+	_clear()
+	_title("Rank and badges", "Everything you do in a round counts. For show only: it never makes anyone stronger.")
+	_rank_line(Profile.rank_xp, 100, _box)
+	var all := _row()
+	all.add_theme_constant_override("separation", 6)
+	var grades := int(Ranks.table().grades)
+	for n: int in Ranks.table().ranks.size():
+		var reached := Profile.rank() >= n * grades
+		var one := VBoxContainer.new()
+		one.size_flags_horizontal = SIZE_EXPAND_FILL
+		one.modulate.a = 1.0 if reached else .38
+		all.add_child(one)
+		var picture := Insignia.shown(Insignia.rank(n * grades), 48)
+		picture.size_flags_horizontal = SIZE_SHRINK_CENTER
+		one.add_child(picture)
+		var named := _label(Ranks.table().ranks[n], 14)
+		named.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		named.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		named.custom_minimum_size.x = 112
+		one.add_child(named)
+	_gap(2)
+	_box.add_child(_label("Badges   Pick up to %d that others see beside your name" % int(Ranks.table().most_shown), 20, Color(.96, .76, .36)))
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 12)
+	_box.add_child(grid)
+	for b: Dictionary in Ranks.table().badges:
+		grid.add_child(_badge_card(b))
+	_gap(2)
+	_button("Back", back)
+	show()
+
+
+func _badge_card(b: Dictionary) -> Button:
+	var id: String = b.id
+	var tier := Profile.badge_tier(id)
+	var count := int(Profile.feats.get(id, 0))
+	var on := id in Profile.shown
+	var card := _button("", func() -> void:
+		Profile.toggle_shown(id)
+		card_changed.emit()
+		refresh(), false, _box)
+	_box.remove_child(card)
+	card.name = id
+	card.disabled = tier == 0
+	card.custom_minimum_size = Vector2(334, 106)
+	for state: String in ["normal", "hover", "pressed", "disabled"]:
+		var s := StyleBoxFlat.new()
+		s.set_corner_radius_all(3)
+		s.bg_color = Color(.28, .30, .31, .95) if state == "hover" else Color(.20, .22, .23, .9 if tier else .55)
+		if on:
+			s.set_border_width_all(2)
+			s.border_color = Color(.86, .56, .17)
+		card.add_theme_stylebox_override(state, s)
+	var row := HBoxContainer.new()
+	row.set_anchors_and_offsets_preset(PRESET_FULL_RECT, PRESET_MODE_MINSIZE, 10)
+	row.add_theme_constant_override("separation", 12)
+	card.add_child(row)
+	row.add_child(Insignia.shown(Insignia.badge(id, tier), 72))
+	var words := VBoxContainer.new()
+	words.size_flags_horizontal = SIZE_EXPAND_FILL
+	words.size_flags_vertical = SIZE_SHRINK_CENTER
+	words.add_theme_constant_override("separation", 1)
+	row.add_child(words)
+	words.add_child(_label(b.name + ("   shown" if on else ""), 19, Color(.96, .76, .36) if on else Color(.94, .95, .93)))
+	var about := _label(b.about, 14, Color(.8, .82, .8))
+	about.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	words.add_child(about)
+	words.add_child(_label("Gold.  %s" % _number(count) if tier == 3 else "%s of %s for %s" % [_number(count), _number(b.need[tier]), Ranks.TIERS[tier + 1].to_lower()], 14, Color(.94, .95, .93)))
+	for c: Control in [row, words] + row.get_children() + words.get_children():
+		c.mouse_filter = MOUSE_FILTER_IGNORE
+	return card
 
 
 ## Host a game or join one.
@@ -446,16 +607,23 @@ func show_lobby() -> void:
 	for team in (1 if l.together else 2):
 		var column := VBoxContainer.new()
 		column.size_flags_horizontal = SIZE_EXPAND_FILL
+		column.custom_minimum_size.x = 0 if l.together else 440
 		teams.add_child(column)
 		var info: Dictionary = Sides.ALL[side if team == 0 else Sides.other(side)]
 		column.add_child(_label(info.name, 22, Color(.96, .76, .36)))
 		for i in l.people.size():
 			if int(l.people[i].team) != team:
 				continue
+			var row := _row(column)
+			var card := Ranks.allowed_card(l.people[i].get("card"))
+			if card:
+				row.add_child(Insignia.shown(Insignia.rank(card.rank), 34))
 			if host and not l.together:
-				_button("%s   (switch team)" % l.people[i].name, session.switch_team.bind(i), false, column)
+				_button("%s   (switch team)" % l.people[i].name, session.switch_team.bind(i), false, row)
 			else:
-				column.add_child(_label(l.people[i].name, 20))
+				row.add_child(_label(l.people[i].name, 20))
+			for b: Array in card.get("badges", []):
+				row.add_child(Insignia.shown(Insignia.badge(b[0], b[1]), 32))
 	_gap(6)
 	if host:
 		var choices := _row()
@@ -485,6 +653,7 @@ func show_lobby() -> void:
 		_note("A round is on. You join the next one." if l.playing else "Waiting for the host to start.")
 	var last := _row()
 	_armory_button(last)
+	_button("Rank and badges", show_record.bind(show_lobby), false, last)
 	_button("Close the game" if host else "Leave", session.leave, false, last)
 	show()
 
@@ -637,5 +806,5 @@ func _slider(text: String, key: String, lo: float, hi: float, step: float, show_
 
 func _controls() -> void:
 	_gap(4)
-	_box.add_child(_label("WASD move   Shift sprint   Space jump (hold to boost)   C crouch, or slide while sprinting   Ctrl lie down   R reload\nLeft click fire   Right click aim, and again to stop (or hold it: see Aim above)   V melee\n1 rifle   2 pistol or launcher (or mouse wheel)   E grenade (hold to shorten the fuse)   Q smoke or flash grenade   Esc pause\nLadder: walk into it to climb, back away to go down   Space jump off   C let go\nKills in a row earn support: 3 recon at 3 kills, 4 airstrike at 5 (hold to aim), 5 helicopter at 7 (you fire its minigun), 6 artillery at 10", 16, Color(.8, .82, .8)))
+	_box.add_child(_label("WASD move   Shift sprint   Space jump (hold to boost)   C crouch, or slide while sprinting   Ctrl lie down   R reload\nLeft click fire   Right click aim, and again to stop (or hold it: see Aim above)   V melee\n1 rifle   2 pistol or launcher (or mouse wheel)   E grenade (hold to shorten the fuse)   Q smoke or flash grenade   Tab scores   Esc pause\nLadder: walk into it to climb, back away to go down   Space jump off   C let go\nKills in a row earn support: 3 recon at 3 kills, 4 airstrike at 5 (hold to aim), 5 helicopter at 7 (you fire its minigun), 6 artillery at 10", 16, Color(.8, .82, .8)))
 	_gap(4)

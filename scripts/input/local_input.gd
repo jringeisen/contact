@@ -196,6 +196,11 @@ func command(_delta: float) -> PlayerCommand:
 	return c
 
 
+## The key for the scores is held.
+func wants_scores() -> bool:
+	return enabled and Input.is_physical_key_pressed(KEY_TAB)
+
+
 ## A click the rules have not got to yet.
 func click_waiting() -> bool:
 	return _fire_queued and enabled and not soldier.game.over

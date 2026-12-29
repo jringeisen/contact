@@ -22,11 +22,14 @@ var _hit_age := 9.0
 var _flash := 0.0  ## just been hurt
 var _beat := 0.0  ## until the next heartbeat
 var _hurts := []  ## [world position, age, damage]
-var _feed := []  ## [killer, victim, killer team, victim team, how, age, stars on the gun]
+var _feed := []  ## [killer, victim, killer team, victim team, how, age, stars on the gun, killer's rank, victim's rank]; a rank is a picture or null
 var _awards := []  ## [text, money, age]
-var _levels := []  ## [title, detail, age], shown one at a time
+var _levels := []  ## [title, detail, age, sound, picture], shown one at a time
 var _alerts := []  ## [text, good for us, age]
 var _killer := ""
+var _killer_card := {}  ## see Ranks
+var _board: PanelContainer  ## the scores, while their key is held
+var _board_age := 0.0
 var _killer_stars := 0  ## on the gun that did it
 var _notice := ""
 var _notice_age := 9.0
@@ -62,10 +65,11 @@ func setup(p_match: Match, s: Soldier, cam: Camera3D, p_input: LocalInput) -> vo
 				_hit_age = 0.0
 				Sfx.play_ui(["hitmarker", "hit_head", "killmarker", "kill_head"][int(head) + 2 * int(lethal)], -4 if head or lethal else -8))
 	game.killed.connect(func(victim: Soldier, killer: Soldier, head: bool, how: String) -> void:
-		_feed.push_front([killer.state.name, victim.state.name, killer.state.team, victim.state.team, how if how != "shot" else ("headshot" if head else "shot"), 0.0, _stars_of(killer) if how == "shot" else 0])
+		_feed.push_front([killer.state.name, victim.state.name, killer.state.team, victim.state.team, how if how != "shot" else ("headshot" if head else "shot"), 0.0, _stars_of(killer) if how == "shot" else 0, _rank_of(killer), _rank_of(victim)])
 		_feed[0][4] = _feed[0][4].replace("_", " ")
 		_feed.resize(mini(_feed.size(), 5))
 		if victim == soldier:
+			_killer_card = Ranks.card_of(killer) if killer != soldier else {}
 			_killer_stars = _stars_of(killer) if how == "shot" else 0
 			var cause: String = {"airstrike": "airstrike", "helicopter": "helicopter", "barrage": "barrage", "rocket": "rocket", "minigun": "minigun"}.get(how, "")
 			if killer == soldier:
@@ -146,7 +150,55 @@ func level_up(gun: String, level: int, unlocks: Array) -> void:
 	_levels.append(["%s is now level %d" % [gun, level], "Unlocked: " + ", ".join(unlocks) if unlocks else "", 0.0])
 
 
+func promoted(step: int) -> void:
+	_levels.append(["Promoted to %s" % Ranks.title(step), "", 0.0, "reward", Insignia.rank(step)])
+
+
+func badge_won(id: String, tier: int) -> void:
+	var b := Ranks.badge(id)
+	_levels.append(["%s badge: %s" % [Ranks.TIERS[tier], b.name], "%s: %d" % [b.about, b.need[tier - 1]], 0.0, "level_up", Insignia.badge(id, tier)])
+
+
+## The picture of someone's rank, or null for a bot.
+func _rank_of(s: Soldier) -> Texture2D:
+	var card := Ranks.card_of(s)
+	return Insignia.rank(card.rank) if card else null
+
+
+func _picture(p: Texture2D, at: Vector2, px: float, alpha := 1.0) -> void:
+	draw_texture_rect(p, Rect2(at - Vector2.ONE * px / 2, Vector2.ONE * px), false, Color(1, 1, 1, alpha))
+
+
+## The scores of everyone, while their key is held.
+func _show_board(delta: float) -> void:
+	var on := input.wants_scores()
+	if on and _board == null:
+		_board = PanelContainer.new()
+		var back := StyleBoxFlat.new()
+		back.bg_color = Color(.03, .035, .04, .93)
+		back.set_corner_radius_all(4)
+		back.set_content_margin_all(18)
+		_board.add_theme_stylebox_override("panel", back)
+		_board.custom_minimum_size.x = 760
+		_board.mouse_filter = MOUSE_FILTER_IGNORE
+		_board.add_child(Scoreboard.new())
+		add_child(_board)
+		_board_age = 9.0
+	if _board == null:
+		return
+	if on and not _board.visible:
+		_board_age = 9.0
+	_board.visible = on
+	_board_age += delta
+	if on and _board_age > .25:
+		_board_age = 0.0
+		_board.get_child(0).fill(Scoreboard.rows(game, soldier))
+		_board.reset_size()
+	_board.position = ((size - _board.size) / 2).round()
+
+
 func _ready() -> void:
+	texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS  # the ranks are drawn much smaller than they are
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_font = ThemeDB.fallback_font
@@ -160,6 +212,7 @@ func _process(delta: float) -> void:
 	if _cramped > .3 and _cramped - delta <= .3:
 		notice("No room to lie down here")
 	_time += delta
+	_show_board(delta)
 	var aboard := soldier.ride() != null
 	if aboard != _aboard:
 		_aboard = aboard
@@ -282,8 +335,14 @@ func _draw() -> void:
 	elif not st.alive:
 		_text(c + Vector2(0, -30), "Killed by %s" % _killer, 34, INK, HORIZONTAL_ALIGNMENT_CENTER, true)
 		if _killer_stars:
-			_stars(c + Vector2(0, -78), _killer_stars, 11, GOLD)
-		_text(c + Vector2(0, 8), "Back in %d" % ceili(st.respawn_in), 22, INK, HORIZONTAL_ALIGNMENT_CENTER)
+			_stars(c + Vector2(0, -78 if _killer_card.is_empty() else -168), _killer_stars, 11, GOLD)
+		if _killer_card:
+			_picture(Insignia.rank(_killer_card.rank), c + Vector2(0, -112), 78)
+			_text(c + Vector2(0, 2), Ranks.title(_killer_card.rank), 18, Color(INK, .75), HORIZONTAL_ALIGNMENT_CENTER)
+			for i: int in _killer_card.badges.size():
+				var b: Array = _killer_card.badges[i]
+				_picture(Insignia.badge(b[0], b[1]), c + Vector2((i - (_killer_card.badges.size() - 1) / 2.0) * 52, 78), 46)
+		_text(c + Vector2(0, 8 if _killer_card.is_empty() else 36), "Back in %d" % ceili(st.respawn_in), 22, INK, HORIZONTAL_ALIGNMENT_CENTER)
 	_draw_awards(c)
 	if _hit > 0:
 		_draw_hit(c)
@@ -573,6 +632,9 @@ func _draw_awards(c: Vector2) -> void:
 		var fade := clampf(minf(l[2] * 5, (4.5 - l[2]) * 2), 0, 1)
 		_text(Vector2(c.x, 150 + _down), l[0], 28, Color(GOLD, fade), HORIZONTAL_ALIGNMENT_CENTER, true)
 		_text(Vector2(c.x, 182 + _down), l[1], 20, Color(INK, fade), HORIZONTAL_ALIGNMENT_CENTER)
+		if l.size() > 4:
+			var wide := _bold.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 28).x
+			_picture(l[4], Vector2(c.x - wide / 2 - 46, 150 + _down), 64 + 26 * (1 - smoothstep(0, .18, l[2])), fade)
 
 
 func _draw_ammo(st: PlayerState) -> void:
@@ -649,11 +711,18 @@ func _draw_feed() -> void:
 		var col := func(team: int) -> Color: return Color(ALLY if team == soldier.state.team else ENEMY, a)
 		_text(Vector2(x, y), f[1], 18, col.call(f[3]), HORIZONTAL_ALIGNMENT_RIGHT)
 		x -= _font.get_string_size(f[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 10
+		if f[8]:
+			_picture(f[8], Vector2(x - 5, y - 6), 25, a)
+			x -= 26
 		var how: String = f[4]
 		_text(Vector2(x, y), how, 15, Color(INK, .7 * a), HORIZONTAL_ALIGNMENT_RIGHT)
 		x -= _font.get_string_size(how, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 10
 		_text(Vector2(x, y), f[0], 18, col.call(f[2]), HORIZONTAL_ALIGNMENT_RIGHT)
+		x -= _font.get_string_size(f[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+		if f[7]:
+			_picture(f[7], Vector2(x - 15, y - 6), 25, a)
+			x -= 26
 		if f[6]:
-			x -= _font.get_string_size(f[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 30
+			x -= 30
 			_stars(Vector2(x, y - 6), f[6], 7, Color(GOLD, a))
 		y += 27
