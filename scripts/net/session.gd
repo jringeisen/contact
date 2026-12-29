@@ -146,9 +146,7 @@ func start_round() -> void:
 	for team in 0 if mode in ["royale", "walk"] else 2:
 		var here := roster.filter(func(r: Dictionary) -> bool: return r.team == team).size()
 		var bots: int = [Settings.teammates, Settings.enemies][team] if Settings.together else Settings.bots_each
-		for i in mini(bots, TEAM_SIZE - here):
-			var side: Dictionary = Sides.ALL[sides[team]]
-			roster.append({"name": side.names[i], "team": team, "bot": true, "guns": [[side.rifle, {}], ["glock", {}]]})
+		roster.append_array(Sides.squad(sides[team], team, mini(bots, TEAM_SIZE - here)))
 	_info = {"round": _round, "salt": randi(), "level": Settings.level, "mode": mode, "sides": sides, "limit": Modes.limit(mode), "roster": roster, "you": 0, "tuning": Tuning.shared()}
 	for peer: ENetPacketPeer in _people:
 		if _people[peer].known:
