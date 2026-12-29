@@ -116,6 +116,21 @@ Every level is drawn with photographed surfaces and light that was worked out be
 - `tools/make_scanned.py` downloads the photographs from Poly Haven (CC0) and makes `textures/scanned/`. New files there need the import settings of the others: VRAM compression, mipmaps, and for normals `normal_map=1`.
 - With OpenGL a shader gets colours as sRGB and `ALBEDO` must be sRGB too, hence `to_linear` and `from_linear`.
 
+## Explosions, fire and smoke
+
+Explosions, thrown-up dust, flames and puffs of smoke are pictures of gas simulations, 64 moments each, in `textures/fire/`. `tools/make_fire.py` runs the simulations and draws the pictures (Python with numpy, scipy, numba and Pillow, about six minutes; `--draft` takes one). Nothing in them comes from anywhere else.
+
+- A sheet holds no colours. It says how much sun from above and from the right reaches each spot, how hot it is, and how much it hides. `fire.gdshaderinc` lights that with the level's sun and baked light, so smoke is dark indoors and golden in Talon Down.
+- `Effects._burst` stands one picture of an explosion or of dust on the ground. `Effects._puff` throws many small ones, from bullets to the launcher's back blast; the pictures are thicker than plain spots, so it draws fewer of them. `Blaze` is a fire that burns on, with its column of smoke.
+- `Fire.use(level)` tells them which level's light to take, and comes after the level has its sun.
+- **How much a blast hides matters for fairness**, as bots and the rules see straight through it. It is thick only while it burns (about .4 s) and all but gone after 1.5 s. Check `BLAST_LIFE` and `_burn` in pictures after changing a sheet.
+- Smoke grenades are not part of this: `SmokeView` draws the exact shape that `Smoke` hides things by.
+- Import the sheets as lossless, with mipmaps and without `fix_alpha_border`. VRAM compression shows squares in the fire. They take about 55 MB of graphics memory.
+
+Pictures of each effect, or what it costs to draw (`cost` in place of the folder), with the names in `CASES`:
+
+    godot --path . --fixed-fps 60 --resolution 960x540 res://tests/blasts.tscn -- <folder> [grenade near barrage hits launch wreck ...]
+
 ## Photographed objects
 
 The crates, barrels, barriers, furniture, market goods and clutter in the levels are photographed objects from Poly Haven (CC0).

@@ -6,6 +6,7 @@ const MAX_MARKS := 80
 const SHELL_LIFE := 2.5
 const TRAIL_PUFFS := 420
 const TRAIL_LIFE := 1.7
+const BLAST_LIFE := 2.1  ## seconds from the bang to the last of the smoke
 
 var _marks: Array[Node3D] = []
 var _mark_texture: Texture2D
@@ -16,6 +17,7 @@ var _flash_mat := StandardMaterial3D.new()
 var _blast_mat: StandardMaterial3D
 var _flame_mat: StandardMaterial3D
 var _puffs := {}
+var _bursts := []  ## explosions and dust under way: [node, material, age, how long it lasts, strength]
 var _shells: Array = []  ## [node, velocity, spin, age, height of the ground, bounces]
 var _shell_mesh := CylinderMesh.new()
 var _shell_mat: Material
@@ -24,8 +26,10 @@ var _lever_mat: Material
 var _near_flash: StandardMaterial3D  ## for the player's own gun
 var _spark_mat := Materials.glow(Color(1, .7, .3), 6)
 var _quad := QuadMesh.new()
+var _burst_quad := QuadMesh.new()
+var _clod_mesh := BoxMesh.new()
 var _trail: MultiMeshInstance3D  ## the smoke behind rockets, all in one
-var _trail_puffs := []  ## [where, drift, age, size], one for each instance in turn
+var _trail_puffs := []  ## [where, drift, age, size, a number of its own], one for each instance in turn
 var _trail_next := 0
 
 
@@ -49,6 +53,12 @@ func _ready() -> void:
 	_flame_mat = _blast_mat.duplicate()
 	_flame_mat.albedo_color = Color(2.4, 1.7, 1.0)
 	_flame_mat.albedo_texture = _spot([0, .08, .2, .4, .65, 1], [Color(1, 1, 1, 1), Color(1, .9, .7, .7), Color(1, .75, .45, .22), Color(1, .6, .3, .06), Color(1, .5, .2, .012), Color(1, .5, .2, 0)])
+	_burst_quad.center_offset = Vector3(0, .46, 0)
+	_clod_mesh.size = Vector3(.045, .03, .04)
+	var earth := StandardMaterial3D.new()
+	earth.albedo_color = Color(.13, .11, .09)
+	earth.roughness = 1
+	_clod_mesh.material = earth
 	_mark_texture = _spot([0, .28, .42, 1], [Color(.02, .02, .02, 1), Color(.04, .04, .04, .95), Color(.25, .24, .22, .5), Color(.3, .3, .3, 0)])
 	_mark_flat = StandardMaterial3D.new()
 	_mark_flat.albedo_texture = _mark_texture
@@ -97,6 +107,7 @@ func clear() -> void:
 			c.queue_free()
 	_marks.clear()
 	_shells.clear()
+	_bursts.clear()
 	_trail = null
 	_trail_puffs.clear()
 	_trail_next = 0
@@ -240,18 +251,17 @@ func trail(at: Vector3) -> void:
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_colors = true
+		mm.use_custom_data = true  # its age and a number of its own, see puffs.gdshader
 		mm.mesh = _quad
 		mm.instance_count = TRAIL_PUFFS
 		mm.visible_instance_count = 0
 		mm.custom_aabb = AABB(Vector3.ONE * -400, Vector3.ONE * 800)
 		_trail.multimesh = mm
-		var mat := _puff_material().duplicate() as StandardMaterial3D
-		mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-		_trail.material_override = mat
+		_trail.material_override = Fire.puffs(true, true)
 		_trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_trail.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 		add_child(_trail)
-	var puff := [at, Vector3(randf_range(-.3, .3), randf_range(-.1, .4), randf_range(-.3, .3)), 0.0, randf_range(.75, 1.25)]
+	var puff := [at, Vector3(randf_range(-.3, .3), randf_range(-.1, .4), randf_range(-.3, .3)), 0.0, randf_range(.75, 1.25), randf()]
 	if _trail_puffs.size() < TRAIL_PUFFS:
 		_trail_puffs.append(puff)
 	else:
@@ -270,7 +280,8 @@ func _drift(delta: float) -> void:
 		var k := minf(1.0, p[2] / TRAIL_LIFE)
 		left = left or k < 1.0
 		p[0] += p[1] * delta
-		mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * lerpf(.55, 1.9, sqrt(k)) * p[3]), p[0]))
+		mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * lerpf(.75, 2.5, sqrt(k)) * p[3]), p[0]))
+		mm.set_instance_custom_data(i, Color(0, k, p[4], 0))
 		mm.set_instance_color(i, Materials.vertex(Color(.60, .58, .56, .42 * (1 - k) * (1 - k))))
 	mm.visible_instance_count = _trail_puffs.size() if left else 0
 	if not left:
@@ -299,13 +310,15 @@ func explode(at: Vector3, size := 1.0, ground := true) -> void:
 	light.omni_range = 14 * size
 	flash.add_child(light)
 	var tw := create_tween()
-	tw.tween_property(light, "light_energy", 0.0, .16)
-	tw.parallel().tween_property(flash, "scale", Vector3.ONE * 1.5, .09)
-	tw.parallel().tween_property(flash, "transparency", 1.0, .12)
+	tw.tween_property(flash, "transparency", 1.0, .07)
+	tw.parallel().tween_property(light, "light_energy", 3.0, .12)
+	tw.tween_property(light, "light_energy", 0.0, .34)  # the fire goes on for a moment
 	tw.tween_callback(flash.queue_free)
-	_puff(at, Vector3.UP, Color(.50, .47, .43, .9), 16, 13.0 * size, 5.0 * size, 2.4)  # smoke that hangs
+	var wide := 5.6 * size  # not wider, and gone soon, so that nobody can hide in it
+	_burst("blast", at - Vector3.UP * (.1 if ground else wide * .2), wide, BLAST_LIFE, Color(.17, .16, .15), .95, 1)
 	if ground:
-		_puff(at, Vector3.UP, Color(.55, .48, .38, .95), 18, 5.0 * size, 11.0 * size, .8)  # dirt thrown up
+		_burst("dust", at - Vector3.UP * .1, wide * 1.05, BLAST_LIFE * .75, Color(.36, .31, .25), .6, 0)  # dirt thrown up
+		_clods(at, size)
 	_sparks(at + Vector3.UP * .1, Vector3.UP, 26, 16.0)
 	var down := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(at + Vector3.UP * .1, at + Vector3.DOWN * .6, Soldier.LAYER_WORLD))
 	if down:
@@ -341,6 +354,61 @@ func show_smoke(s: Smoke, game: Match) -> void:
 	add_child(v)
 
 
+## One simulated explosion or cloud of dust, `wide` metres across once it is over, standing at `foot`.
+func _burst(sheet: String, foot: Vector3, wide: float, life: float, tint: Color, strength: float, order: int) -> void:
+	var look := Fire.look(Fire.BURST, sheet, float(Fire.in_sun(get_world_3d(), foot + Vector3.UP * wide * .3)))
+	look.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
+	look.set_shader_parameter("mirrored", 1.0 if randf() < .5 else -1.0)
+	look.set_shader_parameter("glow", 5.0)
+	look.set_shader_parameter("strength", strength)
+	look.render_priority = order
+	var mi := MeshInstance3D.new()
+	mi.mesh = _burst_quad
+	mi.material_override = look
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	mi.custom_aabb = AABB(Vector3(-.8, -.8, -.8), Vector3(1.6, 2.2, 1.6))
+	add_child(mi)
+	mi.global_transform = Transform3D(Basis.from_scale(Vector3.ONE * wide * randf_range(.92, 1.08)), foot)
+	_bursts.append([mi, look, 0.0, life, strength])
+
+
+## Moves the explosions on. The moments on a sheet are close together at first (see tools/make_fire.py).
+func _burn(delta: float) -> void:
+	for b: Array in _bursts:
+		b[2] += delta
+		var k: float = b[2] / b[3]
+		if k >= 1.0:
+			b[0].queue_free()
+			continue
+		b[1].set_shader_parameter("moment", 63.0 * (sqrt(1.0 + 24.0 * k) - 1.0) / 4.0)
+		b[1].set_shader_parameter("strength", b[4] * smoothstep(-.01, .05, k) * (1.0 - .55 * smoothstep(.16, .34, k)) * (1.0 - smoothstep(.3, .95, k)))
+	_bursts = _bursts.filter(func(b: Array) -> bool: return b[2] < b[3])
+
+
+## Lumps of earth and rubble that fly out of a blast on the ground and fall back.
+func _clods(at: Vector3, size: float) -> void:
+	var p := CPUParticles3D.new()
+	p.local_coords = true
+	p.one_shot = true
+	p.explosiveness = 1
+	p.amount = 22
+	p.lifetime = 1.1
+	p.direction = Vector3.UP
+	p.spread = 62
+	p.initial_velocity_min = 4 * size
+	p.initial_velocity_max = 11 * size
+	p.angle_max = 360
+	p.scale_amount_min = .4
+	p.scale_amount_max = 1.6
+	p.mesh = _clod_mesh
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(p)
+	p.global_position = at + Vector3.UP * .1
+	p.emitting = true
+	get_tree().create_timer(1.4).timeout.connect(p.queue_free)
+
+
 func _puff(point: Vector3, normal: Vector3, tint: Color, amount: int, size: float, speed := 2.6, life := .7) -> void:
 	var p := CPUParticles3D.new()
 	p.local_coords = true  # otherwise they come out at the middle of the level
@@ -349,7 +417,7 @@ func _puff(point: Vector3, normal: Vector3, tint: Color, amount: int, size: floa
 	if size > 2:
 		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
 		p.emission_sphere_radius = size * .07
-	p.amount = amount
+	p.amount = ceili(amount * .6)  # each is a whole little cloud
 	p.lifetime = life
 	p.direction = normal
 	p.spread = 32 if speed < 3 else 75
@@ -360,6 +428,7 @@ func _puff(point: Vector3, normal: Vector3, tint: Color, amount: int, size: floa
 	p.gravity = Vector3(0, -.8, 0)
 	p.scale_amount_min = .5
 	p.scale_amount_max = 1.2
+	p.anim_offset_max = 1.0  # the number of its own that puffs.gdshader turns it by
 	var curve := Curve.new()
 	curve.add_point(Vector2(0, .25 if size < 2 else .5))
 	curve.add_point(Vector2(1, 1))
@@ -369,28 +438,15 @@ func _puff(point: Vector3, normal: Vector3, tint: Color, amount: int, size: floa
 	fade.set_color(0, tint)
 	fade.set_color(1, Color(tint, 0))
 	p.color_ramp = fade
-	var q := QuadMesh.new()
-	q.size = Vector2.ONE * .30 * size
-	q.material = _puff_material()
-	p.mesh = q
+	p.mesh = _quad
+	p.material_override = Fire.puffs(Fire.in_sun(get_world_3d(), point + normal * .1), size > 1.5)
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(p)
-	p.global_position = point + normal * .03
+	p.global_transform = Transform3D(Basis.IDENTITY, point + normal * .03)
+	p.scale_amount_min *= .42 * size
+	p.scale_amount_max *= .42 * size
 	p.emitting = true
 	get_tree().create_timer(life + .5).timeout.connect(p.queue_free)
-
-
-func _puff_material() -> StandardMaterial3D:
-	if not _puffs.has("m"):
-		var m := StandardMaterial3D.new()
-		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		m.vertex_color_use_as_albedo = true
-		m.albedo_texture = _spot([0, .5, 1], [Color(1, 1, 1, .8), Color(1, 1, 1, .35), Color(1, 1, 1, 0)])
-		m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-		m.billboard_keep_scale = true
-		m.roughness = 1
-		_puffs["m"] = m
-	return _puffs["m"]
 
 
 func _chips(point: Vector3, normal: Vector3, color: Color) -> void:
@@ -502,6 +558,7 @@ func eject_shell(at: Transform3D) -> void:
 
 func _process(delta: float) -> void:
 	_drift(delta)
+	_burn(delta)
 	for s: Array in _shells:
 		s[3] += delta
 		s[1].y -= 9.8 * delta
