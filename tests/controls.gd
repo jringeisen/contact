@@ -33,7 +33,7 @@ func look(by: Vector2) -> void:
 
 
 func button(menu: Menu, text: String) -> Button:
-	for b in menu._box.get_children():
+	for b: Node in menu._box.find_children("*", "Button", true, false):
 		if b is Button and b.text == text:
 			return b
 	return null

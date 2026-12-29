@@ -249,6 +249,10 @@ One player hosts and the others join; there is no server elsewhere. `Session` is
 
     godot --headless --fixed-fps 60 --path . res://tests/prone.tscn
 
+`fits` checks that no menu is cut off, on displays from a small laptop to a 5K or very wide monitor. Whatever the display, menus have at least 1600 x 900 units to lay themselves out in, and exactly 900 in height on a 16:9 monitor (a MacBook gives about 1035). A screen that needs more is drawn smaller (`Menu._fit`), but the first and pause screens must fit without that. Run it after adding anything to a menu:
+
+    godot --headless --path . res://tests/fits.tscn
+
 `streaks` checks the rewards for kills in a row. With `-- worth 14` it measures how many kills each one gets among ten bots, to run after changing their numbers:
 
     godot --headless --fixed-fps 60 --path . res://tests/streaks.tscn
