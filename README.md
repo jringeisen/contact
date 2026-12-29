@@ -62,13 +62,15 @@ Z lies down and gets up again; C goes from lying to crouching; Space and Shift g
 
 ## How soldiers move
 
-`Motions` (`scripts/view/motions.gd`) mixes whole-body recordings of people with a gun, from Mixamo: standing, eight ways of walking, running, sprinting and crouching, turning on the spot, jumping, landing, reloading and being hit. Mixamo allows them in a finished game but not passing them on, so they are **not in this public repository**: `models/motions.res` is ignored by git, and must stay so. Without it, or with `recorded_soldiers` set to `false` under `feedback` in the tuning file, soldiers move as described under `Moves` below. `tools/make_motions.gd` says which packs to download and makes the file:
+`Motions` (`scripts/view/motions.gd`) mixes whole-body recordings of people with a gun, from Mixamo: standing, eight ways of walking, running, sprinting and crouching, turning on the spot, jumping, landing, sliding, lying down, crawling and getting up, reloading, throwing a grenade, being hit and dying. Mixamo allows them in a finished game but not passing them on, so they are **not in this public repository**: `models/motions.res` is ignored by git, and must stay so. A file made before all of these were added is refused with an error, and has to be made again. Without it, or with `recorded_soldiers` set to `false` under `feedback` in the tuning file, soldiers move as described under `Moves` below. `tools/make_motions.gd` says which packs and single recordings to download and makes the file:
 
     godot --headless --path . res://tools/make_motions.tscn -- <folder with the packs>
 
-- `SoldierView._share_out` says how much of the body follows `Motions`. Lying down, sliding, climbing, throws, the rocket launcher and loading a pistol or single shells do not; they stay as they are worked out in `SoldierView`, and one runs into the other.
+- `SoldierView._share_out` says how much of the body follows `Motions`. Climbing and the rocket launcher do not; they stay as they are worked out in `SoldierView`, and one runs into the other. Nor does the gun of someone lying down, which stays on the line of sight or on its bipod unless they reload or throw.
 - The legs are set apart from where the soldier looks: they turn after him when he runs, and in quarter turns when he stands. A stride goes as fast as the ground passes, and standing feet stay where they are.
-- Nobody recorded held a real gun. It is put in the right hand, turned as that hand has turned since the recording of someone aiming. Aimed or fired it points exactly where the soldier looks. `RELOAD_IN` ties the recorded reload to `WeaponStats.loaded_at`.
+- Nobody recorded held a real gun. It is put in the right hand, turned as that hand has turned since the recording of someone aiming. Aimed or fired it points exactly where the soldier looks. `RELOAD_IN` ties the recorded reload to `WeaponStats.loaded_at`, and `RELOADS` says when the same moments come in the other recordings of one.
+- Mixamo has no pistol reload and nobody loading shells. Pistols use a reload recorded with a longer gun. For a shotgun the body and the gun are held as in that one, and `_fetch` moves the hand with the shells.
+- Someone lying down is kept with the neck under the eye (`_under_eye`), as the rules have it. The slide shows the recorded legs and half of its lean, since they had no gun to point.
 - A soldier who is hurt and lives flinches. The host tells everyone (`flinched`). It is only for show: it changes neither aim nor where bullets hit.
 
 `Moves` (`scripts/view/moves.gd`) mixes recordings of real people: walks, runs and sidesteps, someone standing, someone with a long gun at the shoulder, and a hand going to the belt and back. They are in `data/moves.json`, made by `tools/make_moves.py` from a few files of the free Carnegie Mellon motion capture database; the tool says which and where from. It is all for show: the rules never read it.
@@ -83,8 +85,10 @@ Z lies down and gets up again; C goes from lying to crouching; Space and Shift g
 
 ## Throws and deaths
 
-- A throw is a few poses in time (`DRAW` and `SWING` in `FirstPersonView`, and in `SoldierView` for everyone else), joined by `KeyPoses`. The rules let the grenade go `release_s` into the swing, so if that number changes, the pose at that time must change too.
-- `Ragdoll` takes over a body at death. The muscles hold for a moment, then the knees give and the body falls the way it was moving and was pushed; `Ragdoll.blow` says how hard each kind of kill pushes. It is only for show: nothing in the rules reads it, and every computer works out its own. After dying, the player's view rides in the head of one that is not drawn.
+- The three recorded throws (standing, running, lying down) were right-handed. `make_motions` turns them round, since here the left hand throws. `Motions.TOSS` ties the standing one to the times in the rules: the pin, how long the grenade is held, and `release_s`; `TOSSES` says when the same moments come in the others.
+- Someone shot or struck on their feet staggers and drops as in one of six recorded deaths (one is also mirrored), or a seventh when lying still, picked by `Motions.death` from where the blow came from, whether it hit the head and whether they crouched. `Ragdoll` follows it, a little faster than life, and goes limp on the way down (`Motions.FALLS`), or sooner when something is in the way or the floor ends. Someone running, sliding, in the air or blown up goes limp at once, as below.
+- With a launcher, or without the recordings, a throw is a few poses in time (`DRAW` and `SWING` in `FirstPersonView`, and in `SoldierView` for everyone else), joined by `KeyPoses`. The rules let the grenade go `release_s` into the swing, so if that number changes, the pose at that time must change too.
+- `Ragdoll` takes over a body at death. Without a recording the muscles hold for a moment, then the knees give and the body falls the way it was moving and was pushed; `Ragdoll.blow` says how hard each kind of kill pushes. It is only for show: nothing in the rules reads it, and every computer works out its own. After dying, the player's view rides in the head of one that is not drawn.
 
 ## Levels
 
