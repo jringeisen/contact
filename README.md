@@ -34,7 +34,7 @@ and `PLACES` in `scripts/view/rifle_model.gd` says where hands, sights and attac
 
 ## Controls
 
-`KeyBindings.ACTIONS` lists everything there is to press, with its keys. Something new belongs there and asks `LocalInput._held` or `_press`, never for a key itself; texts on the screen get the key's name from `KeyBindings.key`. The player changes them under Settings, "Change keys": up to two keys or mouse buttons each, kept in `Settings.keys`. A key does one thing only, so giving it to something takes it from what had it. The one exception is "use" (F), which picks up guns and gets into cars on Gannet Island and throws smoke, like "special", everywhere else.
+`KeyBindings.ACTIONS` lists everything there is to press, with its keys. Something new belongs there and asks `LocalInput._held` or `_press`, never for a key itself; texts on the screen get the key's name from `KeyBindings.key`. The player changes them under "Settings and controls", "Change keys": up to two keys or mouse buttons each, kept in `Settings.keys`. A key does one thing only, so giving it to something takes it from what had it. The one exception is "use" (F), which picks up guns and gets into cars on Gannet Island and throws smoke, like "special", everywhere else.
 
 The keys at first follow the PC defaults of Call of Duty: right click aims, left click fires, C crouches or slides, Ctrl lies down, E throws a grenade, Q smoke or flash, V strikes, R reloads, 3 to 6 call in rewards, Tab held shows the scores. Z, G and F, the keys before 0.26.0, still work for lying down and the two grenades.
 
@@ -461,7 +461,7 @@ One player hosts and the others join; there is no server elsewhere. `Session` is
 
     godot --headless --fixed-fps 60 --path . res://tests/prone.tscn
 
-`fits` checks that no menu is cut off, on displays from a small laptop to a 5K or very wide monitor. Whatever the display, menus have at least 1600 x 900 units to lay themselves out in, and exactly 900 in height on a 16:9 monitor (a MacBook gives about 1035). A screen that needs more is drawn smaller (`Menu._fit`), but the first and pause screens must fit without that. Run it after adding anything to a menu:
+`fits` checks that no menu is cut off, on displays from a small laptop to a 5K or very wide monitor. Whatever the display, menus have at least 1600 x 900 units to lay themselves out in, and exactly 900 in height on a 16:9 monitor (a MacBook gives about 1035). A screen that needs more is drawn smaller (`Menu._fit`), but the first, match, settings and pause screens must fit without that. The first screen (`Menu.show_start`) holds only what a player does next, so nothing is added there lightly: what a round is made of goes on `show_match`, which lists every mode a level has, and settings go on `show_settings`. Run it after adding anything to a menu:
 
     godot --headless --path . res://tests/fits.tscn
 

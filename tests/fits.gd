@@ -54,6 +54,13 @@ func _ready() -> void:
 		"start with an update": func() -> void:
 			Updates.newest = {"version": "99.0.0"}
 			menu.show_start(),
+		"match": func() -> void:
+			Settings.level = "nightjar"
+			menu.show_match(),
+		"match on the island": func() -> void:
+			Settings.level = "island"
+			menu.show_match(),
+		"settings": menu.show_settings,
 		"pause": menu.show_pause,
 		"end": menu.show_end.bind(true, 30, 20, 12, 5, 1500, report, teams),
 		"after the live range": menu.show_practice.bind(20, 11, {"fights": 30, "between": 9.5, "kills": 20, "to_kill": .6}),
@@ -76,10 +83,10 @@ func _ready() -> void:
 				await get_tree().process_frame
 			smallest = minf(smallest, menu._margin.scale.x)
 			_look(menu._box, "%s at %d x %d" % [named, s.x, s.y])
-			if folder and named in ["start", "pause", "keys"]:
+			if folder and named in ["start", "match", "settings", "pause", "keys"]:
 				get_viewport().get_texture().get_image().save_jpg(folder[0].path_join("%s_%dx%d.jpg" % [named, s.x, s.y]), .9)
 		print("%s: drawn at %d%% or more" % [named, roundi(smallest * 100)])
-		if named in ["start", "start with an update", "pause"] and smallest < 1:
+		if named in ["start", "start with an update", "match", "settings", "pause"] and smallest < 1:
 			failed += 1
 			print("FAIL  %s has to be made smaller to fit" % named)
 	session.leave()

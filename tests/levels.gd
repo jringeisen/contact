@@ -42,6 +42,19 @@ func _ready() -> void:
 	check(g.level.id == "kestrel" and spots == 749, "Kestrel Yard measured as when alone: %d" % spots)
 	var links := NavigationServer3D.map_get_links(get_world_3d().navigation_map).size()
 	check(links == g.level.survey.ways.size() and NavigationServer3D.map_get_regions(get_world_3d().navigation_map).size() == 1, "no ways left over (%d links, %d ways)" % [links, g.level.survey.ways.size()])
+	g.menu.show_match()
+	for id: String in ["ship", "crash"]:
+		(g.menu._box.find_child(id, true, false) as Button).pressed.emit()
+	for text: String in ["Capture the points", "Done"]:
+		for b: Button in g.menu._box.find_children("*", "Button", true, false):
+			if b.text == text:
+				check(g.level.id == "kestrel", "nothing is built while setting up the match")
+				b.pressed.emit()
+				break
+	await wait(4)
+	var card := g.menu._box.find_child("match", true, false)
+	var said: Array = card.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text) if card else []
+	check(g.level.id == "crash" and Settings.kind() == "points" and "Talon Down" in said, "Done puts up the one picked last, and the first screen names it")
 	Settings.level = "island"
 	Settings.mode = "walk"
 	g.start_round()
