@@ -24,7 +24,8 @@ const ACTIONS := {
 	"gun_2": {"name": "Pistol or launcher", "keys": [KEY_2]},
 	"grenade": {"name": "Grenade", "keys": [KEY_E, KEY_G]},
 	"special": {"name": "Smoke or flash", "keys": [KEY_Q]},
-	"use": {"name": "Pick up, get in", "keys": [KEY_F]},  # only on the island; elsewhere it is one more "special"
+	"plate": {"name": "Fit an armor plate", "keys": [KEY_T]},  # in an operation, once bought
+	"use": {"name": "Pick up, get in", "keys": [KEY_F]},  # only on the island; elsewhere it is one more "special", or the flash of a full pouch
 	"recon": {"name": "Recon", "keys": [KEY_3]},
 	"airstrike": {"name": "Airstrike", "keys": [KEY_4]},
 	"helicopter": {"name": "Helicopter", "keys": [KEY_5]},

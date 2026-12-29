@@ -32,6 +32,7 @@ const CLICK_MEMORY := 0.12  ## a click this much too early still counts
 const SWITCH_TIME := [.70, .48]  ## to bring up the rifle, the pistol
 const SWITCH_AT := .45  ## share of that spent putting the old gun away
 const MELEE_MEMORY := .25
+const PLATE_TIME := 1.1  ## to fit one
 const THROW_LOFT := .14  ## radians above the line of sight
 const GUNNER_ZOOM := 2.4  ## aiming the minigun in a helicopter
 const GUNNER_AIM_TIME := .18
@@ -181,14 +182,21 @@ func max_health() -> float:
 	return PlayerState.MAX_HEALTH + Shop.boosted(kit, "health")
 
 
+## Whether they brought this from a resupply stop, see Operation.
+func has_tool(id: String) -> bool:
+	return id in kit.get("tools", [])
+
+
 ## What it carries in place of one frag: "smoke" or "flash", or "frag" if nothing.
 func special_kind() -> String:
-	return kit.get("throw", "frag")
+	return "smoke" if has_tool("pouch") else kit.get("throw", "frag")
 
 
 ## The kind of grenade in the hand.
 func held_kind() -> String:
-	return special_kind() if state.special_held else "frag"
+	if state.special_held:
+		return "flash" if state.flash_held else special_kind()
+	return "frag"
 
 
 func spawn(at: Vector3, yaw: float) -> void:
@@ -201,6 +209,7 @@ func spawn(at: Vector3, yaw: float) -> void:
 		next_sidearm = null
 	if next_kit:
 		next_kit["boosts"] = kit.get("boosts", [])
+		next_kit["tools"] = kit.get("tools", [])
 		kit = next_kit
 		next_kit = {}
 	weapon = guns[0]
@@ -209,8 +218,12 @@ func spawn(at: Vector3, yaw: float) -> void:
 	state.stowed_reserve = guns[1].reserve
 	state.specials = 1 if Shop.grenade(special_kind()) else 0
 	state.special_held = false
+	state.flash_held = false
+	state.flashes = 1 if has_tool("pouch") else 0
+	state.plates = Match.PLATES if has_tool("plates") else 0
+	state.armor = 0.0
 	state.blind = 0.0
-	state.grenades = int(Armory.equipment("frag").carried) - state.specials + Shop.boosted(kit, "frags")
+	state.grenades = int(Armory.equipment("frag").carried) - (0 if has_tool("pouch") else state.specials) + Shop.boosted(kit, "frags")
 	state.action = PlayerState.Act.NONE
 	state.action_left = 0.0
 	_melee_ask = 0.0
@@ -555,9 +568,10 @@ func _shoot_minigun(sup: Support, from: Vector3) -> void:
 ## Switching guns, grenades and melee. Starting one drops any reload under way.
 func _step_action(cmd: PlayerCommand, delta: float) -> void:
 	_melee_ask = MELEE_MEMORY if cmd.melee or (weapon.unarmed() and cmd.fire and not _was_firing) else maxf(0.0, _melee_ask - delta)
-	var special := cmd.special and state.specials > 0
+	var flash := cmd.flash and state.flashes > 0
+	var special := flash or cmd.special and state.specials > 0
 	var pull := (cmd.grenade or special) and not _had_grenade_down
-	_had_grenade_down = cmd.grenade or cmd.special
+	_had_grenade_down = cmd.grenade or cmd.special or cmd.flash
 	if state.move == PlayerState.Move.LADDER:  # both hands are on it
 		_melee_ask = 0.0
 		return
@@ -567,8 +581,11 @@ func _step_action(cmd: PlayerCommand, delta: float) -> void:
 			_begin(PlayerState.Act.MELEE, Armory.equipment("melee").time_s)
 		elif pull and (special or state.grenades > 0):
 			state.special_held = special
+			state.flash_held = flash
 			state.fuse = Shop.fuse(held_kind())
 			_begin(PlayerState.Act.COOK, Armory.equipment("frag").pin_s + state.fuse)
+		elif cmd.plate and can_fit():
+			_begin(PlayerState.Act.PLATE, PLATE_TIME)
 		elif cmd.slot != state.slot:
 			var up := guns[cmd.slot].draw_time
 			_begin(PlayerState.Act.SWITCH, up if up > 0.0 else SWITCH_TIME[cmd.slot])
@@ -587,7 +604,7 @@ func _step_action(cmd: PlayerCommand, delta: float) -> void:
 				state.fuse -= delta
 				if state.fuse <= 0.0:
 					_blow_up_in_hand()
-				elif not (cmd.special if state.special_held else cmd.grenade):
+				elif not (cmd.flash if state.special_held and state.flash_held else cmd.special if state.special_held else cmd.grenade):
 					_begin(PlayerState.Act.THROW, Armory.equipment("frag").throw_s)
 			return
 		PlayerState.Act.THROW:  # the arm swings first; the grenade leaves the hand on the way
@@ -602,8 +619,17 @@ func _step_action(cmd: PlayerCommand, delta: float) -> void:
 			var at: float = Armory.equipment("melee").hit_at_s
 			if before < at and now >= at:
 				_strike()
+		PlayerState.Act.PLATE:
+			if state.action_left == 0.0:
+				state.plates -= 1
+				state.armor = minf(Royale.MOST_ARMOR, state.armor + Royale.PLATE)
 	if state.action_left == 0.0:
 		state.action = PlayerState.Act.NONE
+
+
+## Whether there is a plate to fit, and room for most of it.
+func can_fit() -> bool:
+	return state.plates > 0 and state.armor <= Royale.MOST_ARMOR - Royale.PLATE * .5
 
 
 func _begin(act: PlayerState.Act, time: float) -> void:
@@ -631,7 +657,9 @@ func _swap() -> void:
 
 
 func _spend_grenade() -> void:
-	if state.special_held:
+	if state.special_held and state.flash_held:
+		state.flashes -= 1
+	elif state.special_held:
 		state.specials -= 1
 	else:
 		state.grenades -= 1
@@ -1141,4 +1169,4 @@ func carry_next(p_loadout: Array) -> void:
 	next_weapon = null if p_loadout[0] == now[0] else WeaponStats.from_table(p_loadout[0][0], p_loadout[0][1])
 	next_sidearm = null if p_loadout[1] == now[1] else WeaponStats.from_table(p_loadout[1][0], p_loadout[1][1])
 	if p_loadout.size() > 2:
-		next_kit = p_loadout[2].duplicate()
+		next_kit = game.fair(p_loadout[2]).duplicate()

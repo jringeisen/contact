@@ -5,10 +5,12 @@ extends RefCounted
 const ALL := {
 	"kills": {"name": "Team deathmatch"},
 	"points": {"name": "Capture the points"},
+	"range": {"name": "Live range"},
 	"royale": {"name": "Closing Ground"},
 	"walk": {"name": "Walk round"},
 }
 const KILLS_TO_WIN := 30
+const RANGE_S := 300  ## how long the live range lasts
 
 
 static func known(id: Variant) -> String:
@@ -36,6 +38,8 @@ static func goal(id: String) -> String:
 		return "Squads of %d, one life each. The last squad standing wins." % Royale.SQUAD
 	if id == "walk":
 		return "Walk round it. N goes to the next place, F3 shows the frame rate."
+	if id == "range":
+		return "%d minutes of fighting with no money, XP or score." % (RANGE_S / 60)
 	if id == "points":
 		return "Hold A, B and C to score. First team to %d wins." % limit(id)
 	return "First team to %d kills wins." % limit(id)

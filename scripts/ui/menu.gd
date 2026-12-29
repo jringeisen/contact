@@ -10,6 +10,8 @@ signal level_picked
 signal card_changed  ## what others see of the player, see Ranks
 
 var session: Session
+var operations := OperationScreens.new(self)
+var operation_on := Callable()  ## says whether an operation is being played
 var _shade := TextureRect.new()  ## darkens the level behind the menu
 var _margin := MarginContainer.new()
 var _box: VBoxContainer
@@ -89,6 +91,7 @@ func show_start() -> void:
 	_match_card()
 	_button("Play", show_sides.bind(show_start), true).custom_minimum_size.y = 64
 	_gap(10)
+	_button("Operation" if Profile.operation == null else "Go on with %s" % Profile.operation.title(), operations.opened.emit)
 	_button("Play together", show_together)
 	_armory_button()
 	_button("Rank and badges", show_record.bind(show_start))
@@ -500,7 +503,7 @@ func show_pause() -> void:
 	_gap(10)
 	_armory_button()
 	_button("Settings and controls", show_settings.bind(show_pause))
-	_button("Back to lobby, for everyone" if session.hosting else "Leave round", quit_round_pressed.emit)
+	_button("Back to lobby, for everyone" if session.hosting else "Leave round, which loses it" if _in_operation() else "Leave round", quit_round_pressed.emit)
 	show()
 
 
@@ -534,6 +537,37 @@ func _after_round(earned: int, report: Dictionary, teams: Array, fresh: bool) ->
 		var board := Scoreboard.new()
 		board.fill(teams)
 		halves[1].add_child(board)
+	_what_next(left)
+	show()
+
+
+## After the live range: how the fights went, and nothing earned.
+func show_practice(kills: int, deaths: int, went: Dictionary) -> void:
+	_screen = show_practice.bind(kills, deaths, went)
+	_clear()
+	_title("Time is up", "You dropped %d and were dropped %d time%s." % [kills, deaths, "" if deaths == 1 else "s"])
+	var lines := []
+	if went.fights:
+		lines.append("A new fight usually began after %.1f seconds." % went.between)
+	if went.kills:
+		lines.append("Your first hit usually came %.1f seconds before the kill." % went.to_kill)
+	lines.append("Was that fun with nothing to earn? Would you play five more minutes?")
+	for l: String in lines:
+		_note(l)
+	_what_next(_box)
+	show()
+
+
+## Whether the round going on, or just over, is part of one.
+func _in_operation() -> bool:
+	return operation_on.is_valid() and operation_on.call()
+
+
+## The way on from the end of a round.
+func _what_next(left: Container) -> void:
+	if _in_operation():
+		_button(OperationScreens.next_step(Profile.operation), quit_round_pressed.emit, true, left)
+		return
 	if session.active() and not session.hosting:
 		left.add_child(_label("Waiting for the host to start the next round.", 20))
 		var own := _row(left)
@@ -552,7 +586,6 @@ func _after_round(earned: int, report: Dictionary, teams: Array, fresh: bool) ->
 		if not session.hosting:
 			_button("Change side", show_sides.bind(_screen), false, last)
 		_button("Back to lobby" if session.hosting else "Main menu", quit_round_pressed.emit, false, last)
-	show()
 
 
 ## The player's rank, how far it is to the next one, and what this round did for it; see Tally.report.

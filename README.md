@@ -322,6 +322,31 @@ A level adds a `Ladder` (foot, height of the floor above, the way out from the r
 
 - `MODE=points` before `shots`, `menus` or `perf` runs those in this mode. `shots` with `points` gives one point to each side.
 
+## Live range
+
+Five minutes against the usual bots with nothing to earn, to judge whether the shooting is fun by itself. It is the mode `range`, on every level but the island. `Match.practice` is true there: no score, no support for kills in a row, no money, XP, rank or badges, and `Match.fair` leaves boosts and smoke or flash grenades out of the kit, so nothing paid for is used up. Hits and kills are marked and heard as always.
+
+- `Pace` times one soldier's fights: from a spawn or a kill until they next hit someone or are hit, and from their first hit on someone to killing them. The screen at the end shows the middle value of both.
+- `range` checks that nothing is earned or used up. With `pace` a bot takes the player's place, to run after changing levels, respawns or bots:
+
+      godot --headless --fixed-fps 60 --path . res://tests/range.tscn
+      LEVEL=silo godot --headless --fixed-fps 60 --path . res://tests/range.tscn -- pace 300 1
+
+## Operations
+
+Three linked rounds, played alone. What is earned in one round buys tools for the next, winning brings commendations, and an enemy who lost does something different. All numbers and lists are in `data/operations.json`.
+
+- `Operation` holds the rules and nothing else: `round_1 → resupply_1 → round_2 → resupply_2 → final → report`, with withdrawing from `resupply_2` straight to the report. Leaving a round, or closing the game during one, loses it and brings no Supply.
+- **Supply** lasts one operation and buys tools: a full pouch (smoke on Q and a flash on F as well as both frags), plates (T fits one, and enemies you drop leave more) and an airstrike for the next round. They are `tools` in the player's kit. `Shop.allowed_kit` drops them from other computers.
+- **Commendations** are held until the operation ends. The hard road and the final can take back held ones, never those from before.
+- **What the enemy changes** depends on how you won: mostly from far off brings `rush`, mostly up close `marksmen`, otherwise what that operation's enemy is known for. `Responses` turns it into guns and into `BotBrain.orders`. Aim, health and damage never change. A lost round brings one change fewer.
+- `Profile` saves the operation under way. Everything it pays goes through `Profile.settle`, which counts each key once. A build with "test" in its version works on `profile-test.json`, a copy, so that it cannot spoil real progress.
+
+`operation` checks the rules, `tools` the tools and the bots, and `operation_game` plays one through the menus. With `far` and the changes, `tools` plays three minutes between bots; with `income`, `operation` prints what thousands of them bring:
+
+      LEVEL=silo godot --headless --fixed-fps 60 --path . res://tests/tools.tscn -- far marksmen rush
+      godot --headless --path . res://tests/operation.tscn -- income
+
 ## Respawns and bots
 
 `LevelSurvey` measures the finished level in the first second of a round: cover and the sides it protects, ledges to climb, walls to vault, and places to come back at. It needs no hand-placed marks, so a changed level is measured again by itself.
@@ -443,6 +468,10 @@ One player hosts and the others join; there is no server elsewhere. `Session` is
     godot --headless --fixed-fps 60 --path . res://tests/flow.tscn -- 200 1
     godot --headless --path . res://tests/map.tscn
     godot --headless --fixed-fps 60 --path . res://tests/shop.tscn
+    godot --headless --fixed-fps 60 --path . res://tests/range.tscn
+    godot --headless --fixed-fps 60 --path . res://tests/operation.tscn
+    godot --headless --fixed-fps 60 --path . res://tests/tools.tscn
+    godot --headless --fixed-fps 60 --path . res://tests/operation_game.tscn
     godot --headless --path . res://tests/hits.tscn
     godot --headless --fixed-fps 60 --path . res://tests/train.tscn
 

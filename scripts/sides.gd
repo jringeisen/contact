@@ -19,3 +19,11 @@ const ALL := {
 
 static func other(side: String) -> String:
 	return "russia" if side == "us" else "us"
+
+
+## Rows for a round's roster: so many bots of one side.
+static func squad(side: String, team: int, count: int) -> Array:
+	var rows := []
+	for i in count:
+		rows.append({"name": ALL[side].names[i], "team": team, "bot": true, "guns": [[ALL[side].rifle, {}], ["glock", {}]]})
+	return rows

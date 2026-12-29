@@ -1,0 +1,237 @@
+extends Node
+## Operations: every path through one, what each brings, saving and coming back, and damaged saves.
+## Run: godot --headless --fixed-fps 60 --path . res://tests/operation.tscn
+## With `-- income`, it also plays thousands by the numbers alone and prints what they bring.
+
+var failures := 0
+
+
+func check(ok: bool, what: String) -> void:
+	print(("ok    " if ok else "FAIL  ") + what)
+	failures += 0 if ok else 1
+
+
+func _ready() -> void:
+	Profile.path = "user://test_operation.json"
+	DirAccess.remove_absolute(Profile.path)
+	Profile.load_from_disk()
+	table()
+	every_path()
+	what_the_enemy_does()
+	resupply()
+	paid_once()
+	coming_back()
+	damaged()
+	offers()
+	if "income" in OS.get_cmdline_user_args():
+		income()
+	print("%d failures" % failures)
+	get_tree().quit(1 if failures else 0)
+
+
+func table() -> void:
+	var t := Operation.table()
+	var right := true
+	for o: Dictionary in t.operations:
+		right = right and o.rounds.size() == 3 and not Operation.row("responses", o.known_for).is_empty()
+		for r: Array in o.rounds:
+			right = right and Levels.ALL.has(r[0]) and r[1] in Levels.modes(r[0]) and r[1] in ["kills", "points"]
+	check(right, "every operation has three rounds that exist")
+	var guns := Armory.for_sale()
+	check(t.responses.all(func(r: Dictionary) -> bool: return r.guns.all(func(g: String) -> bool: return g in guns)), "the enemy's guns exist")
+	check(t.operations.size() >= Operation.OFFERED * 2, "there are enough operations for three new ones")
+
+
+## Wins, losses and leaving in every round, by every road, and withdrawing: 3 * 2 * 3 * (3 + 1) ways.
+func every_path() -> void:
+	var ways := 0
+	var least := 99
+	var most := -99
+	var odd := []
+	for a in 3:
+		for by: String in Operation.ROADS:
+			for b in 3:
+				for c in 4:
+					var o := Operation.begin("cold_iron")
+					var seen := [o.stage]
+					var ended := [a, b, c]
+					for i in 3:
+						if i == 2 and c == 3:
+							o.withdraw()
+						else:
+							if i:
+								o.go(by if i == 1 else "final")
+								seen.append(o.stage)
+							o.finish(ended[i] == 0, {"kills": 10}, ended[i] == 2)
+						seen.append(o.stage)
+						least = mini(least, o.held)
+						most = maxi(most, o.held)
+					ways += 1
+					var want := ["round_1", "resupply_1", "round_2", "resupply_2"] + (["report"] if c == 3 else ["final", "report"])
+					if seen != want:
+						odd.append(seen)
+	check(odd.is_empty(), "all %d ways through go by the same stages %s" % [ways, odd.slice(0, 1)])
+	check(least == 0 and most == 5, "commendations stay between 0 and 5 on every one (%d to %d)" % [least, most])
+	var o := Operation.begin("cold_iron")
+	check(not o.withdraw() and not o.give_up() and not o.go("safe") and o.payout().is_empty(), "nothing can be skipped during a round")
+	o.finish(true, {"kills": 15})
+	check(not o.finish(true) and o.held == 1, "a round ends only once")
+	check(not o.withdraw() and not o.go("final"), "after the first round there is only the safe and the hard road")
+	o.go("hard")
+	o.finish(false, {"kills": 5})
+	check(o.held == 0, "losing on the hard road takes one back")
+	check(not o.go("safe") and o.withdraw() and o.payout().commendations == 0, "after the second round one can withdraw")
+	o = Operation.begin("cold_iron")
+	o.finish(true, {"kills": 15})
+	check(o.give_up() and o.payout() == {"commendations": 0, "money": 0}, "giving up pays nothing")
+
+
+func at_first_stop(far: int, won := true) -> Operation:
+	var o := Operation.begin("cold_iron")
+	o.finish(won, {"kills": 10, "far": far})
+	return o
+
+
+func what_the_enemy_does() -> void:
+	check(at_first_stop(6).answers("safe") == ["rush"], "kills from far off bring a rush")
+	check(at_first_stop(1).answers("safe") == ["marksmen"], "kills up close bring marksmen")
+	check(at_first_stop(4).answers("safe") == ["rush"], "with some of both, it does what it is known for")
+	check(at_first_stop(6).answers("hard").size() == 2, "the hard road brings two changes")
+	check(at_first_stop(6, false).answers("safe") == [] and at_first_stop(6, false).answers("hard").size() == 1, "a lost round brings one fewer")
+	var o := at_first_stop(1)
+	o.go("safe")
+	check(o.responses == ["marksmen"], "it does so in the next round")
+	o.finish(true, {"kills": 10, "far": 0})
+	check(o.answers("final") == ["rush"], "and never the same thing twice")
+	o.go("final")
+	var squad := Sides.squad("russia", 1, 6)
+	Responses.arm(squad, o.responses)
+	var guns := squad.map(func(r: Dictionary) -> String: return r.guns[0][0])
+	check(guns == ["svd", "svd", "mp5", "m1014", "mp5", "ak47"], "two marksmen, three who rush, and one as before: %s" % [guns])
+	check(squad[0].orders == {"perched": true} and squad[2].orders.flank == .8, "each with their orders")
+	check(Sides.squad("russia", 1, 1)[0].guns[0][0] == "ak47", "other rounds keep their guns")
+
+
+func resupply() -> void:
+	check(Operation.worth(true, {"kills": 15}) == 210 and Operation.worth(false, {"kills": 10}) == 190, "a win with 15 kills is worth 210 Supply, a loss with 10 kills 190")
+	var o := at_first_stop(0)
+	check(o.supply == 160 and o.buy("plates") and o.supply == 10, "plates cost 150 Supply")
+	check(not o.buy("pouch") and not o.buy("plates") and not o.buy("nothing"), "nothing without the Supply, twice, or that does not exist")
+	o.go("safe")
+	check(not o.can_buy("pouch"), "nothing during a round")
+	o.supply = 300
+	o.finish(false, {"kills": 1})
+	o.buy("airstrike")
+	check(o.tools == ["plates", "airstrike"], "plates stay for the whole operation")
+	o.go("final")
+	o.finish(true, {})
+	check(o.tools == ["plates"], "an airstrike is for one round")
+	o = Operation.begin("cold_iron")
+	o.finish(true, {"kills": 9}, true)
+	check(o.supply == 0 and not o.results[0].won, "a round that was left is lost and brings no Supply")
+
+
+func paid_once() -> void:
+	Profile.money = 100
+	var o := Profile.start_operation("cold_iron")
+	o.finish(true, {"kills": 10})
+	Profile.keep_operation()
+	check(Profile.commendations == 0 and Profile.money == 100, "nothing is paid before the end")
+	o.go("safe")
+	o.finish(true, {"kills": 10})
+	o.withdraw()
+	Profile.keep_operation()
+	check(Profile.commendations == 2 and Profile.money == 100 + 320 * 2, "the end pays what is held, and $2 for each Supply")
+	check("cold_iron" not in Profile.offers and Profile.offers.size() == 3, "and puts another operation on the table")
+	var table := Profile.offers.duplicate()
+	Profile.keep_operation()
+	Profile.load_from_disk()
+	Profile.keep_operation()
+	check(Profile.commendations == 2 and Profile.money == 740 and Profile.offers == table, "only once, also after starting the game again")
+	check(Profile.operation.stage == "report", "the report waits until it is read")
+	Profile.close_operation()
+	Profile.load_from_disk()
+	check(Profile.operation == null and Profile.commendations == 2, "and is then gone")
+
+
+func coming_back() -> void:
+	var o := Profile.start_operation("high_water")
+	o.finish(true, {"kills": 12, "far": 8})
+	o.buy("pouch")
+	Profile.keep_operation()
+	var was := o.save()
+	Profile.load_from_disk()
+	check(Profile.operation != o and str(Profile.operation.save()) == str(was), "between rounds, everything is as it was")
+	check(not Profile.pick_up_operation(), "and no round is lost")
+	Profile.operation.go("hard")
+	Profile.keep_operation()
+	Profile.load_from_disk()
+	check(Profile.operation.stage == "round_2" and Profile.pick_up_operation(), "closing the game during a round")
+	check(Profile.operation.stage == "resupply_2" and Profile.operation.held == 0 and Profile.operation.results[-1].quit, "loses it")
+	check(Profile.operation.tools == ["pouch"], "and keeps the tools")
+	Profile.operation.go("final")
+	Profile.keep_operation()
+	Profile.load_from_disk()
+	Profile.pick_up_operation()
+	check(Profile.operation.stage == "report" and Profile.commendations == 2, "in the final too, without touching what was saved up")
+	Profile.close_operation()
+
+
+func damaged() -> void:
+	var good := at_first_stop(5).save()
+	check(Operation.from(good) != null, "a good one is read")
+	for bad: Array in [["id", "nowhere"], ["id", 4], ["key", ""], ["stage", "somewhere"], ["stage", null], ["results", []]]:
+		var d := good.duplicate(true)
+		d[bad[0]] = bad[1]
+		check(Operation.from(d) == null, "not with %s %s" % bad)
+	var odd := good.duplicate(true)
+	odd.merge({"held": 900, "supply": -5, "tools": ["plates", "plates", 7, "cannon"], "responses": {}, "road": []}, true)
+	var o := Operation.from(odd)
+	check(o.held == 5 and o.supply == 0 and o.tools == ["plates"] and o.responses == [], "numbers and names that cannot be are put right")
+	check(Operation.from([]) == null and Operation.from(null) == null and Operation.from({}) == null, "nor from nothing")
+	var f := FileAccess.open(Profile.path, FileAccess.WRITE)
+	f.store_string('{"money": 77, "rank_xp": 5}')
+	f.close()
+	Profile.load_from_disk()
+	check(Profile.money == 77 and Profile.offers.size() == 3 and Profile.operation == null, "progress from before operations is kept")
+
+
+func offers() -> void:
+	var now := Operation.offers([])
+	var seen := now.duplicate()
+	var whole := true
+	for i in 30:
+		var done: String = now[i % 3]
+		now = Operation.offers(now, done)
+		whole = whole and now.size() == 3 and done not in now
+		for o: String in now:
+			if o not in seen:
+				seen.append(o)
+	check(whole and seen.size() == Operation.table().operations.size(), "all operations come up in turn, three at a time")
+
+
+func income() -> void:
+	seed(1)
+	for share: float in [.3, .5, .7]:
+		for by: String in Operation.ROADS:
+			var praise := 0
+			var cash := 0
+			var tools := {}
+			for i in 5000:
+				var o := Operation.begin("cold_iron")
+				while o.stage != "report":
+					if o.at_stop():
+						var all: Array = Operation.table().tools.map(func(r: Dictionary) -> String: return r.id)
+						all.shuffle()
+						for t: String in all:
+							if o.buy(t):
+								tools[t] = tools.get(t, 0) + 1
+						if o.stage == "resupply_2" and o.held > 0 and share < .5:
+							o.withdraw()
+							break
+						o.go(by if o.stage == "resupply_1" else "final")
+					var won := randf() < share
+					o.finish(won, {"kills": randi_range(6, 18) if won else randi_range(3, 13), "far": randi_range(0, 8)})
+				praise += o.payout().commendations
+				cash += o.payout().money
+			print("%d%% won, %s road: %.2f commendations and $%d for Supply an operation; bought %s" % [share * 100, by, praise / 5000.0, cash / 5000, tools])

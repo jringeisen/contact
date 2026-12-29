@@ -121,7 +121,12 @@ func setup(s: Soldier, p_input: LocalInput, p_effects: Effects, side: String) ->
 		elif act == PlayerState.Act.COOK:
 			Sfx.play_ui("pin", -6)
 		elif act == PlayerState.Act.MELEE:
-			Sfx.play_ui("swing", -6))
+			Sfx.play_ui("swing", -6)
+		elif act == PlayerState.Act.PLATE:
+			Sfx.play_ui("mag_out", -8)
+			await get_tree().create_timer(Soldier.PLATE_TIME * .6).timeout
+			if soldier.state.action == PlayerState.Act.PLATE:
+				Sfx.play_ui("action_heavy", -6))
 	s.moved.connect(func(how: String) -> void:
 		var cue: Array = {"thrust": ["thrust", -9], "slide": ["slide", -8], "wall": ["step_metal", -10], "ladder": ["step_metal", -12], "leap": ["swing", -8], "chute": ["swing", -14]}.get(how, ["jump", -12])
 		Sfx.play_ui(cue[0], cue[1])
@@ -605,6 +610,11 @@ func _pose_gun(delta: float, view: Vector2, speed: float, aim: float) -> void:
 		var away := smoothstep(0, Soldier.SWITCH_AT, k) * (1 - smoothstep(Soldier.SWITCH_AT, 1, k))
 		pos += Vector3(.02, -.30, .06) * away
 		rot += Vector3(-.75, .1, .25) * away
+	if act == PlayerState.Act.PLATE:  # the gun drops to one side while the left hand works at the vest
+		var k := since_start / st.action_total
+		var down := smoothstep(0, .22, k) * (1 - smoothstep(.80, 1, k))
+		pos += Vector3(.05, -.20 - .02 * smoothstep(.35, .5, k) * (1 - smoothstep(.5, .65, k)), .05) * down
+		rot += Vector3(-.45, .35, .30) * down
 	var throwing := act in [PlayerState.Act.COOK, PlayerState.Act.THROW]
 	_low = lerpf(_low, 1.0 if throwing else 0.0, 1 - exp(-delta * (13 if throwing else 9)))
 	pos += Vector3(.07, -.10, .03) * _low
@@ -668,7 +678,7 @@ func _pose_gun(delta: float, view: Vector2, speed: float, aim: float) -> void:
 		var gone := knob.rotated(Vector3.BACK, rifle.bolt.rotation.z) - knob + Vector3(0, 0, rifle.bolt.position.z)
 		_right_hand.take(HandModel.between(rifle.right_hold, HandModel.moved(rifle.work_hold, gone), grasp))
 	# Reloads and blows can stop at any point; the hands then travel back rather than jump.
-	var doing := [act in [PlayerState.Act.SWITCH, PlayerState.Act.MELEE], st.reloading()]
+	var doing := [act in [PlayerState.Act.SWITCH, PlayerState.Act.MELEE, PlayerState.Act.PLATE], st.reloading()]
 	var again := st.reloading() and st.reload_left > _reload_left + .05
 	_reload_left = st.reload_left
 	if _last_pose and (doing != _doing or again) and not _fresh:

@@ -4,6 +4,8 @@ extends Node
 
 signal changed
 
+const FORMAT := 2  ## of the saved file; 1 had no operations
+const SETTLED_KEPT := 60
 const START_GUN := "m4"
 const START_SIDEARM := "glock"
 
@@ -22,9 +24,19 @@ var boosts: Array = []  ## paid for, waiting for the next round
 var rank_xp := 0  ## towards the player's own rank, not a gun's
 var feats := {}  ## badge id -> how often, or the most at once
 var shown: Array = []  ## badges others see, by id
+var commendations := 0
+var offers: Array = []  ## operations to choose from, by id
+var operation: Operation  ## under way, or null
+var settled: Array = []  ## keys of what has been paid out, so that nothing is paid twice
 
 
 func _ready() -> void:
+	# A test build works on a copy, as an older version drops what it does not know when it saves.
+	if "test" in str(ProjectSettings.get_setting("application/config/version", "")):
+		var real := path
+		path = "user://profile-test.json"
+		if FileAccess.file_exists(real) and not FileAccess.file_exists(path):
+			DirAccess.copy_absolute(real, path)
 	load_from_disk()
 
 
@@ -44,6 +56,10 @@ func reset() -> void:
 	rank_xp = 0
 	feats = {}
 	shown = []
+	commendations = 0
+	offers = Operation.offers([])
+	operation = null
+	settled = []
 	for id: String in start.attachments:
 		builds[id] = {"attachments": start.attachments[id].duplicate(), "marks": {}}
 
@@ -97,6 +113,12 @@ func load_from_disk() -> void:
 	for id: String in d.get("shown", []):
 		if badge_tier(id) and id not in shown and shown.size() < int(Ranks.table().most_shown):
 			shown.append(id)
+	commendations = maxi(0, int(d.get("commendations", 0)))
+	if d.get("offers") is Array:
+		offers = Operation.offers(d.offers)
+	operation = Operation.from(d.get("operation"))
+	if d.get("settled") is Array:
+		settled = d.settled.filter(func(key: Variant) -> bool: return key is String)
 
 
 ## Progress from before the guns had real names carries over to the gun that took each one's place.
@@ -118,9 +140,10 @@ func save() -> void:
 	if f == null:
 		push_error("Cannot save progress: %s" % error_string(FileAccess.get_open_error()))
 		return
-	f.store_string(JSON.stringify({"money": money, "owned": owned, "equipped": equipped, "sidearm": sidearm, "xp": xp, "builds": builds,
+	f.store_string(JSON.stringify({"format": FORMAT, "money": money, "owned": owned, "equipped": equipped, "sidearm": sidearm, "xp": xp, "builds": builds,
 			"painted": painted, "gear": gear, "worn": worn, "throws": throws, "boosts": boosts,
-			"rank_xp": rank_xp, "feats": feats, "shown": shown}, " "))
+			"rank_xp": rank_xp, "feats": feats, "shown": shown,
+			"commendations": commendations, "offers": offers, "operation": operation.save() if operation else {}, "settled": settled}, " "))
 	f.close()
 	DirAccess.rename_absolute(path + ".new", path)
 	changed.emit()
@@ -370,3 +393,47 @@ func earn(id: String, cash: int, gained_xp: int) -> Array:
 		xp[id] = int(xp.get(id, 0)) + gained_xp
 	save()
 	return range(before + 1, level(id) + 1)
+
+
+# --- Operations ---------------------------------------------------------------
+
+func start_operation(id: String) -> Operation:
+	operation = Operation.begin(id)
+	save()
+	return operation
+
+
+## Every payout of an operation goes through here. The same key only counts once.
+func settle(key: String, cash: int, praise: int) -> bool:
+	if key in settled:
+		return false
+	settled.append(key)
+	settled = settled.slice(-SETTLED_KEPT)
+	money += cash
+	commendations += praise
+	return true
+
+
+## Saves how the operation stands, and pays once it has come to its end.
+func keep_operation() -> void:
+	if operation.stage == "report":
+		var pay := operation.payout()
+		if settle(operation.key, pay.money, pay.commendations):
+			offers = Operation.offers(offers, operation.id)
+	save()
+
+
+## A round that was still going when the game was last closed is lost. Returns whether there was one.
+func pick_up_operation() -> bool:
+	if operation == null or not operation.in_round():
+		return false
+	operation.finish(false, {}, true)
+	keep_operation()
+	return true
+
+
+## The report has been read.
+func close_operation() -> void:
+	if operation and operation.stage == "report":
+		operation = null
+		save()
