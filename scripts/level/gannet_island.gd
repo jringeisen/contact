@@ -67,6 +67,14 @@ func _build() -> void:
 	for all: Dictionary in [_shells, _details]:
 		for builder: LevelBuilder in all.values():
 			builder.finish()
+	for r: Array in roads:  # cars stand at the side of the wider roads
+		var line: PackedVector2Array = r[1]
+		for i in range(6, line.size() - 6, 14):
+			if r[0] < 3.0 or r[0] > 5.0:
+				continue
+			var way := (line[i + 1] - line[i]).normalized()
+			var p: Vector2 = line[i] + way.orthogonal() * (r[0] - 1.4)
+			car_spots.append(Transform3D(Basis(Vector3.UP, atan2(-way.x, -way.y)), land.on(p)))
 	for i in 12:
 		var at := Vector2(-11 + (i % 3) * 3, 60 + int(i / 3.0) * 3)
 		var spot := Transform3D(Basis.IDENTITY, land.on(at) + Vector3.UP * .05)
@@ -190,6 +198,9 @@ func _house(x: float, z: float, yaw: float, w: float, d: float, floors: int, mat
 					_part(inside, concrete, on, Vector3((o[0] + o[1]) / 2 - h, o[2] - .04, s * (k + .08)), Vector3(1.4, .08, .32), false)
 		_part(inside, wood, on, Vector3(h * .3 + .5, .38, -k + .75), Vector3(.7, .76, 1.1))
 		_part(inside, wood, on, Vector3(h * .3 + .35, .95, k - .7), Vector3(.5, 1.9, 1.0))
+	for f in floors:
+		var y := .1 + f * (high + .2)
+		_find(at, [Vector3(-w * .12, y, d * .24), Vector3(w * .02, y, -d * .26), Vector3(w * .36, y, d * .02)])
 	var eaves := floors * (high + .2) + .05
 	_gable(shell, roof, at, Vector3(0, eaves, 0), Vector3(w + .7, d * .36, d + .8))
 
@@ -215,6 +226,8 @@ func _shed(x: float, z: float, yaw: float, w: float, d: float, high: float, mat:
 		_side(shell, mat, at, Vector3(s * h, 0, -k), Vector3(s * h, 0, k), high, [[k - door / 2, k + door / 2, 0.0, minf(high - .8, 5.0)]])
 		_side(shell, mat, at, Vector3(-h, 0, s * k), Vector3(h, 0, s * k), high, [[w * .25 - .6, w * .25 + .6, 0.0, 2.2], [w * .6, w * .9, high - 1.6, high - .7]])
 	_gable(shell, roof, at, Vector3(0, high, 0), Vector3(w + .8, d * .22, d + .8))
+	for s: float in [-1.0, 1.0]:
+		_find(at, [Vector3(s * w * .36, .1, -d * .3), Vector3(s * w * .3, .1, d * .32)])
 	var n := int(w / 6)
 	for i in n:
 		_part(_detail(Vector2(x, z)), steel, at, Vector3(-h + (i + .5) * w / n, high - .2, 0), Vector3(.25, .4, d), false)
@@ -297,6 +310,7 @@ func _lookout(x: float, z: float, r: float, high: float, mat: Material, side: Ve
 	_tower(x, z, r, high, mat, sides)
 	var at := _spot(x, z, 0)
 	_ladder(at, side * r + Vector3.UP * high, side)
+	_find(at, [Vector3(0, high + .05, 0)])
 	_rails(at, _round(r - .12, high, 24 if r > 4 else 12), [side * (r - .12) + Vector3.UP * high])
 
 
@@ -327,6 +341,7 @@ func _town() -> void:
 		_part(by, _plaster[0], bells, Vector3(c.x, 15.5, c.y), Vector3(.6, 3, .6))
 	_part(by, roof, bells, Vector3(0, 17.5, 0), Vector3(5.2, 1.0, 5.2))
 	_ladder(bells, Vector3(-2.3, 14, 0), Vector3.LEFT)
+	_find(bells, [Vector3(.8, 14.05, .9), Vector3(.9, 14.05, -.9)])
 	_rails(bells, _round(2.2, 14), [Vector3(-2.2, 14, 0)])
 	for i in 6:  # market stalls
 		var p := Vector2(16 + (i % 3) * 7.5, 15 + int(i / 3.0) * 7.0)
@@ -362,6 +377,7 @@ func _harbor() -> void:
 		_part(_shell(here), steel, at, Vector3(0, 15.6, -1), Vector3(3, 2.6, 3))
 		var end := Vector3(1, 18.8, 2.2)
 		_ladder(at, end, Vector3.RIGHT)
+		_find(at, [Vector3(0, 18.85, 12)])
 		_rails(at, [Vector3(.95, 18.8, -12.9), Vector3(.95, 18.8, 20.9), Vector3(-.95, 18.8, 20.9), Vector3(-.95, 18.8, -12.9)], [end - Vector3(.05, 0, 0)])
 	_part(_shell(Vector2(10, 330)), concrete, Transform3D(Basis.IDENTITY, Vector3(0, 0, 0)), Vector3(10, -.4, 322), Vector3(5, 3.2, 44))
 
@@ -407,6 +423,7 @@ func _radar() -> void:
 	_shell(Vector2(-128, -158)).cylinder(steel, tower.translated_local(Vector3.UP * 10.6), 1.4, 1.4)
 	_part(_shell(Vector2(-128, -158)), concrete, tower, Vector3(0, 9.8, 0), Vector3(11, .4, 11))
 	_ladder(tower, Vector3(1.5, 10, 5.5), Vector3.BACK)
+	_find(tower, [Vector3(-4.2, 10.05, 4.2), Vector3(4.2, 10.05, -4.2)])
 	_rails(tower, _round(5.4, 10), [Vector3(1.5, 10, 5.4)])
 	var ball := SphereMesh.new()
 	ball.radius = 4.6
@@ -440,6 +457,7 @@ func _airfield() -> void:
 			_side(by, concrete, on, Vector3(-2.8, 0, s * 2.7), Vector3(2.8, 0, s * 2.7), 2.7, holes, .2)
 	_part(by, concrete, top, Vector3(0, 15.85, 0), Vector3(6.4, .3, 6.4))
 	_ladder(top, Vector3(-2, 13, 4.5), Vector3.BACK)
+	_find(top, [Vector3(1.4, 13.05, -1), Vector3(-1.4, 13.05, -.6), Vector3(0, 16.05, .5)])
 	_rails(top, _round(4.4, 13), [Vector3(-2, 13, 4.4)])
 	_ladder(top, Vector3(3.2, 16, 0), Vector3.RIGHT, 13.0)
 	_rails(top, _round(3.1, 16), [Vector3(3.1, 16, 0)])
@@ -465,6 +483,7 @@ func _lighthouse() -> void:
 	_part(_shell(Vector2(338, -52)), dark_paint, _spot(338, -52, 0), Vector3(0, 25.3, 0), Vector3(5.4, .7, 5.4))
 	_part(_shell(Vector2(338, -52)), Materials.get_material("paint", RED, 2.0), _spot(338, -52, 0), Vector3(0, 21, 0), Vector3(8, .5, 8))
 	_ladder(_spot(338, -52, 0), Vector3(-4, 21.25, 0), Vector3.LEFT)
+	_find(_spot(338, -52, 0), [Vector3(0, 21.3, 3.0), Vector3(0, 21.3, -3.0)])
 	_rails(_spot(338, -52, 0), _round(3.9, 21.25), [Vector3(-3.9, 21.25, 0)])
 	_house(326, -34, .5, 8, 6.5, 1, _plaster[0])
 
@@ -682,6 +701,26 @@ func _bounds() -> void:
 
 func ground(at: Vector3) -> float:
 	return land.height(Vector2(at.x, at.z))
+
+
+func inland(at: Vector3) -> float:
+	return land.shore(Vector2(at.x, at.z)) if absf(at.x) < half.x and absf(at.z) < half.y else -half.x
+
+
+func homeward(at: Vector3) -> Vector3:
+	var p := Vector2(at.x, at.z)
+	var up := Vector2(land.shore(p + Vector2(8, 0)) - land.shore(p - Vector2(8, 0)), land.shore(p + Vector2(0, 8)) - land.shore(p - Vector2(0, 8)))
+	return Vector3(up.x, 0, up.y).normalized() if up.length() > .5 and p.length() < half.x else super(at)
+
+
+func on_road(at: Vector3) -> bool:
+	return land.road(Vector2(at.x, at.z)) < 1.0
+
+
+## Where something can lie in a building, in its own metres.
+func _find(at: Transform3D, places: Array) -> void:
+	for p: Vector3 in places:
+		loot_spots.append(at * p)
 
 
 func has_room(at: Vector3) -> bool:

@@ -6,7 +6,7 @@ const ALL := {
 	"kestrel": {"name": "Kestrel Yard", "about": "Rail freight yard in a quarry", "script": preload("res://scripts/level/kestrel_yard.gd")},
 	"crash": {"name": "Talon Down", "about": "Helicopter crash in a desert town", "script": preload("res://scripts/level/crash_site.gd")},
 	"crane": {"name": "Kingpost", "about": "Building site round a crane to climb", "script": preload("res://scripts/level/crane_site.gd")},
-	"island": {"name": "Gannet Island", "about": "Walk only. N goes to the next place", "walk": true, "script": preload("res://scripts/level/gannet_island.gd")},
+	"island": {"name": "Gannet Island", "about": "Closing Ground: parachute in, find guns, last squad wins", "modes": ["royale", "walk"], "script": preload("res://scripts/level/gannet_island.gd")},
 }
 
 
@@ -15,9 +15,9 @@ static func known(id: String) -> String:
 	return id if ALL.has(id) else ALL.keys()[0]
 
 
-## Whether a level is only there to walk round, with no bots.
-static func walk(id: String) -> bool:
-	return ALL[known(id)].get("walk", false)
+## The kinds of round it can be played in; keys of Modes.ALL.
+static func modes(id: String) -> Array:
+	return ALL[known(id)].get("modes", ["kills", "points"])
 
 
 static func make(id := "") -> Level:

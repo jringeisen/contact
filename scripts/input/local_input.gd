@@ -34,6 +34,7 @@ var _jump_queued := false
 var _slide_queued := false
 var _reload_queued := false
 var _melee_queued := false
+var _use_queued := false
 var _rewards := []  ## to call in, one a tick; see PlayerCommand.reward
 var choosing_strike := false  ## the airstrike key is held, to choose the place
 var strike_ok := false  ## and there is ground there; AirView says so
@@ -119,9 +120,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				_aim_toggle = false
 				_prone_toggle = false
 			KEY_V: _melee_queued = true
+			KEY_F: _use_queued = soldier.game.royale != null
 			KEY_1: _slot = 0
 			KEY_2: _slot = 1
-			KEY_3, KEY_4, KEY_5, KEY_6: _ask_reward(REWARD_KEYS.find(event.physical_keycode))
+			KEY_3, KEY_4, KEY_5, KEY_6 when soldier.game.royale == null: _ask_reward(REWARD_KEYS.find(event.physical_keycode))
 	elif event is InputEventKey and not event.pressed and event.physical_keycode == REWARD_KEYS[Support.Kind.AIRSTRIKE]:
 		if choosing_strike and strike_ok:
 			_rewards.append(1 + Support.Kind.AIRSTRIKE)
@@ -175,8 +177,9 @@ func command(_delta: float) -> PlayerCommand:
 		c.slide = _slide_queued
 		c.reload = _reload_queued
 		c.grenade = Input.is_physical_key_pressed(KEY_E) or Input.is_physical_key_pressed(KEY_G)
-		c.special = Input.is_physical_key_pressed(KEY_Q) or Input.is_physical_key_pressed(KEY_F)
+		c.special = Input.is_physical_key_pressed(KEY_Q) or (Input.is_physical_key_pressed(KEY_F) and soldier.game.royale == null)
 		c.melee = _melee_queued
+		c.use = _use_queued
 		c.reward = _rewards.pop_front() if _rewards else 0
 	else:
 		_rewards.clear()
@@ -186,6 +189,7 @@ func command(_delta: float) -> PlayerCommand:
 	_slide_queued = false
 	_reload_queued = false
 	_melee_queued = false
+	_use_queued = false
 	c.yaw = _click_view.x if _fire_queued else yaw
 	c.pitch = _click_view.y if _fire_queued else pitch
 	_fire_queued = false
@@ -345,6 +349,11 @@ func _on_screen() -> float:
 func _turn(by: Vector2) -> void:
 	yaw = wrapf(yaw + by.x, -PI, PI)
 	pitch = clampf(pitch + by.y, -1.5, 1.5)
+
+
+## A gun just picked up is the one wanted in hand.
+func want_slot(slot: int) -> void:
+	_slot = slot
 
 
 func _axis(neg: Key, pos: Key) -> float:

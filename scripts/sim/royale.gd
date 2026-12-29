@@ -1,0 +1,544 @@
+class_name Royale
+extends RefCounted
+## The rules of Closing Ground: squads fly in, jump, look for guns, and fight inside an area that shrinks
+## to nothing. One life each; the last squad with anyone alive wins.
+##
+## The flight, the areas and what lies where at the start all follow from the round's `salt` and the tick, so
+## every computer works them out for itself. What happens to things later is told by the signals below.
+
+signal loot_taken(l: Loot, by: Soldier)
+signal loot_put(l: Loot)
+signal armed(s: Soldier, slot: int)  ## has another gun there
+signal collected(s: Soldier, what: String)
+signal squad_out(squad: int, place: int)
+signal area_news(what: String)  ## "closing" or "closed"
+
+const SQUAD := 3
+const SQUADS := 8
+const TICKS := 60.0
+const FLYERS := 4  ## helicopters, two squads in each
+const FORMATION := [Vector3(0, 0, 0), Vector3(34, 5, 26), Vector3(-36, -4, 30), Vector3(4, 8, 62)]  ## to the right, up and behind
+const DOOR := Vector3(1.18, -.62, -.15)  ## where someone's feet are in the doorway, from the middle of the helicopter
+const MOST_ARMOR := 100.0
+const MOST_FRAGS := 4
+const PLATE := 50.0
+const REACH := 2.4  ## metres to a gun that can be picked up
+const TOUCH := 1.3  ## and to what is picked up by walking over it
+const CELL := 8.0
+## Seconds before an area starts to close, seconds it takes, radius after it, and what a second outside costs.
+const AREAS := [[85.0, 60.0, 250.0, 2.0], [50.0, 45.0, 140.0, 4.0], [40.0, 40.0, 70.0, 7.0], [30.0, 30.0, 28.0, 10.0], [20.0, 45.0, 0.0, 14.0]]
+const FIRST_RADIUS := 560.0
+const RARE := {"rpg7": .3, "m82": .4, "m249": .5}  ## how often next to other guns
+const NAMES := {"ammo": "Ammo", "armor": "Armor plate", "frag": "Frag grenades"}
+
+
+class Loot:
+	var id := 0
+	var kind := "gun"  ## gun, ammo, armor or frag
+	var at := Vector3.ZERO
+	var gun := ""
+	var build := {}
+	var ammo := 0  ## in the gun
+	var reserve := 0
+
+	func title() -> String:
+		return Armory.weapon(gun).name if kind == "gun" else NAMES[kind]
+
+	func pack() -> Array:
+		return [id, kind, at, gun, build, ammo, reserve]
+
+
+var game: Match
+var from := Vector3.ZERO  ## where the first helicopter is at tick 0
+var along := Vector3.FORWARD
+var over_land := 0.0  ## seconds into the flight from which people may jump
+var off_land := 0.0  ## and by when all have to
+var areas := []  ## [tick it starts to close, tick it is closed, middle before, middle after, radius before, radius after, cost]
+var loot := {}  ## id -> Loot
+var places := {}  ## squad -> where it finished
+var cars: Array[Car] = []
+
+var _grid := {}  ## Vector2i -> {id: Loot}
+var _next := 0
+var _was_closing := false
+
+
+func _init(p_match: Match) -> void:
+	game = p_match
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([game.salt, "flight"])
+	_plan_flight(rng)
+	rng.seed = hash([game.salt, "areas"])
+	_plan_areas(rng)
+	rng.seed = hash([game.salt, "loot"])
+	_lay_out(rng)
+	rng.seed = hash([game.salt, "cars"])
+	for spot: Transform3D in game.level.car_spots:
+		if rng.randf() < .8:
+			cars.append(Car.new(self, cars.size(), spot.origin, spot.basis.get_euler().y))
+
+
+## Who plays: people first, in the order given, then bots until every squad is full. `people` are roster rows whose
+## team is 0 or 1; unless they play `together`, the two never share a squad. See Session.start_round.
+static func roster(people: Array, together: bool, side: String) -> Array:
+	var out := []
+	var filled := []
+	filled.resize(SQUADS)
+	filled.fill(0)
+	for p: Dictionary in people:
+		var row := p.duplicate()
+		var k: int = 0 if together else p.team
+		while filled[k] >= SQUAD:
+			k += 1 if together else 2
+		filled[k] += 1
+		row.team = k
+		var kit := {"finishes": {}}
+		for g: Array in p.guns.slice(0, 2):
+			if g[1].get("finish"):
+				kit.finishes[g[0]] = g[1].finish
+		for key: String in ["gear", "card"]:
+			if p.guns.size() > 2 and p.guns[2].has(key):
+				kit[key] = p.guns[2][key]
+		row.guns = [["", {}], ["", {}], kit]
+		out.append(row)
+	var used := [0, 0]
+	for k in SQUADS:
+		for i in SQUAD - filled[k]:
+			var names: Array = Sides.ALL[_side(k, side)].names
+			out.append({"name": names[used[k % 2]], "team": k, "bot": true, "guns": [["", {}], ["", {}]]})
+			used[k % 2] += 1
+	return out
+
+
+static func _side(squad: int, side: String) -> String:
+	return side if squad % 2 == 0 else Sides.other(side)
+
+
+## The uniform of each squad.
+static func uniforms(side: String) -> Array:
+	return range(SQUADS).map(func(k: int) -> String: return _side(k, side))
+
+
+# --- The flight -------------------------------------------------------------
+
+func _plan_flight(rng: RandomNumberGenerator) -> void:
+	var t := Tuning.royale()
+	var level := game.level
+	along = Vector3.FORWARD.rotated(Vector3.UP, rng.randf() * TAU)
+	var side := along.cross(Vector3.UP)
+	var through := side * rng.randf_range(-.35, .35) * level.half.x
+	var first := INF
+	var last := -INF
+	for i in range(-150, 151):  # along the line, 4 m at a time
+		var p := through + along * i * 4.0
+		if level.inland(p) > 0.0:
+			first = minf(first, i * 4.0)
+			last = maxf(last, i * 4.0)
+	if first == INF:  # a level with no coast
+		first = -level.half.x
+		last = level.half.x
+	var lead: float = t.flight_lead * t.flight_speed
+	from = through + along * (first - lead) + Vector3.UP * float(t.flight_height_m)
+	over_land = maxf(1.0, (lead - 30.0) / t.flight_speed)
+	off_land = (lead + last - first - 15.0) / t.flight_speed
+
+
+## Which helicopter someone flies in, and which of its six places they have.
+func berth(s: Soldier) -> Array:
+	var mates := game.soldiers.filter(func(o: Soldier) -> bool: return o.state.team == s.state.team)
+	return [int(s.state.team / 2.0) % FLYERS, s.state.team % 2, mates.find(s) % SQUAD]
+
+
+func flyer(i: int, tick: float) -> Transform3D:
+	var side := along.cross(Vector3.UP)
+	var f: Vector3 = FORMATION[i]
+	var s := tick / TICKS
+	var at := from + along * (s * float(Tuning.royale().flight_speed) - f.z) + side * f.x + Vector3.UP * (f.y + sin(s * .9 + i * 2.0) * .5)
+	var lean := Basis(Vector3.BACK, sin(s * .7 + i) * .03) * Basis(Vector3.RIGHT, -.07 + sin(s * .5 + i) * .015)
+	return Transform3D(Basis.looking_at(along) * lean, at)
+
+
+## Where the feet of someone riding are.
+func rider_at(s: Soldier, tick: float) -> Vector3:
+	var b := berth(s)
+	var out := -1.0 if b[1] == 0 else 1.0
+	return flyer(b[0], tick) * (DOOR * Vector3(out, 1, 1) + Vector3(0, 0, -.55 + b[2] * .55))
+
+
+## The way someone looks out of the door.
+func door_yaw(s: Soldier) -> float:
+	var out := along.cross(Vector3.UP) * (-1.0 if berth(s)[1] == 0 else 1.0)
+	return atan2(-out.x, -out.z)
+
+
+func may_jump(tick: float) -> bool:
+	return tick / TICKS >= over_land
+
+
+## A tick in a helicopter. Follows from what the player saw, so their own computer and the host agree.
+func carry(s: Soldier, cmd: PlayerCommand) -> void:
+	var tick: float = game.sky_tick(cmd.seen)
+	var speed := along * float(Tuning.royale().flight_speed)
+	s.velocity = speed
+	s.global_position = rider_at(s, tick)
+	s.state.on_floor = false
+	if tick / TICKS >= off_land or (cmd.jump and may_jump(tick)):
+		var out := Basis(Vector3.UP, door_yaw(s)) * Vector3.FORWARD
+		s.global_position += out * 1.3
+		s.velocity = speed * .5 + out * 5.0 + Vector3.DOWN * 2.0
+		s.state.move = PlayerState.Move.FALL
+		s.state.move_time = 0.0
+		s.fit_layers()
+		s.moved.emit("leap")
+
+
+# --- The area ---------------------------------------------------------------
+
+func _plan_areas(rng: RandomNumberGenerator) -> void:
+	var tick: float = off_land * TICKS
+	var middle := Vector3.ZERO
+	var wide := FIRST_RADIUS
+	var pace: float = Tuning.royale().area_pace
+	for a: Array in AREAS:
+		var to := middle
+		# Inside the area before it, on dry land, and none of it far out at sea.
+		for i in 60:
+			var reach: float = (300.0 if wide == FIRST_RADIUS else wide - a[2]) * sqrt(rng.randf()) * .9
+			to = middle + Vector3.FORWARD.rotated(Vector3.UP, rng.randf() * TAU) * reach
+			if game.level.inland(to) > minf(a[2] * .45, 90.0) + 25.0:
+				break
+			to = middle
+		var begins: float = tick + a[0] * pace * TICKS
+		var closed: float = begins + a[1] * pace * TICKS
+		areas.append([begins, closed, middle, to, wide, a[2], a[3]])
+		tick = closed
+		middle = to
+		wide = a[2]
+
+
+func _area(tick: float) -> Array:
+	for a: Array in areas:
+		if tick < a[1]:
+			return a
+	return areas[-1]
+
+
+## [middle, radius] of the area that is safe now.
+func area(tick: float) -> Array:
+	var a := _area(tick)
+	var k := clampf((tick - a[0]) / (a[1] - a[0]), 0, 1)
+	return [a[2].lerp(a[3], k), lerpf(a[4], a[5], k)]
+
+
+## [middle, radius, seconds until it begins to close or is closed, closing now]
+func next_area(tick: float) -> Array:
+	var a := _area(tick)
+	var closing: bool = tick >= a[0]
+	return [a[3], a[5], maxf(0.0, ((a[1] if closing else a[0]) - tick) / TICKS), closing]
+
+
+## Metres to the edge of what is safe, below 0 outside.
+func safe_by(at: Vector3, tick: float) -> float:
+	var a := area(tick)
+	return a[1] - Vector2(at.x - a[0].x, at.z - a[0].z).length()
+
+
+# --- What lies about --------------------------------------------------------
+
+func _lay_out(rng: RandomNumberGenerator) -> void:
+	var guns := Armory.for_sale()
+	for spot: Vector3 in game.level.loot_spots:
+		if rng.randf() > float(Tuning.royale().loot_share):
+			continue
+		var l := Loot.new()
+		var pick := rng.randf()
+		l.kind = "gun" if pick < .48 else ("ammo" if pick < .70 else ("armor" if pick < .90 else "frag"))
+		if l.kind == "gun":
+			for i in 8:
+				l.gun = guns[rng.randi() % guns.size()]
+				if rng.randf() < RARE.get(l.gun, 1.0):
+					break
+			var fitted := {}
+			if rng.randf() < .45:
+				for slot: String in Armory.slots(l.gun):
+					var parts := Armory.fitting(l.gun, slot)
+					if rng.randf() < .4 and parts:
+						fitted[slot] = parts[rng.randi() % parts.size()].id
+			l.build = {"attachments": fitted, "marks": {}}
+			var w := WeaponStats.from_table(l.gun, l.build)
+			l.ammo = w.magazine
+			l.reserve = mini(w.reserve, w.magazine * 2)
+		l.at = spot
+		l.id = _next
+		_next += 1
+		_keep(l)
+
+
+static func _cell(at: Vector3) -> Vector2i:
+	return Vector2i(floori(at.x / CELL), floori(at.z / CELL))
+
+
+func _keep(l: Loot) -> void:
+	loot[l.id] = l
+	_next = maxi(_next, l.id + 1)
+	_grid.get_or_add(_cell(l.at), {})[l.id] = l
+
+
+## Everything within a distance, up or down included.
+func near(at: Vector3, reach: float) -> Array[Loot]:
+	var out: Array[Loot] = []
+	var c := _cell(at)
+	var n := ceili(reach / CELL)
+	for x in range(c.x - n, c.x + n + 1):
+		for y in range(c.y - n, c.y + n + 1):
+			for l: Loot in _grid.get(Vector2i(x, y), {}).values():
+				if l.at.distance_to(at) <= reach:
+					out.append(l)
+	return out
+
+
+## The gun that a press of the use key would pick up: the one looked at most directly, or null.
+func in_reach(s: Soldier) -> Loot:
+	if s.state.move != PlayerState.Move.NORMAL or not s.state.alive:
+		return null
+	var best: Loot
+	var least := INF
+	var look := s.view_basis() * Vector3.FORWARD
+	for l in near(s.global_position, REACH + .6):
+		var to := l.at - s.eye()
+		if l.kind != "gun" or absf(l.at.y - s.global_position.y) > 1.2:
+			continue
+		var off := look.angle_to(to) + l.at.distance_to(s.global_position) * .15
+		if off < least:
+			least = off
+			best = l
+	return best if best and game.clear(s.eye(), best.at + Vector3.UP * .25) else null
+
+
+## Host: takes one away, for good.
+func take(l: Loot, by: Soldier) -> void:
+	drop_out(l.id)
+	loot_taken.emit(l, by)
+
+
+func drop_out(id: int) -> void:
+	var l: Loot = loot.get(id)
+	if l:
+		loot.erase(id)
+		_grid[_cell(l.at)].erase(id)
+
+
+## Host: puts something on the ground below a place.
+func put(l: Loot, at: Vector3) -> void:
+	var hit := game.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(at + Vector3.UP * .5, at + Vector3.DOWN * 60.0, Soldier.LAYER_WORLD))
+	l.at = (hit.position if hit else at) + Vector3.UP * .04
+	l.id = _next
+	_keep(l)
+	loot_put.emit(l)
+
+
+## Someone who joined: hears of one put down.
+func show(row: Array) -> void:
+	var l := Loot.new()
+	l.id = row[0]
+	l.kind = row[1]
+	l.at = row[2]
+	l.gun = row[3]
+	l.build = row[4]
+	l.ammo = row[5]
+	l.reserve = row[6]
+	_keep(l)
+	loot_put.emit(l)
+
+
+## Host: the use key was pressed. Gets out of a car, picks up a gun, or gets into a car.
+func use(s: Soldier) -> void:
+	if s.state.in_car():
+		cars[s.state.car - 1].leave(s)
+		return
+	var l := in_reach(s)
+	if l:
+		_arm(s, l)
+		return
+	var c := car_near(s)
+	if c:
+		c.enter(s)
+
+
+func _arm(s: Soldier, l: Loot) -> void:
+	if s.state.busy():
+		return
+	var st := s.state
+	var slot := st.slot
+	for i in [st.slot, 1 - st.slot]:
+		if s.guns[i].unarmed():
+			slot = i
+			break
+	take(l, s)
+	var old := s.guns[slot]
+	if not old.unarmed():
+		var held := slot == st.slot
+		_put_gun(old, st.ammo if held else st.stowed_ammo, st.reserve if held else st.stowed_reserve, s.global_position)
+	var build := l.build.duplicate()
+	if s.kit.get("finishes", {}).has(l.gun):  # bought for this gun, so it comes with them
+		build.finish = s.kit.finishes[l.gun]
+	s.hold(slot, WeaponStats.from_table(l.gun, build), l.ammo, l.reserve)
+	armed.emit(s, slot)
+
+
+func _put_gun(g: WeaponStats, ammo: int, reserve: int, at: Vector3) -> void:
+	var l := Loot.new()
+	l.gun = g.id
+	l.build = g.build
+	l.ammo = ammo
+	l.reserve = reserve
+	put(l, at)
+
+
+## Whether walking over something would do any good.
+func wants(s: Soldier, l: Loot) -> bool:
+	var st := s.state
+	match l.kind:
+		"ammo":
+			for i in 2:
+				if not s.guns[i].unarmed() and (st.reserve if i == st.slot else st.stowed_reserve) < s.guns[i].reserve:
+					return true
+			return false
+		"armor":
+			return st.armor <= MOST_ARMOR - PLATE * .5
+		"frag":
+			return st.grenades < MOST_FRAGS
+	return false
+
+
+func _collect(s: Soldier, l: Loot) -> void:
+	var st := s.state
+	take(l, s)
+	match l.kind:
+		"ammo":
+			for i in 2:
+				var g := s.guns[i]
+				if i == st.slot:
+					st.reserve = maxi(st.reserve, mini(g.reserve, st.reserve + g.magazine * 2))
+				else:
+					st.stowed_reserve = maxi(st.stowed_reserve, mini(g.reserve, st.stowed_reserve + g.magazine * 2))
+		"armor":
+			st.armor = minf(MOST_ARMOR, st.armor + PLATE)
+		"frag":
+			st.grenades = mini(MOST_FRAGS, st.grenades + 2)
+	collected.emit(s, l.kind)
+
+
+# --- Cars -------------------------------------------------------------------
+
+## A car close enough to get into, with a seat free that their own squad may use.
+func car_near(s: Soldier) -> Car:
+	if s.state.move != PlayerState.Move.NORMAL or not s.state.alive:
+		return null
+	for c in cars:
+		if not c.gone and c.beside(s.global_position) and c.free_seat(s) >= 0:
+			return c
+	return null
+
+
+# --- The round --------------------------------------------------------------
+
+## Host: one tick, after everyone has moved.
+func step(delta: float) -> void:
+	for c in cars:
+		c.step(delta)
+	if game.tick % 6 == 0:
+		for s in game.soldiers:
+			if s.state.alive and s.state.move in [PlayerState.Move.NORMAL, PlayerState.Move.SLIDE]:
+				for l in near(s.global_position, TOUCH):
+					if l.kind != "gun" and wants(s, l):
+						_collect(s, l)
+	if game.tick % roundi(TICKS) == 0:
+		var cost: float = _area(game.tick)[6] * float(Tuning.royale().area_hurt)
+		for s in game.soldiers:
+			if s.state.on_foot() and not s.state.flying() and safe_by(s.global_position, game.tick) < 0.0:
+				game.apply_damage(s, s, cost, false, "area", s.eye())
+				if game.over:
+					return
+	news()
+
+
+## Says when the area begins to close and when it has.
+func news() -> void:
+	var closing: bool = next_area(game.now())[3]
+	if closing != _was_closing:
+		_was_closing = closing
+		area_news.emit("closing" if closing else "closed")
+
+
+func squad(team: int) -> Array:
+	return game.soldiers.filter(func(s: Soldier) -> bool: return s.state.team == team)
+
+
+func squads_left() -> int:
+	var seen := {}
+	for s in game.soldiers:
+		if s.state.alive:
+			seen[s.state.team] = true
+	return seen.size()
+
+
+func people_left() -> int:
+	return game.soldiers.filter(func(s: Soldier) -> bool: return s.state.alive).size()
+
+
+## Host: someone has died. Leaves what they carried, and may end the round.
+func fell(s: Soldier) -> void:
+	var st := s.state
+	var at := s.feet()
+	var n := 0
+	for i in 2:
+		var g := s.guns[i]
+		if not g.unarmed():
+			_put_gun(g, st.ammo if i == st.slot else st.stowed_ammo, st.reserve if i == st.slot else st.stowed_reserve, _beside(s, at, n))
+			n += 1
+	for what: Array in [["armor", st.armor >= PLATE * .5], ["frag", st.grenades > 0], ["ammo", n > 0]]:
+		if what[1]:
+			var l := Loot.new()
+			l.kind = what[0]
+			put(l, _beside(s, at, n))
+			n += 1
+	if squad(st.team).any(func(o: Soldier) -> bool: return o.state.alive):
+		return
+	var left := squads_left()
+	places[st.team] = left + 1
+	squad_out.emit(st.team, left + 1)
+	var people := game.soldiers.any(func(o: Soldier) -> bool: return o.state.alive and not o.state.is_bot)
+	var played := game.soldiers.any(func(o: Soldier) -> bool: return not o.state.is_bot)
+	if left <= 1 or (played and not people and _watched_out()):
+		var winner := -1
+		for o in game.soldiers:
+			if left == 1 and o.state.alive:
+				winner = o.state.team
+				places[winner] = 1
+		game.over = true
+		game.finished.emit(winner)
+
+
+## Whether no squad with a person in it is left, so that nobody wants to see the rest.
+func _watched_out() -> bool:
+	for s in game.soldiers:
+		if not s.state.is_bot and squad(s.state.team).any(func(o: Soldier) -> bool: return o.state.alive):
+			return false
+	return true
+
+
+func _beside(s: Soldier, at: Vector3, n: int) -> Vector3:
+	var out := Vector3.FORWARD.rotated(Vector3.UP, n * 1.9 + s.state.yaw) * .7
+	return at + out if game.clear(at + Vector3.UP * .5, at + Vector3.UP * .5 + out) else at
+
+
+## Somewhere on the ground near a place, for the safety net.
+func ground_near(at: Vector3) -> Vector3:
+	var p := Vector3(at.x, 0, at.z)
+	for i in 100:
+		if game.level.inland(p) > 5.0:
+			break
+		p = p.move_toward(Vector3.ZERO, 5.0)
+	p.y = game.level.ground(p) + .1
+	return p

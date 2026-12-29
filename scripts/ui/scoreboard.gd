@@ -21,6 +21,34 @@ static func rows(m: Match, player: Soldier) -> Array:
 	return out
 
 
+## For Closing Ground: the player's squad, then the others by how far they got. Nobody's cards but their own
+## squad's, so that it all fits.
+static func squads(m: Match, player: Soldier) -> Array:
+	var out := []
+	var own := player.state.team
+	var order := range(Royale.SQUADS)
+	order.sort_custom(func(a: int, b: int) -> bool:
+		if (a == own) != (b == own):
+			return a == own
+		return m.royale.places.get(a, 0) * 100 + a < m.royale.places.get(b, 0) * 100 + b)
+	for k: int in order:
+		var all := m.royale.squad(k)
+		var place: int = m.royale.places.get(k, 0)
+		var title: String = "Your squad" if k == own else "Squad %d" % (k + 1)
+		var fate := "winners" if place == 1 else Menu._nth(place) if place else "%d left" % all.filter(func(s: Soldier) -> bool: return s.state.alive).size()
+		out.append({"title": "%s, %s" % [title, fate], "small": k != own, "people": all.map(func(s: Soldier) -> Dictionary:
+			return {"name": s.state.name, "card": Ranks.card_of(s), "kills": s.state.kills, "alive": s.state.alive, "you": s == player})})
+	return out
+
+
+## Squads other than one's own take a line each.
+func _squad(t: Dictionary) -> void:
+	var words := []
+	for p: Dictionary in t.people:
+		words.append("%s %d" % [p.name, p.kills] if p.kills else p.name)
+	_row([[t.title, 0], [", ".join(words), 380]], Color(INK, .85), 16)
+
+
 func fill(teams: Array) -> void:
 	for c in get_children():
 		remove_child(c)
@@ -28,11 +56,19 @@ func fill(teams: Array) -> void:
 	add_theme_constant_override("separation", 3)
 	for i in teams.size():
 		var t: Dictionary = teams[i]
+		if t.get("small", false):
+			_squad(t)
+			continue
 		var color: Color = [Hud.ALLY, Hud.ENEMY][i]
 		if i:
 			var gap := Control.new()
 			gap.custom_minimum_size.y = 8
 			add_child(gap)
+		if t.has("title"):
+			_row([[t.title, 0], ["Kills", 70], ["", 76]], color, 18)
+			for p: Dictionary in t.people:
+				_row([[p.name, 0], [str(p.kills), 70], ["" if p.alive else "out", 76]], Hud.GOLD if p.you else INK, 19, p.card, p.you)
+			continue
 		_row([["%s   %d" % [t.side, t.score], 0], ["Kills", 70], ["Deaths", 76]], color, 18)
 		for p: Dictionary in t.people:
 			_row([[p.name, 0], [str(p.kills), 70], [str(p.deaths), 76]], Hud.GOLD if p.you else INK, 19, p.card, p.you)

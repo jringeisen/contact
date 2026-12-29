@@ -33,6 +33,8 @@ var spawns := [[], []]  ## Transform3D for each team, at its own end; at least s
 var patrol_points: PackedVector3Array = []  ## where bots go when they know of nobody
 var points: Array = []  ## [middle, radius] of A, B and C, to capture; A nearest to team 0
 var ladders: Array[Ladder] = []
+var loot_spots: PackedVector3Array = []  ## where guns and the like can lie, for Closing Ground
+var car_spots: Array[Transform3D] = []
 var lookouts: PackedVector3Array = []  ## high places that a bot sometimes goes up to and watches from
 var sun: DirectionalLight3D
 var environment: Environment
@@ -143,6 +145,20 @@ func inside(at: Vector3) -> Vector3:
 ## How high the ground is there.
 func ground(_at: Vector3) -> float:
 	return 0.0
+
+
+## Metres from the coast, or the edge; below 0 outside.
+func inland(at: Vector3) -> float:
+	return minf(half.x - absf(at.x), half.y - absf(at.z))
+
+
+## The way back from the coast to the middle.
+func homeward(at: Vector3) -> Vector3:
+	return (Vector3(-at.x, 0, -at.z)).normalized()
+
+
+func on_road(_at: Vector3) -> bool:
+	return true
 
 
 ## Whether the ways are ready, so that bots can walk from one end to the other. For some

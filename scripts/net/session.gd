@@ -104,7 +104,7 @@ func share_lobby() -> void:
 	var people := [{"name": clean_name(Settings.player_name), "team": _team(_my_team), "card": Profile.card()}]
 	for p: Dictionary in _known():
 		people.append({"name": p.name, "team": _team(p.team), "card": p.loadout[2].get("card", {})})
-	lobby = {"people": people, "together": Settings.together, "side": Settings.side, "level": Settings.level, "mode": Settings.mode, "playing": _match != null and not _match.over}
+	lobby = {"people": people, "together": Settings.together, "side": Settings.side, "level": Settings.level, "mode": Settings.kind(), "playing": _match != null and not _match.over}
 	_tell_all(["lobby", lobby])
 	lobby_changed.emit()
 
@@ -139,13 +139,17 @@ func start_round() -> void:
 		p.seat = roster.size()
 		p.brain = RemoteBrain.new()
 		roster.append({"name": p.name, "team": team, "bot": false, "guns": p.loadout})
-	for team in 2:
+	var mode: String = Settings.kind()
+	if mode == "royale":
+		roster = Royale.roster(roster, Settings.together, Settings.side)
+		sides = Royale.uniforms(Settings.side)
+	for team in 0 if mode in ["royale", "walk"] else 2:
 		var here := roster.filter(func(r: Dictionary) -> bool: return r.team == team).size()
 		var bots: int = [Settings.teammates, Settings.enemies][team] if Settings.together else Settings.bots_each
-		for i in 0 if Levels.walk(Settings.level) else mini(bots, TEAM_SIZE - here):
+		for i in mini(bots, TEAM_SIZE - here):
 			var side: Dictionary = Sides.ALL[sides[team]]
 			roster.append({"name": side.names[i], "team": team, "bot": true, "guns": [[side.rifle, {}], ["glock", {}]]})
-	_info = {"round": _round, "salt": randi(), "level": Settings.level, "mode": Settings.mode, "sides": sides, "limit": Modes.limit(Settings.mode), "roster": roster, "you": 0, "tuning": Tuning.shared()}
+	_info = {"round": _round, "salt": randi(), "level": Settings.level, "mode": mode, "sides": sides, "limit": Modes.limit(mode), "roster": roster, "you": 0, "tuning": Tuning.shared()}
 	for peer: ENetPacketPeer in _people:
 		if _people[peer].known:
 			_send_round(peer)
@@ -214,6 +218,16 @@ func carry(m: Match) -> void:
 		_event(["incoming", f.at, f.lands, f.by.state.id, f.kind]))
 	m.point_changed.connect(func(p: ControlPoint, team: int, by: Array) -> void:
 		_event(["point", p.id, team, by.map(func(s: Soldier) -> int: return s.state.id)]))
+	m.car_moved.connect(func(c: Car) -> void: _event(["car", c.id, c.at, c.yaw, c.health]))
+	m.car_wrecked.connect(func(c: Car) -> void: _event(["car_wrecked", c.id, c.at]))
+	if m.royale:
+		m.royale.loot_taken.connect(func(l: Royale.Loot, by: Soldier) -> void: _event(["loot_taken", l.id, by.state.id]))
+		m.royale.loot_put.connect(func(l: Royale.Loot) -> void: _event(["loot_put", l.pack()]))
+		m.royale.armed.connect(func(s: Soldier, slot: int) -> void:
+			_event(["armed", s.state.id, slot, s.guns[slot].id, s.guns[slot].build]))
+		m.royale.collected.connect(func(s: Soldier, what: String) -> void:
+			_event(["collected", what], func(p: Dictionary) -> bool: return p.seat == s.state.id))
+		m.royale.squad_out.connect(func(squad: int, place: int) -> void: _event(["squad_out", squad, place]))
 	m.finished.connect(func(winner: int) -> void:
 		_event(["finished", winner, m.score])
 		share_lobby.call_deferred())
@@ -458,6 +472,8 @@ static func _versions_differ(theirs: Variant) -> String:
 
 ## Puts someone who comes during a round, or comes back, in a bot's place.
 func _seat_late(peer: ENetPacketPeer) -> void:
+	if _match.royale:
+		return  # one life each, so there is no place to take
 	var p: Dictionary = _people[peer]
 	var best := -1
 	for i in _info.roster.size():
@@ -527,12 +543,15 @@ func _valid_event(e: Array) -> bool:
 		"exploded": 3, "rocket": 5, "rocket_ended": 6, "earned": 2, "support": 8,
 		"support_ended": 3, "support_hit": 2, "support_hurt": 3, "support_fired": 6,
 		"incoming": 5, "point": 4, "finished": 3, "seat_named": 3,
+		"car": 5, "car_wrecked": 3, "loot_taken": 3, "loot_put": 2, "armed": 5, "collected": 2, "squad_out": 3,
 	}
 	if not least.has(e[0]) or e.size() < least[e[0]]:
 		return false
 	var ns: int = _replica.soldiers.size()
 	var np: int = _replica.points.size()
 	var sid := func(i: int) -> bool: return e[i] is int and e[i] >= 0 and e[i] < ns
+	if e[0] in ["car", "car_wrecked", "loot_taken", "loot_put", "armed", "collected", "squad_out"]:
+		return _replica.royale != null and _valid_royale(e, ns)
 	match e[0]:
 		"fired", "struck", "flinched", "spawn", "hit", "grenade", "rocket", "rocket_ended", "seat_named":
 			return sid.call(1)
@@ -546,6 +565,28 @@ func _valid_event(e: Array) -> bool:
 			return e[1] is int and e[1] >= 0 and e[1] < np and e[3] is Array \
 					and e[3].all(func(id: Variant) -> bool: return id is int and id >= 0 and id < ns)
 	return true
+
+
+func _valid_royale(e: Array, ns: int) -> bool:
+	var known := func(id: Variant) -> bool: return id is String and (id == "" or not Armory.weapon(id).is_empty())
+	match e[0]:
+		"car":
+			return e[1] is int and e[1] >= 0 and e[1] < _replica.royale.cars.size() and e[2] is Vector3 and e[2].is_finite() and e[3] is float and e[4] is float
+		"car_wrecked":
+			return e[1] is int and e[1] >= 0 and e[1] < _replica.royale.cars.size() and e[2] is Vector3 and e[2].is_finite()
+		"loot_taken":
+			return e[1] is int and e[2] is int and e[2] >= 0 and e[2] < ns
+		"loot_put":
+			var row: Variant = e[1]
+			return row is Array and row.size() == 7 and row[0] is int and row[1] is String and (row[1] == "gun" or Royale.NAMES.has(row[1])) \
+					and row[2] is Vector3 and row[2].is_finite() and known.call(row[3]) and (row[1] != "gun" or row[3] != "") and row[4] is Dictionary and row[5] is int and row[6] is int
+		"armed":
+			return e[1] is int and e[1] >= 0 and e[1] < ns and e[2] is int and e[2] in [0, 1] and known.call(e[3]) and e[4] is Dictionary
+		"collected":
+			return e[1] is String and Royale.NAMES.has(e[1])
+		"squad_out":
+			return e[1] is int and e[2] is int
+	return false
 
 
 func _happened(tick: int, e: Array) -> void:
@@ -621,6 +662,32 @@ func _happened(tick: int, e: Array) -> void:
 			r.score = e[2]
 			r.over = true
 			r.finished.emit(e[1])
+		"car":
+			var c: Car = r.royale.cars[e[1]]
+			c.at = e[2]
+			c.yaw = e[3]
+			c.health = e[4]
+			r.car_moved.emit(c)
+		"car_wrecked":
+			r.at_tick(tick, func() -> void:
+				r.royale.cars[e[1]].at = e[2]
+				r.royale.cars[e[1]].wreck()
+				r.car_wrecked.emit(r.royale.cars[e[1]]))
+		"loot_taken":
+			var l: Royale.Loot = r.royale.loot.get(e[1])
+			if l:
+				r.royale.drop_out(e[1])
+				r.royale.loot_taken.emit(l, all[e[2]])
+		"loot_put":
+			e[1][4] = Armory.allowed(e[1][3], e[1][4])
+			r.royale.show(e[1])
+		"armed":
+			r.arm(all[e[1]], e[2], WeaponStats.from_table(e[3], Armory.allowed(e[3], e[4])))
+		"collected":
+			r.royale.collected.emit(r.me, e[1])
+		"squad_out":
+			r.royale.places[e[1]] = e[2]
+			r.royale.squad_out.emit(e[1], e[2])
 		"seat_named":
 			all[e[1]].state.name = e[2]
 			seat_named.emit(e[1], e[2])
