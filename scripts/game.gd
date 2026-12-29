@@ -77,6 +77,7 @@ func _use_level(id: String) -> void:
 	level = Levels.make(id)
 	level.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(level)
+	Fire.use(level)
 	apply_quality()
 
 

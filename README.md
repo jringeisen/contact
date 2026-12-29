@@ -129,6 +129,21 @@ Every level is drawn with photographed surfaces and light that was worked out be
 - `wear.gdshader` multiplies them over the finished picture instead of lighting them again. It costs 4 to 13% of a frame on the software renderer, so Low graphics go without. The baked light need not be worked out again. OpenGL cannot do it that way, so there they are blended as partly clear black.
 - `tools/make_wear.py` cuts the cracks and growth out of photographs (Poly Haven, CC0) and works out the rest, into one picture, `textures/wear/wear.png`. It needs `numpy`, `scipy` and `pillow`. `CELLS` there and in `Wear` must agree.
 
+## Explosions, fire and smoke
+
+Explosions, thrown-up dust, flames and puffs of smoke are pictures of gas simulations, 64 moments each, in `textures/fire/`. `tools/make_fire.py` runs the simulations and draws the pictures (Python with numpy, scipy, numba and Pillow, about six minutes; `--draft` takes one). Nothing in them comes from anywhere else.
+
+- A sheet holds no colours. It says how much sun from above and from the right reaches each spot, how hot it is, and how much it hides. `fire.gdshaderinc` lights that with the level's sun and baked light, so smoke is dark indoors and golden in Talon Down.
+- `Effects._burst` stands one picture of an explosion or of dust on the ground. `Effects._puff` throws many small ones, from bullets to the launcher's back blast; the pictures are thicker than plain spots, so it draws fewer of them. `Blaze` is a fire that burns on, with its column of smoke.
+- `Fire.use(level)` tells them which level's light to take, and comes after the level has its sun.
+- **How much a blast hides matters for fairness**, as bots and the rules see straight through it. It is thick only while it burns (about .4 s) and all but gone after 1.5 s. Check `BLAST_LIFE` and `_burn` in pictures after changing a sheet.
+- Smoke grenades are not part of this: `SmokeView` draws the exact shape that `Smoke` hides things by.
+- Import the sheets as lossless, with mipmaps and without `fix_alpha_border`. VRAM compression shows squares in the fire. They take about 55 MB of graphics memory.
+
+Pictures of each effect, or what it costs to draw (`cost` in place of the folder), with the names in `CASES`:
+
+    godot --path . --fixed-fps 60 --resolution 960x540 res://tests/blasts.tscn -- <folder> [grenade near barrage hits launch wreck ...]
+
 ## Photographed objects
 
 The crates, barrels, barriers, furniture, market goods and clutter in the levels are photographed objects from Poly Haven (CC0).

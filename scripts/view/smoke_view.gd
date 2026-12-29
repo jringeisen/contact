@@ -23,6 +23,7 @@ func _init() -> void:
 		_curls = _make_curls()
 	_look.shader = _shader
 	_look.set_shader_parameter("curls", _curls)
+	_look.set_shader_parameter("sheet", Fire.SHEETS.puff)
 	material_override = _look
 
 
