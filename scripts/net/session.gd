@@ -142,7 +142,7 @@ func start_round() -> void:
 	for team in 2:
 		var here := roster.filter(func(r: Dictionary) -> bool: return r.team == team).size()
 		var bots: int = [Settings.teammates, Settings.enemies][team] if Settings.together else Settings.bots_each
-		for i in mini(bots, TEAM_SIZE - here):
+		for i in 0 if Levels.walk(Settings.level) else mini(bots, TEAM_SIZE - here):
 			var side: Dictionary = Sides.ALL[sides[team]]
 			roster.append({"name": side.names[i], "team": team, "bot": true, "guns": [[side.rifle, {}], ["glock", {}]]})
 	_info = {"round": _round, "salt": randi(), "level": Settings.level, "mode": Settings.mode, "sides": sides, "limit": Modes.limit(Settings.mode), "roster": roster, "you": 0, "tuning": Tuning.shared()}

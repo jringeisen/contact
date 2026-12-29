@@ -8,6 +8,7 @@ const SURFACE_KIND := {"paint": "metal", "metal": "metal", "wood": "wood", "grav
 var root: Node3D
 var casts := true  ## whether the next pieces cast a shadow; turn off for flat trim on something that does
 var scanned: ScannedArea  ## draws the pieces with photographed surfaces, if set
+var reach := 0.0  ## metres from which its pieces are drawn, or 0 for any distance
 var wear: Wear  ## told of every box, if set, to lay cracks and stains on
 var _tools := {}
 var _trim := {}  ## the same, for pieces that cast none
@@ -211,5 +212,6 @@ func _emit(tools: Dictionary, shadow: GeometryInstance3D.ShadowCastingSetting) -
 			st.set_material(mat)
 		mi.mesh = st.commit()
 		mi.gi_mode = GeometryInstance3D.GI_MODE_STATIC
+		mi.visibility_range_end = reach
 		root.add_child(mi)
 	tools.clear()

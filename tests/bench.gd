@@ -37,6 +37,15 @@ func _ready() -> void:
 			await measure("menu q" + q)
 		game.start_round()
 		seed(1)
+		var island: bool = game.level.has_method("stop")
+		for k in game.level.STOPS.size() if island else 0:
+			var to: Array = game.level.stop(k)
+			if only and to[0].to_lower().get_slice(" ", 0) not in only:
+				continue
+			game.player.spawn(to[1], to[2])
+			game.input.yaw = to[2]
+			game.input.pitch = 0.0
+			await measure("%s q%s" % [to[0].left(10), q])
 		var i := 0
 		for s in game.current.soldiers:
 			if s != game.player:
@@ -44,6 +53,8 @@ func _ready() -> void:
 				s.spawn(Vector3(-16 + i * 1.5, .05, 12 + (i % 3)), 1.0)
 				i += 1
 		for place: String in PLACES:
+			if island:
+				break
 			if only and place not in only:
 				continue
 			game.player.spawn(PLACES[place][0], PLACES[place][1])

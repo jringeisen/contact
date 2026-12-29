@@ -15,6 +15,7 @@ var input: LocalInput
 var _sweeps := {}  ## recon Support -> sweeps shown
 var pings := {}  ## enemy -> [where they fired, age]
 
+var _scale := PX_PER_M
 var _half: Vector2  ## of the level. The last frame of a round may come after the level is gone.
 var _picture := SubViewport.new()
 
@@ -37,12 +38,16 @@ func _ready() -> void:
 	size = custom_minimum_size
 	_half = game.level.half
 	# The level never changes, so its plan is drawn once and then reused.
-	_picture.size = Vector2i(_span() * PX_PER_M)
+	_scale = minf(PX_PER_M, 2048.0 / maxf(_span().x, _span().y))  # a large level gets a coarser plan
+	_picture.size = Vector2i(_span() * _scale)
 	_picture.disable_3d = true
 	_picture.render_target_update_mode = SubViewport.UPDATE_ONCE
 	add_child(_picture)
 	var plan := Plan.new()
 	plan.half = _half
+	plan.scale_ = _scale
+	plan.shore = game.level.shore
+	plan.roads = game.level.roads
 	plan.shapes = _footprints()
 	_picture.add_child(plan)
 
@@ -62,31 +67,40 @@ func _footprints() -> Array:
 				continue
 			var half: Vector3 = c.shape.size / 2 if c.shape is BoxShape3D else Vector3(c.shape.radius, c.shape.height / 2, c.shape.radius)
 			var box: AABB = c.transform * AABB(-half, half * 2)
-			if box.end.y < .8 or box.position.y > 1.7:  # underfoot, or overhead like a roof
+			var floor_: float = game.level.ground(c.position)
+			if box.end.y - floor_ < .8 or box.position.y - floor_ > 1.7:  # underfoot, or overhead like a roof
 				continue
 			var points := PackedVector2Array()
 			for x: float in [-1.0, 1.0]:
 				for y: float in [-1.0, 1.0]:
 					for z: float in [-1.0, 1.0]:
 						var p: Vector3 = c.transform * (half * Vector3(x, y, z))
-						points.append((Vector2(p.x, p.z) + _span() / 2) * PX_PER_M)
+						points.append((Vector2(p.x, p.z) + _span() / 2) * _scale)
 			var hull := Geometry2D.convex_hull(points)
 			hull.remove_at(hull.size() - 1)  # repeats the first point
 			if hull.size() >= 3:
-				out.append([hull, box.end.y])
+				out.append([hull, box.end.y - floor_])
 	out.sort_custom(func(a: Array, b: Array) -> bool: return a[1] < b[1])
 	return out
 
 
 class Plan extends Control:
 	var half: Vector2  ## of the level, in metres
+	var scale_ := PX_PER_M
+	var shore: PackedVector2Array  ## in place of the whole rectangle, if there is one
+	var roads := []
 	var shapes := []
 
 	func _draw() -> void:
-		var middle := (half + Vector2.ONE * BORDER) * PX_PER_M
-		var ground := half * PX_PER_M
+		var middle := (half + Vector2.ONE * BORDER) * scale_
+		var ground := half * scale_
 		draw_rect(Rect2(Vector2.ZERO, middle * 2), Color(.06, .07, .08))
-		draw_rect(Rect2(middle - ground, ground * 2), Color(.20, .22, .235))
+		if shore.is_empty():
+			draw_rect(Rect2(middle - ground, ground * 2), Color(.20, .22, .235))
+		else:
+			draw_colored_polygon(Transform2D(0, Vector2.ONE * scale_, 0, middle) * shore, Color(.20, .22, .235))
+		for r: Array in roads:
+			draw_polyline(Transform2D(0, Vector2.ONE * scale_, 0, middle) * (r[1] as PackedVector2Array), Color(.30, .33, .35), r[0] * 2 * scale_)
 		for s: Array in shapes:
 			draw_colored_polygon(s[0], Color(.36, .39, .41) if s[1] < 1.7 else Color(.58, .61, .62))
 

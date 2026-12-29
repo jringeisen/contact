@@ -65,7 +65,7 @@ func refresh() -> void:
 func show_start() -> void:
 	_screen = show_start
 	_clear()
-	_title("Contact", "%s. %s" % [Levels.ALL[Settings.level].name, Modes.goal(Settings.mode)])
+	_title("Contact", "%s. %s" % [Levels.ALL[Settings.level].name, "Walk round it. N goes to the next place, F3 shows the frame rate" if Levels.walk(Settings.level) else Modes.goal(Settings.mode)])
 	_version_line()
 	var halves := _halves()
 	var left := halves[0]

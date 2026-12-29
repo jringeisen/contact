@@ -25,6 +25,7 @@ var _menu_time := 0.0
 var _since_tune := 0.0
 var _steady := SteadyFrames.new()
 var _cover: Control  ## hides the first pictures of a round
+var _stop := 0  ## of the island's places, the one N goes to next
 var _building: Control  ## says that a level is being built
 var _away := false  ## another app is in front
 var _ui := CanvasLayer.new()
@@ -179,7 +180,7 @@ func start_round() -> void:
 	var roster := [{"name": "You", "team": 0, "bot": false, "guns": Profile.loadout()}]
 	for team in 2:
 		var side: Dictionary = Sides.ALL[sides[team]]
-		for i in [Settings.teammates, Settings.enemies][team]:
+		for i in 0 if Levels.walk(Settings.level) else [Settings.teammates, Settings.enemies][team]:
 			roster.append({"name": side.names[i], "team": team, "bot": true, "guns": [[side.rifle, {}], ["glock", {}]]})
 	_begin({"salt": randi(), "level": Settings.level, "mode": Settings.mode, "sides": sides, "limit": Modes.limit(Settings.mode), "roster": roster, "you": 0})
 
@@ -305,6 +306,9 @@ func _begin(info: Dictionary) -> void:
 	menu.hide()
 	input.enabled = true
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	_stop = 0
+	if Levels.walk(level.id):
+		hud.notice("N goes to the next place, F3 shows the frame rate")
 	_rehearse()
 	# What was paid for this round is used up, and must not be brought to the next one too.
 	Profile.use_boosts(player.kit.get("boosts", []))
@@ -576,9 +580,25 @@ func _switch_advanced() -> void:
 	hud.notice("Thrust jump and wall run %s" % ("on" if t.advanced_movement else "off"))
 
 
+## On a level that is only there to walk round, takes the player to its next place.
+func _next_stop() -> void:
+	if current == null or paused or not level.has_method("stop"):
+		return
+	if session.active():
+		hud.notice("Going to the next place only works when playing alone")
+		return
+	_stop += 1
+	var to: Array = level.stop(_stop)
+	player.spawn(to[1], to[2])
+	input.reset_view(to[2])
+	hud.notice(to[0])
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.physical_keycode == KEY_F4:
+		if event.physical_keycode == KEY_N:
+			_next_stop()
+		elif event.physical_keycode == KEY_F4:
 			_switch_advanced()
 		elif event.physical_keycode == KEY_F6:
 			set_paused(true)

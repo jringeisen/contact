@@ -132,7 +132,7 @@ func setup(s: Soldier, p_input: LocalInput, p_effects: Effects, side: String) ->
 func _ready() -> void:
 	add_child(camera)
 	camera.near = .02
-	camera.far = 400
+	camera.far = soldier.game.level.sight
 	camera.add_child(_gun)
 	_hands()
 	Materials.light(camera)

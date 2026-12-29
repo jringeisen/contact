@@ -23,6 +23,10 @@ var circle := Vector3(33, 21, 21)  ## the attack helicopter's round: half its le
 var haze := .008  ## how thick the lit air is on High; thinner suits a level with long views
 var lane := 12.0  ## where the outer lanes begin, in z; bots and respawns spread over all three
 
+var sight := 400.0  ## metres a player's eye reaches
+var measured := true  ## whether bots can play here, for which `LevelSurvey` measures it
+var shore: PackedVector2Array  ## the outline of the ground on the map, if it is not the whole rectangle
+var roads := []  ## [half the width, points along it], drawn on the map
 var worn := 1.0  ## how many cracks, leaks and stains there are
 
 var spawns := [[], []]  ## Transform3D for each team, at its own end; at least six
@@ -88,7 +92,8 @@ func _ready() -> void:
 	_light()
 	_navigation()
 	_patrol()
-	LevelSurvey.make(self)
+	if measured:
+		LevelSurvey.make(self)
 
 
 # --- For each level to fill in ----------------------------------------------
@@ -133,6 +138,11 @@ func has_room(at: Vector3) -> bool:
 ## The nearest place inside the edges.
 func inside(at: Vector3) -> Vector3:
 	return Vector3(clampf(at.x, -half.x, half.x), at.y, clampf(at.z, -half.y, half.y))
+
+
+## How high the ground is there.
+func ground(_at: Vector3) -> float:
+	return 0.0
 
 
 ## Whether the ways are ready, so that bots can walk from one end to the other. For some
