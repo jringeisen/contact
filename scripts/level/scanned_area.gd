@@ -60,6 +60,7 @@ func _photographed(from: StandardMaterial3D, set_name: String) -> Material:
 		tint = Color(tint.r, tint.g, tint.b).linear_to_srgb()
 	var m := ShaderMaterial.new()
 	m.shader = SHADER
+	m.set_meta("made_of", set_name)
 	for map: String in ["colour", "normal", "arm"]:
 		m.set_shader_parameter(map + "_map", load(Materials.SCANS % [look.get("from", set_name), map]))
 	m.set_shader_parameter("wear_map", load("res://textures/scanned/wear.png"))

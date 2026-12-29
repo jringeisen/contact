@@ -129,6 +129,20 @@ The crates, barrels, barriers, furniture, market goods and clutter in the levels
 - `Props` only draws. The level adds what is solid with `b.solid`, and for a `fill` also `b.shade`, a box that casts the shadow. `Level._thing` does both for a single object or a pile, `_place` for one stretched to a size, and `_stack` for a box full.
 - What replaces an older object has the same solid parts, so cover is as it was. New things keep to nooks: lanes, windows, doors and walls to run along stay clear, and both halves are the same. Run `map` after moving any.
 
+## Bullet holes and scorches
+
+`HitMarks` (`scripts/view/hit_marks.gd`) draws every bullet hole and scorch, in one go, the same way on all Macs. It is only for show.
+
+- `tools/make_hit_marks.py` draws the pictures from scratch: four holes each for stone, metal, wood, dirt, glass and cloth, and two scorches. `HitMarks.LOOKS` says for each kind of surface which row it uses, how large it is, and the colour of the broken part and the dust.
+- A mark lies on what is *drawn*, not on what is solid, as a crate's box or a barrel's cylinder is simpler than its picture. `DrawnSurfaces` finds that triangle by triangle, and what it is made of (`made_of`, which `ScannedArea` puts on its materials). Photographed objects do not say, so there the kind of the solid decides.
+- Put anything laid flat on walls or floors, such as wear, in the group `overlay`, so that marks go to the wall under it.
+- A hole gets smaller near an edge. A scorch is 8 by 8 pieces, so that it follows the ground and stops at windows and corners. A blast close to a wall burns that too.
+- At most 400 holes and 12 scorches; then the oldest go. A hole on top of another takes its place. They fade by how large they are on screen, so a scope shows them from further off.
+- `hits` checks that they lie where they should and what one costs. With a folder it takes pictures, of bullets round a place or, with `!`, of a blast:
+
+      LEVEL=crash godot --headless --path . res://tests/hits.tscn
+      LEVEL=crash godot --path . --fixed-fps 60 --resolution 960x540 res://tests/hits.tscn -- <folder> "wall=-17,1.6,-6.5>-18.5,1.5,-8" "blast=-12,1.7,3>-13.5,0,4!"
+
 ## Ladders
 
 A level adds a `Ladder` (foot, height of the floor above, the way out from the rungs) to `ladders` and draws it itself; Kingpost's `_ladder` does both. The floor needs a gap in its rail there.
@@ -211,7 +225,7 @@ The RPG-7 is carried in the pistol's place. Its numbers are in `data/weapons.jso
 Godot 4.7.2 draws through MoltenVK 1.4.1 on Intel Macs, which crashes or shows a black screen on some of them (godotengine/godot issues 120897 and 123421).
 So `rendering_method.x86_64` in `project.godot` makes them use OpenGL instead. Apple Macs keep Metal and look as before.
 
-- `Materials.simple()` is true with OpenGL. It has no decals, so `Effects` lays marks flat on the surface. It also reads vertex and particle colours as sRGB, so pass them through `Materials.vertex`, and models with colours in the file through `Materials.file_colours`. Check any new effect with it.
+- `Materials.simple()` is true with OpenGL. It has no decals, so marks are laid flat on the surface. It also reads vertex and particle colours as sRGB, so pass them through `Materials.vertex`, and models with colours in the file through `Materials.file_colours`. Check any new effect with it.
 - The setting also covers Intel and AMD computers running Linux or Windows. Add `--rendering-method forward_plus` to the picture, `bench` and `firsts` commands there to see what an Apple Mac draws.
 - On an Apple Mac, `--rendering-method gl_compatibility` shows what an Intel Mac draws.
 
@@ -265,6 +279,7 @@ One player hosts and the others join; there is no server elsewhere. `Session` is
     godot --headless --fixed-fps 60 --path . res://tests/flow.tscn -- 200 1
     godot --headless --path . res://tests/map.tscn
     godot --headless --fixed-fps 60 --path . res://tests/shop.tscn
+    godot --headless --path . res://tests/hits.tscn
 
 `prone` checks lying down, the room it needs, what bullets hit, the bipod on every gun that takes one, and both online. Name parts to run only those (`down room bullets bipod looks online`):
 

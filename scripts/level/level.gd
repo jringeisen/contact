@@ -69,6 +69,7 @@ func _ready() -> void:
 	glass.albedo_color = Color(.09, .12, .14)
 	glass.roughness = 0.08
 	glass.metallic_specular = 0.8
+	glass.set_meta("made_of", "glass")
 
 	scanned = ScannedArea.make(id, half)
 	_surfaces()
