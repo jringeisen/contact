@@ -31,7 +31,7 @@ const LOOKS := {
 	"fabric": [5, .17, Color.WHITE, Color(.50, .43, .32, .7)],
 }
 ## For photographed objects, which do not say what they are made of: by the kind of the solid.
-const BY_KIND := {"hard": "concrete", "metal": "metal", "wood": "wood", "dirt": "fabric"}
+const BY_KIND := {"hard": "concrete", "metal": "metal", "wood": "wood", "dirt": "fabric", "snow": "snow"}
 ## The four ways a wall can end within a piece of a scorch: the two corners off it, the two
 ## across from them, along x or y, and which way.
 const ENDS := [[0, 1, 2, 3, 1, 1.0], [2, 3, 0, 1, 1, -1.0], [0, 2, 1, 3, 0, -1.0], [1, 3, 0, 2, 0, 1.0]]

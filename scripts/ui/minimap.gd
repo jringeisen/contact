@@ -158,8 +158,9 @@ func _draw() -> void:
 		if Vector2(at.x - here.x, at.z - here.z).length() < REACH + 4:
 			var shape := PackedVector2Array()
 			for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
-				shape.append(c + place(at + Vector3(carrier.size.x * corner.x, 0, carrier.size.y * corner.y) / 2).limit_length(RADIUS - 2))
-			draw_colored_polygon(shape, Color(Hud.INK, .35))
+				shape.append(c + place(at + Vector3(carrier.size.x * corner.x, 0, carrier.size.y * corner.y) / 2))
+			for part in Geometry2D.intersect_polygons(shape, rim):
+				draw_colored_polygon(part, Color(Hud.INK, .35))
 	for g in game.grenades:
 		if g.kind != "frag":
 			continue

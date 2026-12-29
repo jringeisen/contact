@@ -31,7 +31,7 @@ var _boards: Material
 var _cream: Material
 var _red: Material
 var _green: Material
-var _car: Node3D
+var _hums: Array[AudioStreamPlayer3D] = []
 
 
 func _init() -> void:
@@ -89,19 +89,16 @@ func _at(x: float, y: float, z: float, yaw := 0.0) -> Transform3D:
 	return Transform3D(Basis(Vector3.UP, yaw), Vector3(x, y, z))
 
 
-## Builds something that stands under a roof, where no snow lies.
-func _dry(what: Callable) -> void:
-	b.snow = null
-	what.call()
-	b.snow = _snow
-
-
 # --- Ground and edges -------------------------------------------------------------
 
 func _ground() -> void:
 	b.box(_snow, _at(0, -.5, 25), Vector3(92, 1, 30))
-	b.box(_stone, _at(0, STATION / 2 - .25, -1), Vector3(92, STATION + .5, 26))
-	b.box(_stone, _at(0, UPPER / 2 - .25, -27), Vector3(92, UPPER + .5, 26))
+	for t: Array in [[-1.0, STATION], [-27.0, UPPER]]:
+		var size := Vector3(92, t[1] + .5, 26)
+		b.box(_stone, _at(0, t[1] / 2 - .25, t[0]), size - Vector3(0, .02, .01), false)
+		b.box(_snow, _at(0, t[1] - .02, t[0]), Vector3(92, .04, 26), false)
+		b.solid("hard", _at(0, t[1] / 2 - .4, t[0]), size - Vector3(0, .3, 0))
+		b.solid("snow", _at(0, t[1] - .15, t[0]), Vector3(92, .3, 26))
 	b.casts = false
 	b.snow = null
 	# Where people walk and drive.
@@ -139,7 +136,7 @@ func _slope(x: float, wide: float, z0: float, y0: float, z1: float, y1: float) -
 	prism.size = Vector3(z0 - z1, y1 - y0, wide)
 	var xf := Transform3D(Basis(Vector3.UP, PI / 2), Vector3(x, (y0 + y1) / 2, (z0 + z1) / 2))
 	b.mesh(_stone, prism, xf)
-	b.shape("dirt", xf, prism.create_convex_shape())
+	b.shape("snow", xf, prism.create_convex_shape())
 	b.ramp(_slush, Vector3(x, y0 + .012, z0), Vector3(x, y1 + .012, z1), wide, .03)
 	for s: float in [-1.0, 1.0]:
 		b.ramp(_stone, Vector3(x + s * (wide / 2 + .1), y0 + .35, z0 + .1), Vector3(x + s * (wide / 2 + .1), y1 + .35, z1), .2, .7)
@@ -235,22 +232,20 @@ func _drift(x: float, y: float, z: float, long: float, wide: float, tall: float,
 
 ## A heap of ploughed snow, high enough to hide behind.
 func _bank(x: float, y: float, z: float, size: Vector3) -> void:
-	b.block(_snow, x, y, z, Vector3(size.x * .72, size.y * .96, size.z * .9))
 	var ball := SphereMesh.new()
 	ball.radius = .5
 	ball.height = 1.0
 	ball.radial_segments = 14
 	ball.rings = 8
-	for i in 5:
-		var k := (i - 2) / 5.0
-		var fat := _rng.randf_range(.9, 1.15)
-		b.mesh(_snow, ball, _at(x + _rng.randf_range(-.1, .1), y + size.y * .25, z + k * size.z, i).scaled_local(Vector3(size.x * fat, size.y * 1.5, size.x * fat)))
+	for i in 3:
+		var fat := _rng.randf_range(1.15, 1.3)
+		b.mesh(_snow, ball, _at(x + _rng.randf_range(-.12, .12), y, z + (i - 1) * size.z * .2, _rng.randf_range(-.12, .12)).scaled_local(Vector3(size.x * fat, size.y * _rng.randf_range(1.85, 2.05), size.z * .8)))
 	var s := ConvexPolygonShape3D.new()
 	var foot := size / 2
 	s.points = [Vector3(-foot.x, 0, -foot.z), Vector3(foot.x, 0, -foot.z), Vector3(-foot.x, 0, foot.z), Vector3(foot.x, 0, foot.z),
 			Vector3(-foot.x * .5, size.y * .8, -foot.z * .9), Vector3(foot.x * .5, size.y * .8, -foot.z * .9),
 			Vector3(-foot.x * .5, size.y * .8, foot.z * .9), Vector3(foot.x * .5, size.y * .8, foot.z * .9)]
-	b.shape("dirt", _at(x, y, z), s)
+	b.shape("snow", _at(x, y, z), s)
 
 
 func _boulder(x: float, y: float, z: float, wide: float) -> void:
@@ -451,9 +446,21 @@ func _carriers() -> void:
 		for z: float in [-.7, -.3, .3, .7]:
 			car.cylinder(steel, Transform3D(Basis(Vector3.BACK, PI / 2), Vector3(0, ROPE - .14, z)), .14, .1, false, 12)
 		car.finish()
-		for mi in c.view.get_children():
+		for mi: MeshInstance3D in c.view.get_children():
 			mi.add_to_group("overlay")  # marks would stay behind in the air
-			(mi as MeshInstance3D).gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+			mi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		var hum := AudioStreamPlayer3D.new()
+		var loop: AudioStreamWAV = load("res://audio/cable.wav").duplicate()
+		loop.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		loop.loop_end = int(loop.get_length() * loop.mix_rate)
+		hum.stream = loop
+		hum.position.y = ROPE - .5
+		hum.unit_size = 5.0
+		hum.max_distance = 45.0
+		hum.volume_db = -80.0
+		c.view.add_child(hum)
+		hum.play()
+		_hums.append(hum)
 		carriers.append(c)
 
 
@@ -558,6 +565,27 @@ func _window_sign(x: float, y: float, z: float) -> void:
 	b.box(_white(), _at(x, y, z + .035), Vector3(2.2, .05, .01), false)
 
 
+func show_carriers(tick: float) -> void:
+	super.show_carriers(tick)
+	for i in _hums.size():
+		var share := carriers[i].speed(tick).length() / 4.4
+		_hums[i].volume_db = linear_to_db(maxf(.0001, share)) - 12.0
+		_hums[i].pitch_scale = .7 + .3 * clampf(share, 0.0, 1.0)
+
+
+## The wind up here, over what is heard in every level.
+func _wind() -> void:
+	var loop: AudioStreamWAV = load("res://audio/ambience.wav").duplicate()
+	loop.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	loop.loop_end = int(loop.get_length() * loop.mix_rate)
+	var wind := AudioStreamPlayer.new()
+	wind.stream = loop
+	wind.pitch_scale = .72
+	wind.volume_db = -15.0
+	add_child(wind)
+	wind.play(5.0)
+
+
 # --- Middle: the station --------------------------------------------------------------
 
 func _station() -> void:
@@ -585,7 +613,7 @@ func _station() -> void:
 	b.snow = null
 	# The car that was taken out of service, on its stand.
 	b.block(dark_concrete, 0, Y, 1.4, Vector3(2.0, .45, 4.4))
-	_draw_car(b, _at(0, Y + .62, 1.4), _green, _cream)
+	_draw_car(b, _at(0, Y + .62, 1.4), _green, _white())
 	b.solid("metal", _at(0, Y + 1.0, 1.4), Vector3(2.64, 1.5, 5.24))
 	b.solid("metal", _at(0, Y + 3.0, 1.4), Vector3(2.64, .2, 5.24))
 	for x: float in [-1.0, 1.0]:
@@ -723,6 +751,13 @@ func _house(side: float) -> void:
 	_closed_house(minf(side * 31, side * 37), maxf(side * 31, side * 37), 26.0, 33.0, 0, 4.6, _stone, _boards)
 
 
+## A crate with snow on it, unless it stands in a room.
+func _crate(x: float, y: float, z: float, s: float, yaw: float) -> void:
+	super._crate(x, y, z, s, yaw)
+	if b.snow:
+		b.box(_snow, _at(x, y + s + .02, z, yaw), Vector3(s * .94, .07, s * .94), false)
+
+
 func _small_roof(x: float, y: float, z: float, wide: float, deep: float) -> void:
 	for s: float in [-1.0, 1.0]:
 		b.ramp(_snow, Vector3(x + s * wide * .56, y - .05, z), Vector3(x, y + .75, z), deep, .16)
@@ -839,14 +874,15 @@ func _upper(side: float) -> void:
 
 func _bus() -> void:
 	# It came to rest here in the autumn.
-	b.box(_cream, _at(0, 1.0, 28.75), Vector3(2.4, 1.3, 8.4), false)
+	var cream := Materials.get_material("paint", CREAM, 2.4)
+	b.box(cream, _at(0, 1.0, 28.75), Vector3(2.4, 1.3, 8.4), false)
 	b.box(glass, _at(0, 2.0, 28.75), Vector3(2.34, .75, 8.3), false)
-	b.box(_cream, _at(0, 2.5, 28.75), Vector3(2.4, .3, 8.4), false)
+	b.box(cream, _at(0, 2.5, 28.75), Vector3(2.4, .3, 8.4), false)
 	b.box(_red, _at(0, 1.2, 28.75), Vector3(2.44, .3, 8.44), false)
 	b.casts = false
 	for i in 8:
 		for s: float in [-1.0, 1.0]:
-			b.block(_cream, s * 1.19, 1.6, 24.7 + i * 1.157, Vector3(.05, .8, .14), 0, false)
+			b.block(cream, s * 1.19, 1.6, 24.7 + i * 1.157, Vector3(.05, .8, .14), 0, false)
 	b.casts = true
 	b.solid("metal", _at(0, 1.33, 28.75), Vector3(2.4, 2.66, 8.4))
 	b.box(_snow, _at(0, 2.75, 28.75), Vector3(2.3, .26, 8.2), false)
@@ -888,8 +924,7 @@ func _backdrop() -> void:
 	add_child(_mountains())
 	add_child(TREES.around(self))
 	add_child(_snowfall())
-	# The far end of the line: the ropes go on up to a station on the ridge.
-	b.casts = true
+	_wind()
 
 
 ## How high the land lies beyond the level: a wall of peaks to the north, a valley to the south
@@ -980,10 +1015,10 @@ func _snowfall() -> MultiMeshInstance3D:
 func _light() -> void:
 	_daylight()
 	sun.rotation_degrees = Vector3(-27, 28, 0)
-	sun.light_color = Color(1.0, .87, .70)
+	sun.light_color = Color(1.0, .92, .80)
 	sun.light_energy = 2.0
 	sun.light_angular_distance = 1.2
-	environment.tonemap_exposure = 1.0
+	environment.tonemap_exposure = 1.12
 	environment.ambient_light_energy = 1.0
 	environment.fog_light_color = Color(.66, .70, .76)
 	environment.fog_density = .0014

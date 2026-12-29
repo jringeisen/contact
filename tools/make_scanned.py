@@ -86,6 +86,9 @@ if __name__ == "__main__":
         save(ours, "colour", fetch(theirs, "colour"), colour)
         save(ours, "normal", fetch(theirs, "normal"), normal)
         save(ours, "arm", fetch(theirs, "arm"), 1024)
+    # Trodden snow is mostly snow: what shows of the ground is toned down.
+    if not only or "slush" in only:
+        save("slush", "colour", Image.blend(fetch("snow_03", "colour").resize((1024, 1024)), fetch("snow_02", "colour").resize((1024, 1024)), .7), 1024)
     if only:
         sys.exit()
     # Old paint with rust, 2 m wide; plaster fallen off to the brick, 3 m wide; and sacking.

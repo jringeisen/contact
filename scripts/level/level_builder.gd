@@ -3,7 +3,7 @@ extends RefCounted
 ## Collects simple solids, then emits one mesh per material and one collision
 ## body per surface kind. Keeps draw calls low without hand-made assets.
 
-const SURFACE_KIND := {"paint": "metal", "metal": "metal", "wood": "wood", "gravel": "dirt", "rock": "dirt", "sand": "dirt", "snow": "dirt", "slush": "dirt", "fabric": "dirt"}
+const SURFACE_KIND := {"paint": "metal", "metal": "metal", "wood": "wood", "gravel": "dirt", "rock": "dirt", "sand": "dirt", "snow": "snow", "slush": "snow", "fabric": "dirt"}
 
 var root: Node3D
 var casts := true  ## whether the next pieces cast a shadow; turn off for flat trim on something that does

@@ -100,3 +100,29 @@ save("minigun", np.tanh(x / np.abs(x).max() * 1.6), .8, 0)
 a = t(.5)  # whole turns only, so that it loops
 save("minigun_spin", sum(g * np.sin(2 * np.pi * f * a + p) for f, g, p in ((50, .5, 0), (300, 1, .4), (600, .5, 1.1), (900, .3, 2), (1500, .16, .7), (2100, .08, 0)))
      * (1 + .15 * np.sin(2 * np.pi * 12 * a)), .4, 0)
+
+
+# snow underfoot: the recorded steps on earth, muffled, with many small grains giving way. As loud as those steps.
+rng = np.random.default_rng(17)
+for i in range(6):
+    dirt = recorded(f"step_dirt_{i}")
+    n = len(dirt)
+    crunch = np.zeros(n)
+    for _ in range(150):
+        when = abs(rng.normal(0, .035)) if rng.random() < .55 else .09 + abs(rng.normal(0, .035))  # heel, then toe
+        long = int(SR * rng.uniform(.002, .008))
+        at = int(when * SR)
+        if at + long < n:
+            crunch[at:at + long] += rng.standard_normal(long) * np.hanning(long) * rng.uniform(.2, 1) ** 2
+    crunch = band(crunch, 900, 5200)
+    x = band(dirt, 60, 900) / np.abs(dirt).max() * .5 + crunch / np.abs(crunch).max() * .8
+    loud = lambda y: np.sqrt(np.convolve(y ** 2, np.ones(2205) / 2205, "valid").max())
+    x *= loud(dirt) / loud(x)
+    save(f"step_snow_{i}", x, np.abs(x).max(), .08)
+
+# a cable car under way: the rope's hum and the wheels on it. Whole turns only, so that it loops.
+long = 2.0
+a = t(long)
+hum = sum(g * np.sin(2 * np.pi * f * a + p) for f, g, p in ((46, .8, 0), (92, .5, 1), (138, .3, 2), (231, .22, .3), (462, .10, 1.2), (693, .05, .4)))
+roll = band(np.tile(rng.standard_normal(len(a)), 3), 90, 1400)[len(a):2 * len(a)]
+save("cable", (hum * (1 + .12 * np.sin(2 * np.pi * 3 * a)) + 1.1 * roll / np.abs(roll).max() * (1 + .35 * np.sin(2 * np.pi * 6 * a))), .5, 0)

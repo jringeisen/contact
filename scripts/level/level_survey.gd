@@ -130,6 +130,7 @@ func _measure(tree: SceneTree, space: PhysicsDirectSpaceState3D, map: RID) -> bo
 		NavigationServer3D.link_set_start_position(w.rid, w.from)
 		NavigationServer3D.link_set_end_position(w.rid, w.to)
 		NavigationServer3D.link_set_enter_cost(w.rid, [1.5, 3.0, 4.0, 1.0, 6.0, 9.0][w.kind])
+		NavigationServer3D.link_set_travel_cost(w.rid, .3 if w.kind == Link.RIDE else 1.0)
 		NavigationServer3D.link_set_enabled(w.rid, true)
 	return true
 

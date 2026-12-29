@@ -48,6 +48,8 @@ var _flank_considered := true
 var _trick := 0.0  ## until the next chance to slide, wall run or thrust
 var _hold_jump := 0.0
 var _lookout := Vector3.INF  ## a high place it is going up to, or watching from
+var _ride_to: Vector3  ## the far end of a ride it wants to take
+var _ride_until := 0.0  ## and the tick at which it gives that up
 var _watch := 0.0  ## time left up there
 var _gaze := Vector3.ZERO
 var _storm_considered := true  ## already decided whether to go up after an enemy on a high place
@@ -85,6 +87,7 @@ func reset() -> void:
 	_lane = _rng.randi_range(-1, 1)
 	_cover = null
 	_way = null
+	_ride_until = 0.0
 	_flank = Vector3.INF
 	_flank_considered = true
 	_hold_jump = 0.0
@@ -580,17 +583,18 @@ func _ride(c: PlayerCommand, delta: float) -> void:
 	var riding := me.state.rides > 0
 	var stop := car.stop(now)
 	var end := 0 if _way.to.distance_to(car.decks[0]) < 1.5 else 1
-	if not riding and (_visible and _way_time > .5 or _way_time > 45.0 or absf(here.y - _way.from.y) > 1.5):
+	var out := not riding and absf(here.y - _way.to.y) < 1.5 and here.distance_to(_way.to) < 4.0  # and off again at the other end
+	if not riding and (_visible and _way_time > .5 or _way_time > (60.0 if out else 45.0) or not out and absf(here.y - _way.from.y) > 1.5):
 		_way = null
 		_path.clear()
 		_repath = 0.0
 		return
-	var goal := _way.from
+	var goal := _way.to if out else _way.from
 	if riding:
 		goal = car.at(now) + car.seats[me.state.id % car.seats.size()]
 		if stop == end:  # out by the middle, where its doors are
 			goal = _way.to if absf(here.z - car.at(now).z) < .4 else car.at(now) + Vector3((_way.to.x - car.at(now).x) * .2, 0, 0)
-	elif stop == 1 - end and car.left(now) > 1.6:
+	elif not out and stop == 1 - end and car.left(now) > 1.6:
 		goal = car.at(now) if absf(here.z - car.at(now).z) < .5 else _way.from
 	var flat := (goal - here) * Vector3(1, 0, 1)
 	if _visible:
@@ -797,7 +801,10 @@ func _choose_destination() -> void:
 	if _flank != Vector3.INF and me.global_position.distance_to(_flank) < 3.0:
 		_flank = Vector3.INF  # round the side; now close in
 		_lost_for = minf(_lost_for, 3.0)
-	if _lost_for < 6.0 and _worth_chasing():
+	if _survey and _wants_ride():
+		_flank = Vector3.INF
+		goal = _ride_to
+	elif _lost_for < 6.0 and _worth_chasing():
 		goal = _last_known
 		if not _flank_considered:
 			_flank_considered = true
@@ -832,6 +839,26 @@ func _choose_destination() -> void:
 ## With points to take, a fight on the way up does not change its mind.
 func _still_going_up() -> bool:
 	return game.points and _lookout != Vector3.INF and _rng.randf() < .8
+
+
+## Now and then it takes something that carries people, if that is near and comes soon, and
+## it sees nobody. Shots heard elsewhere do not change its mind.
+func _wants_ride() -> bool:
+	if game.level.carriers.is_empty() or _visible:
+		return false
+	if game.now() < _ride_until:
+		return me.global_position.distance_to(_ride_to) > 2.0
+	if _rng.randf() > Tuning.rounds().bot_ride_chance:
+		return false
+	for car in game.level.carriers:
+		for i in 2:
+			var away := me.global_position.distance_to(car.decks[i])
+			var soon := game.now() + away / 5.0 * 60.0  # when it could be there
+			if away < 30.0 and (car.stop(soon) == i and car.left(soon) > 3.0 or car.stop(soon + 420.0) == i):
+				_ride_to = car.decks[1 - i]
+				_ride_until = soon + 900.0
+				return true
+	return false
 
 
 ## Now and then, if none of its side is up there already.

@@ -12,6 +12,8 @@ var watched := 0
 var hurt_soon := 0
 var spawns := 0
 var moves := {}
+var rode := 0  ## times someone got into a cable car
+var riding := {}
 var kills := 0
 var behind := 0
 var above := 0  ## kills by someone more than 5 m up
@@ -72,6 +74,12 @@ func _ready() -> void:
 		await game.ticked
 		if i % 6 == 0:
 			_watch(i)
+		for s in game.soldiers:
+			if (s.state.rides > 0) != riding.has(s):
+				if riding.erase(s):
+					continue
+				riding[s] = true
+				rode += 1
 	var cost := (Time.get_ticks_msec() - began) / float(seconds * 60)
 	gaps.sort()
 	waits.sort()
@@ -82,6 +90,8 @@ func _ready() -> void:
 	print("kills: usual distance %.1f m; %.0f%% from the side or behind; %d by someone high up" % [reach[reach.size() / 2], 100.0 * behind / kills, above])
 	print("reloading in sight of an enemy: %.0f%% of reloading time" % (100.0 * bare / maxi(1, reloading)))
 	print("moves: %s" % [moves])
+	if game.level.carriers:
+		check(rode > 0, "bots rode a car %d times" % rode)
 	check(game.rescues == 0, "nobody left the level")
 	check(waits[-1] < 3.0, "respawns in under 3 s")
 	check(watched == 0 and gaps[0] >= 15.0, "always out of sight and at least 15 m from an enemy")

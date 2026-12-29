@@ -17,8 +17,8 @@ const LOOKS := {
 	"gravel": {"tile": 2.0, "bump": 1.0, "damp": .6, "tone": .40},
 	"rock": {"tile": 7.0, "bump": 1.0},
 	"sand": {"tile": 2.6, "bump": 1.0, "hue": Color(1.0, .87, .68)},
-	"snow": {"tile": 3.0, "bump": 1.0, "tone": 1.5},
-	"slush": {"tile": 2.6, "bump": 1.0, "tone": 1.0},  # trodden and driven on
+	"snow": {"tile": 3.4, "bump": 1.0, "tone": 1.9, "hue": Color(.95, .98, 1.0)},
+	"slush": {"tile": 2.6, "bump": 1.0, "tone": 1.35, "hue": Color(.97, .98, 1.0)},  # trodden and driven on
 	"plaster": {"tile": 3.2, "bump": 1.0, "coat": true, "hue": Color(.90, .84, .73)},
 	"paint": {"tile": 2.0, "bump": .8, "coat": true},
 	"metal": {"from": "paint", "tile": 1.5, "bump": .6, "coat": true},
