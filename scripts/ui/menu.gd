@@ -10,6 +10,7 @@ signal level_picked
 signal card_changed  ## what others see of the player, see Ranks
 
 var session: Session
+var _shade := TextureRect.new()  ## darkens the level behind the menu
 var _margin := MarginContainer.new()
 var _box: VBoxContainer
 var _found: VBoxContainer  ## games on this network, while looking for one
@@ -22,11 +23,12 @@ var _asking := []  ## waiting for a new key: the action, which of its keys, and 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var shade := ColorRect.new()
-	shade.color = Color(.03, .035, .04, .62)
-	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(shade)
+	_shade.texture = GradientTexture2D.new()
+	_shade.texture.gradient = Gradient.new()
+	_shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_shade)
 	_margin.add_theme_constant_override("margin_left", 110)
 	for side: String in ["right", "top", "bottom"]:
 		_margin.add_theme_constant_override("margin_" + side, 24)
@@ -51,7 +53,20 @@ func _fit() -> void:
 	_margin.size = Vector2(need.x, size.y / share)
 
 
+## Darkens the level behind evenly, or on the left more than on the right.
+func _darken(left: float, right: float) -> void:
+	var g: Gradient = (_shade.texture as GradientTexture2D).gradient
+	g.set_color(0, Color(.03, .035, .04, left))
+	g.set_color(1, Color(.03, .035, .04, right))
+
+
+## For a screen with one column: the level stays in view beside it.
+func _shade_side() -> void:
+	_darken(.86, .12)
+
+
 func _clear() -> void:
+	_darken(.62, .62)
 	_asking = []
 	for c in _box.get_children():
 		_box.remove_child(c)
@@ -64,33 +79,167 @@ func refresh() -> void:
 		_screen.call()
 
 
+## Only what a player does next. How the round is set up and the settings have screens of their own.
 func show_start() -> void:
 	_screen = show_start
 	_clear()
-	_title("Contact", "%s. %s" % [Levels.ALL[Settings.level].name, Modes.goal(Settings.kind())])
+	_shade_side()
+	_box.add_child(_label("Contact", 84))
+	_gap(10)
+	_match_card()
+	_button("Play", show_sides.bind(show_start), true).custom_minimum_size.y = 64
+	_gap(10)
+	_button("Play together", show_together)
+	_armory_button()
+	_button("Rank and badges", show_record.bind(show_start))
+	_button("Settings and controls", show_settings.bind(show_start))
+	_gap(10)
 	_version_line()
-	var halves := _halves()
-	var left := halves[0]
-	_button("Play", show_sides.bind(show_start), true, left)
-	var what := _row(left)
-	_level_button(show_start, what)
-	_mode_button(show_start, what)
-	_button("Play together", show_together, false, left)
-	var own := _row(left)
-	_armory_button(own)
-	_button("Rank and badges", show_record.bind(show_start), false, own)
-	if Settings.kind() == "royale":
-		left.add_child(_label(_crowd(), 18, Color(.8, .82, .8)))
-	else:
-		_slider("Enemies", "enemies", 1, 6, 1, func(v: float) -> String: return str(int(v)), [], left)
-		_slider("Teammates", "teammates", 0, 5, 1, func(v: float) -> String: return str(int(v)), [], left)
-	_slider("Bot skill", "bot_skill", 0, 1, .1, func(v: float) -> String: return "%d%%" % roundi(v * 100), [], left)
-	_settings(halves[1])
-	_controls()
-	var row := _row()
-	_button("Credits", show_credits, false, row)
-	_button("Quit", get_tree().quit, false, row)
+	var last := _row()
+	last.add_theme_constant_override("separation", 28)
+	_quiet_button("Credits", show_credits, last)
+	_quiet_button("Quit", get_tree().quit, last)
 	show()
+
+
+## What the next round is. Pressing it changes that.
+func _match_card() -> void:
+	var b := _button("", show_match)
+	b.name = "match"
+	b.custom_minimum_size = Vector2(580, 92)
+	var row := HBoxContainer.new()
+	row.set_anchors_and_offsets_preset(PRESET_FULL_RECT, PRESET_MODE_MINSIZE, 18)
+	b.add_child(row)
+	var words := VBoxContainer.new()
+	words.size_flags_horizontal = SIZE_EXPAND_FILL
+	words.size_flags_vertical = SIZE_SHRINK_CENTER
+	words.add_theme_constant_override("separation", 0)
+	row.add_child(words)
+	words.add_child(_label(Levels.ALL[Settings.level].name, 26))
+	words.add_child(_label("%s,  %s" % [Modes.ALL[Settings.kind()].name, _against()], 18, Color(.8, .82, .8)))
+	row.add_child(_label("Change", 18, Color(.96, .76, .36)))
+	for c: Control in [row, words] + row.get_children() + words.get_children():
+		c.mouse_filter = MOUSE_FILTER_IGNORE
+
+
+## How many take part, in a few words.
+func _against() -> String:
+	match Settings.kind():
+		"royale": return "%d squads of %d" % [Royale.SQUADS, Royale.SQUAD]
+		"walk": return "nobody else"
+	return "%d against %d" % [Settings.teammates + 1, Settings.enemies]
+
+
+## Level, mode and bots for the next round. The level is only built on leaving, so looking through them is quick.
+func show_match(on_mode := false) -> void:
+	_screen = show_match.bind(on_mode)
+	_clear()
+	_darken(.76, .76)
+	_title("Set up the match", Modes.goal(Settings.kind()))
+	var grid := GridContainer.new()
+	grid.columns = 5
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 14)
+	_box.add_child(grid)
+	for id: String in Levels.ALL:
+		var b := _level_tile(id, grid)
+		if id == Settings.level and not on_mode:
+			b.grab_focus.call_deferred()
+	_gap(4)
+	var modes := _row()
+	for id: String in Levels.modes(Settings.level):
+		var b := _button(Modes.ALL[id].name, _set_up.bind("mode", id), false, modes)
+		_mark(b, id == Settings.kind())
+		if id == Settings.kind() and on_mode:
+			b.grab_focus.call_deferred()
+	if Settings.kind() == "royale":
+		_note(_crowd())
+	elif Settings.kind() != "walk":
+		var bots := _row()
+		bots.add_theme_constant_override("separation", 40)
+		for one: Array in [["Enemies", "enemies", 1, 6], ["Teammates", "teammates", 0, 5]]:
+			_slider(one[0], one[1], one[2], one[3], 1, func(v: float) -> String: return str(int(v)), [], bots, 100)
+	if Settings.kind() != "walk":
+		_slider("Bot skill", "bot_skill", 0, 1, .1, func(v: float) -> String: return "%d%%" % roundi(v * 100), [], _box, 100)
+	_gap(4)
+	_button("Done", func() -> void:
+		show_start()
+		level_picked.emit(), true, _box, false)
+	show()
+
+
+func _set_up(key: String, to: String) -> void:
+	Settings.set(key, to)
+	Settings.save()
+	show_match(key == "mode")
+
+
+## A small card for a level: its picture from edge to edge, and its name.
+func _level_tile(id: String, into: Container) -> Button:
+	var b := _button("", _set_up.bind("level", id), false, into)
+	b.name = id
+	b.custom_minimum_size = Vector2(264, 188)
+	b.tooltip_text = Levels.ALL[id].about
+	_mark(b, id == Settings.level)
+	var picture := TextureRect.new()
+	picture.texture = load("res://pictures/%s.jpg" % id)
+	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	picture.set_anchors_and_offsets_preset(PRESET_FULL_RECT, PRESET_MODE_MINSIZE, 3)
+	picture.offset_bottom = -40
+	b.add_child(picture)
+	var l := _label(Levels.ALL[id].name, 19)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.set_anchors_and_offsets_preset(PRESET_BOTTOM_WIDE)
+	l.offset_top = -35
+	l.offset_bottom = -7
+	b.add_child(l)
+	for c: Control in [picture, l]:
+		c.mouse_filter = MOUSE_FILTER_IGNORE
+	return b
+
+
+## An amber edge round the one that is chosen.
+func _mark(b: Button, on: bool) -> void:
+	if not on:
+		return
+	for state: String in ["normal", "hover", "pressed"]:
+		var s: StyleBoxFlat = b.get_theme_stylebox(state)
+		s.set_border_width_all(3)
+		s.border_color = Color(.86, .56, .17)
+
+
+## Settings, and what every key does.
+func show_settings(back := show_start) -> void:
+	_screen = show_settings.bind(back)
+	_clear()
+	_darken(.76, .76)
+	_title("Settings and controls", "")
+	var halves := _halves()
+	_settings(halves[0], false)
+	_keys_table(halves[1])
+	_note("Ladder: walk into it to climb, back away to go down. Kills in a row earn support: recon at 3, airstrike at 5, helicopter at 7 and artillery at 10.")
+	_gap(4)
+	_button("Back", back)
+	show()
+
+
+func _keys_table(into: Container) -> void:
+	_heading("Controls", true, into)
+	var table := GridContainer.new()
+	table.columns = 4
+	table.add_theme_constant_override("h_separation", 18)
+	table.add_theme_constant_override("v_separation", 6)
+	into.add_child(table)
+	var actions := KeyBindings.ACTIONS.keys()
+	var half := ceili(actions.size() / 2.0)
+	for i in half * 2:  # down the left side first, then the right
+		@warning_ignore("integer_division")
+		var at := i / 2 + (i % 2) * half
+		if at >= actions.size():
+			break
+		table.add_child(_label(KeyBindings.ACTIONS[actions[at]].name, 17, Color(.8, .82, .8)))
+		table.add_child(_label(KeyBindings.every(actions[at]), 17))
 
 
 ## This version and, when a newer one is out, the button to get it.
@@ -796,12 +945,18 @@ func _button(text: String, action: Callable, primary := false, into: Container =
 	return b
 
 
-func _settings(into: Container) -> void:
-	var top := _row(into)
-	var heading := _label("Settings", 22, Color(.96, .76, .36))
-	heading.size_flags_horizontal = SIZE_EXPAND_FILL
-	top.add_child(heading)
-	_button("Change keys", show_keys.bind(_screen), false, top).size_flags_stretch_ratio = .6
+## A button that is only words, for what is seldom needed.
+func _quiet_button(text: String, action: Callable, into: Container) -> void:
+	var b := _button(text, action, false, into)
+	b.size_flags_horizontal = SIZE_SHRINK_BEGIN
+	b.custom_minimum_size.y = 36
+	b.add_theme_color_override("font_color", Color(.8, .82, .8))
+	for state: String in ["normal", "hover", "pressed"]:
+		b.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+
+
+func _settings(into: Container, with_keys := true) -> void:
+	_heading("Settings", with_keys, into)
 	_slider("Mouse sensitivity", "sensitivity", .1, 3, .05, func(v: float) -> String: return "%.2f" % v, [], into)
 	_slider("Aim", "toggle_aim", 0, 1, 1, func(v: float) -> String: return ["Hold", "Click"][int(v)], [false, true], into)
 	_slider("Field of view", "fov", 70, 110, 1, func(v: float) -> String: return "%d°" % int(v), [], into)
@@ -812,11 +967,23 @@ func _settings(into: Container) -> void:
 	_slider("Steady 60 fps", "steady", 0, 1, 1, func(v: float) -> String: return ["Off", "On"][int(v)], [false, true], into)
 
 
+## The name of a column, with the button to change keys beside it.
+func _heading(text: String, with_keys: bool, into: Container) -> void:
+	var top := _row(into)
+	top.custom_minimum_size.y = 44
+	var l := _label(text, 22, Color(.96, .76, .36))
+	l.size_flags_horizontal = SIZE_EXPAND_FILL
+	top.add_child(l)
+	if with_keys:
+		_button("Change keys", show_keys.bind(_screen), false, top).size_flags_stretch_ratio = .6
+
+
 ## Slider for one setting. With `choices`, it picks from that list by position.
-func _slider(text: String, key: String, lo: float, hi: float, step: float, show_value: Callable, choices := [], into: Container = _box) -> void:
+func _slider(text: String, key: String, lo: float, hi: float, step: float, show_value: Callable, choices := [], into: Container = _box, wide := 170) -> void:
 	var row := HBoxContainer.new()
+	row.size_flags_horizontal = SIZE_EXPAND_FILL
 	var l := _label(text, 18)
-	l.custom_minimum_size.x = 170
+	l.custom_minimum_size.x = wide
 	var s := HSlider.new()
 	s.min_value = lo
 	s.max_value = hi
