@@ -53,7 +53,7 @@ func host() -> void:
 	m.brains.erase(m.soldiers[2])
 	var gun: Royale.Loot
 	for l: Royale.Loot in r.loot.values():
-		if l.kind == "gun" and l.gun in ["m4", "ak74", "aug", "mp5", "ump45", "m249"] and l.at.y < game.level.ground(l.at) + 1.0:
+		if l.kind == "gun" and l.gun in ["m4", "ak47", "mp5", "famas", "m249"] and l.at.y < game.level.ground(l.at) + 1.0:
 			gun = l
 			break
 	place(her, gun.at + Vector3(0, .1, 0), 0)

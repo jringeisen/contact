@@ -2,7 +2,7 @@ extends Node3D
 ## Closing Ground without a picture: the flight and the fall, what lies about, armor, the area, who wins, and cars.
 ## Run: godot --headless --fixed-fps 60 --path . res://tests/royale.tscn [-- drop loot area cars nav mates bots]
 ## Each part can run by itself, and all but "bots" run when none is named. "bots" plays whole rounds between bots;
-## SALTS says which.
+## SALTS says which. With PEOPLE=1 a bot plays as if it were a person, whom its squad goes along with.
 
 class Hand extends RefCounted:
 	var c := PlayerCommand.new()
@@ -456,10 +456,14 @@ func _bots() -> void:
 	while not level.walkable():
 		await ticks(5)
 	for salt: String in (OS.get_environment("SALTS") if OS.has_environment("SALTS") else "1").split(","):
-		await start(int(salt), 0)
+		await start(int(salt), int(OS.get_environment("PEOPLE")))
 		var r := game.royale
 		var causes := {}
 		var wins := []
+		var ours := []
+		game.killed.connect(func(v: Soldier, by: Soldier, _head: bool, how: String) -> void:
+			if v.state.team == 0:
+				ours.append("%s %d s %s by %s %s %d m" % [v.state.name, game.tick / 60, v.weapon.id, how, by.weapon.id, v.global_position.distance_to(by.global_position)]))
 		game.killed.connect(func(_v: Soldier, _k: Soldier, _h: bool, how: String) -> void:
 			causes[how] = causes.get(how, 0) + 1)
 		game.finished.connect(func(w: int) -> void: wins.append(w))
@@ -500,10 +504,11 @@ func _bots() -> void:
 				last_out += " %d:%d" % [game.tick / 60, r.people_left()]
 		var waits := armed_at.values()
 		waits.sort()
-		check(wins.size() == 1 and wins[0] >= 0, "round %s: squad %s won after %d s; alive at each second:%s" % [salt, wins, game.tick / 60, last_out])
-		check(armed_at.size() >= 20, "%d of 24 found a gun, half of them within %.0f s of landing" % [armed_at.size(), waits[waits.size() / 2] / 60.0 if waits else 0.0])
+		check(wins.size() == 1 and (wins[0] >= 0 or r.places.has(0)), "round %s: squad %s won after %d s; alive at each second:%s" % [salt, wins, game.tick / 60, last_out])
+		check(armed_at.size() >= 20 or wins == [-1], "%d of 24 found a gun, half of them within %.0f s of landing" % [armed_at.size(), waits[waits.size() / 2] / 60.0 if waits else 0.0])
 		check(causes.get("area", 0) <= 6, "how they died: %s" % causes)
 		check(idle.size() <= 2, "stood still for 25 s: %s" % [idle])
+		print("#     the first squad came in at %s: %s" % [r.places.get(0), ours])
 		print("#     %.2f ms a tick, %.0f at most; over 12 ms: %s" % [spent / 1000.0 / game.tick, worst / 1000.0, slow.slice(0, 40)])
 
 

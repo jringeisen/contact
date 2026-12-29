@@ -7,6 +7,7 @@ const SEES := 110.0
 const SEARCH := 45.0  ## metres within which it goes and gets things
 const RUN := 5.2  ## metres a second it counts on, across country
 const NEAR_MATE := 16.0
+const CALM := 25.0  ## seconds after everyone has jumped in which people with empty hands are left alone
 
 var want: Royale.Loot  ## going to get this
 var heading := Vector3.INF  ## where it means to go when nothing else matters
@@ -121,6 +122,11 @@ func _take_ladder() -> bool:
 	return false
 
 
+## People get a moment to find a gun after the landing, unless they come close.
+func _spares(s: Soldier) -> bool:
+	return not s.state.is_bot and s.weapon.unarmed() and game.tick < (_royale.off_land + CALM) * Royale.TICKS and s.global_position.distance_to(me.global_position) > 10.0
+
+
 ## The first person in the squad who is alive, or null.
 func _person() -> Soldier:
 	for s in game.soldiers:
@@ -154,6 +160,7 @@ func _fly(delta: float) -> PlayerCommand:
 			if person.state.move != PlayerState.Move.RIDE and _jump_in < 0.0:
 				_jump_in = _rng.randf_range(.3, 1.2)
 		else:
+			_plan_again()
 			if _spot == Vector3.INF:
 				_spot = _landing(_plan())
 			if _royale.along.dot(_spot - me.global_position) < 95.0 and _jump_in < 0.0:
@@ -186,11 +193,14 @@ func _plan() -> Vector3:
 	var side := _royale.along.cross(Vector3.UP)
 	var best := Vector3.ZERO
 	var least := INF
+	var people := game.soldiers.filter(func(s: Soldier) -> bool: return not s.state.is_bot and s.state.alive and s.state.move != PlayerState.Move.RIDE)
 	for n: Array in game.level.names():
 		var at: Vector3 = n[1]
 		var cost := absf(side.dot(at - _royale.from)) * .004 + _rng.randf() * 1.2
 		for p: Vector3 in _royale.plans.values():
 			cost += 4.0 if p.distance_to(at) < 60.0 else 0.0
+		if people.any(func(s: Soldier) -> bool: return Vector2(s.global_position.x - at.x, s.global_position.z - at.z).length() < 130.0):
+			cost += 5.0
 		if cost < least:
 			least = cost
 			best = at
@@ -213,6 +223,15 @@ func _landing(near: Vector3, reach := 55.0) -> Vector3:
 			if NavigationServer3D.map_get_closest_point(map, p).distance_to(p) < 1.0 or asked > 3:
 				return p
 	return Vector3(near.x, level.ground(near), near.z)
+
+
+## A squad of bots goes somewhere else if people are already on their way down there.
+func _plan_again() -> void:
+	var at: Vector3 = _royale.plans.get(me.state.team, Vector3.INF)
+	if at != Vector3.INF and game.soldiers.any(func(s: Soldier) -> bool:
+			return not s.state.is_bot and s.state.alive and s.state.move != PlayerState.Move.RIDE and Vector2(s.global_position.x - at.x, s.global_position.z - at.z).length() < 110.0):
+		_royale.plans.erase(me.state.team)
+		_spot = Vector3.INF
 
 
 # --- In a car ----------------------------------------------------------------

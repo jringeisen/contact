@@ -286,7 +286,7 @@ func _look_for_enemies() -> void:
 	var best_d := view_range
 	var facing := -me.view_basis().z
 	for s in game.soldiers:
-		if s.state.team == me.state.team or not s.state.on_foot():
+		if s.state.team == me.state.team or not s.state.on_foot() or _spares(s):
 			continue
 		var to := s.eye() - me.eye()
 		var d := to.length()
@@ -315,6 +315,11 @@ func _look_for_enemies() -> void:
 	elif _visible and game.smoky(me.eye(), _last_known + Vector3.UP * 1.2):
 		_smoked = _rng.randf_range(.4, 1.4)
 	_visible = best != null
+
+
+## Whether it leaves someone alone for now.
+func _spares(_s: Soldier) -> bool:
+	return false
 
 
 func can_see(s: Soldier) -> bool:

@@ -253,7 +253,7 @@ func _fall() -> void:
 	rifle.magazine.transform = Transform3D(Basis.IDENTITY, rifle.mag_rest)
 	rifle.magazine.visible = not rifle.by_shell and not (rifle.launcher and _spent)
 	var front := rifle.muzzle.position.z
-	var back: float = .07 if rifle.pistol else RifleModel.PLACES[rifle.id].heel[1]
+	var back: float = RifleModel.PLACES[rifle.id].get("heel", [0, .07])[1]  # pistols and the Scorpion have no stock
 	_fallen_gun = _fallen.drop(rifle, Vector3(.045, .13, back - front), Vector3(0, -.03, (front + back) / 2))
 
 
