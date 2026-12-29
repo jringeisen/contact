@@ -4,13 +4,12 @@ extends RefCounted
 ## into orders for them (see BotBrain.orders). Never into better aim, health or damage.
 
 
-## Changes the rows of the enemy's soldiers in a round's roster. Those with a job of their own come first.
+## Changes the rows of the enemy's soldiers in a round's roster. Each change takes its own ones; the rest stay as they are.
 static func arm(squad: Array, ids: Array) -> void:
 	var free := squad.duplicate()
-	var rows := ids.map(func(id: String) -> Dictionary: return Operation.row("responses", id))
-	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.has("count") and not b.has("count"))
-	for r: Dictionary in rows:
-		for i in mini(int(r.get("count", free.size())), free.size()):
+	for id: String in ids:
+		var r := Operation.row("responses", id)
+		for i in mini(int(r.count), free.size()):
 			var one: Dictionary = free.pop_front()
 			one.guns[0] = [r.guns[i % r.guns.size()], {}]
 			one.orders = {}

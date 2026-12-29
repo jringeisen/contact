@@ -64,6 +64,10 @@ func _ready() -> void:
 		"pause": menu.show_pause,
 		"end": menu.show_end.bind(true, 30, 20, 12, 5, 1500, report, teams),
 		"after the live range": menu.show_practice.bind(20, 11, {"fights": 30, "between": 9.5, "kills": 20, "to_kill": .6}),
+		"operations": menu.operations.show_offers,
+		"resupply": menu.operations.show_stop.bind(_operation("resupply_1")),
+		"resupply before the final": menu.operations.show_stop.bind(_operation("resupply_2")),
+		"operation report": menu.operations.show_report.bind(_operation("report")),
 		"rank and badges": menu.show_record,
 		"sides": menu.show_sides,
 		"levels": menu.show_levels,
@@ -99,6 +103,19 @@ func _ready() -> void:
 		_look(game.armory, "armory at %d x %d" % [s.x, s.y])
 	print("%d failed" % failed if failed else "All menus fit.")
 	get_tree().quit(1 if failed else 0)
+
+
+## One that has come as far as this, with as much to say as there can be.
+func _operation(stage: String) -> Operation:
+	var o := Operation.begin("long_night")
+	while o.stage != stage:
+		if o.at_stop():
+			o.go(o.roads()[-1 if stage == "report" else 0])
+		o.finish(true, {"kills": 30, "assists": 9})
+		if o.at_stop() and stage == "report":
+			for t: Dictionary in Operation.table().tools:
+				o.buy(t.id)
+	return o
 
 
 ## Fails for the first thing under `c` that reaches past an edge.

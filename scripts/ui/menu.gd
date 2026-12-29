@@ -10,6 +10,8 @@ signal level_picked
 signal card_changed  ## what others see of the player, see Ranks
 
 var session: Session
+var operations := OperationScreens.new(self)
+var operation_on := Callable()  ## says whether an operation is being played
 var _shade := TextureRect.new()  ## darkens the level behind the menu
 var _margin := MarginContainer.new()
 var _box: VBoxContainer
@@ -89,6 +91,7 @@ func show_start() -> void:
 	_match_card()
 	_button("Play", show_sides.bind(show_start), true).custom_minimum_size.y = 64
 	_gap(10)
+	_button("Operation" if Profile.operation == null else "Go on with %s" % Profile.operation.title(), operations.opened.emit)
 	_button("Play together", show_together)
 	_armory_button()
 	_button("Rank and badges", show_record.bind(show_start))
@@ -500,7 +503,7 @@ func show_pause() -> void:
 	_gap(10)
 	_armory_button()
 	_button("Settings and controls", show_settings.bind(show_pause))
-	_button("Back to lobby, for everyone" if session.hosting else "Leave round", quit_round_pressed.emit)
+	_button("Back to lobby, for everyone" if session.hosting else "Leave round, which loses it" if _in_operation() else "Leave round", quit_round_pressed.emit)
 	show()
 
 
@@ -555,8 +558,16 @@ func show_practice(kills: int, deaths: int, went: Dictionary) -> void:
 	show()
 
 
+## Whether the round going on, or just over, is part of one.
+func _in_operation() -> bool:
+	return operation_on.is_valid() and operation_on.call()
+
+
 ## The way on from the end of a round.
 func _what_next(left: Container) -> void:
+	if _in_operation():
+		_button(OperationScreens.next_step(Profile.operation), quit_round_pressed.emit, true, left)
+		return
 	if session.active() and not session.hosting:
 		left.add_child(_label("Waiting for the host to start the next round.", 20))
 		var own := _row(left)

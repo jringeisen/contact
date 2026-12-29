@@ -107,7 +107,7 @@ func what_the_enemy_does() -> void:
 	var squad := Sides.squad("russia", 1, 6)
 	Responses.arm(squad, o.responses)
 	var guns := squad.map(func(r: Dictionary) -> String: return r.guns[0][0])
-	check(guns == ["svd", "svd", "m1014", "mp5", "m1014", "mp5"], "two marksmen, and the rest rush: %s" % [guns])
+	check(guns == ["svd", "svd", "mp5", "m1014", "mp5", "ak47"], "two marksmen, three who rush, and one as before: %s" % [guns])
 	check(squad[0].orders == {"perched": true} and squad[2].orders.flank == .8, "each with their orders")
 	check(Sides.squad("russia", 1, 1)[0].guns[0][0] == "ak47", "other rounds keep their guns")
 

@@ -12,10 +12,10 @@
   {"id": "airstrike", "name": "Airstrike", "price": 150, "lasts": false, "blurb": "Next round only: one ready from the start"}
  ],
  "responses": [
-  {"id": "rush", "name": "Rush", "answers": "far", "guns": ["m1014", "mp5"], "flank": 0.8, "closes_to": 7,
-   "blurb": "Shotguns and submachine guns, coming round the sides", "opens": "Hold a doorway, and keep your distance"},
+  {"id": "rush", "name": "Rush", "answers": "far", "guns": ["mp5", "m1014", "mp5"], "count": 3, "flank": 0.8, "closes_to": 7,
+   "blurb": "Three come in close round the sides, with submachine guns and a shotgun", "opens": "Hold a doorway, and keep your distance"},
   {"id": "marksmen", "name": "Marksmen", "answers": "near", "guns": ["svd"], "count": 2, "perched": true,
-   "blurb": "Two with sniper rifles hold high places", "opens": "Smoke, going round and climbing up to them"}
+   "blurb": "Two with sniper rifles hold high places", "opens": "Use smoke, go round, or climb up to them"}
  ],
  "operations": [
   {"id": "cold_iron", "name": "Cold Iron", "known_for": "rush", "rounds": [["kestrel", "kills"], ["highline", "points"], ["silo", "points"]]},

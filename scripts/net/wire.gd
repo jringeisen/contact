@@ -114,7 +114,7 @@ static func unpack_match(data: PackedByteArray, round_id: int, count: int) -> Di
 		out.score.append(b.get_u8())
 	for i in count:
 		var bits := b.get_u8()
-		var row := {"alive": bits & 1 == 1, "on_floor": bits & 2 == 2, "sprinting": bits & 4 == 4, "slot": bits >> 3 & 1, "action": mini(bits >> 4 & 7, PlayerState.Act.MELEE), "special_held": bits & 128 == 128}
+		var row := {"alive": bits & 1 == 1, "on_floor": bits & 2 == 2, "sprinting": bits & 4 == 4, "slot": bits >> 3 & 1, "action": mini(bits >> 4 & 7, PlayerState.Act.PLATE), "special_held": bits & 128 == 128}
 		row.position = Vector3(b.get_float(), b.get_float(), b.get_float())
 		row.velocity = Vector3(b.get_half(), b.get_half(), b.get_half())
 		for key: String in ["yaw", "pitch", "reload_left", "reload_total", "action_left", "action_total"]:

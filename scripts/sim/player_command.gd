@@ -18,6 +18,9 @@ var reload := false
 var slot := 0  ## which gun to hold: 0 rifle, 1 pistol
 var grenade := false  ## held down: pin out. Let go: thrown
 var special := false  ## the same for the smoke or flash grenade
+# The next two are for the tools of an operation, which is played alone, so they are not sent to others.
+var flash := false  ## the same for the flash of a full pouch
+var plate := false  ## pressed just now: fit an armor plate
 var melee := false
 var use := false  ## pressed just now: pick up, get in or out
 var reward := 0  ## calls in a reward just now: 1 + its Support.Kind
@@ -28,4 +31,4 @@ var life := 0  ## which of their lives this was meant for
 
 func to_dict() -> Dictionary:
 	return {"m": move, "y": yaw, "p": pitch, "f": fire, "a": aim, "s": sprint, "c": crouch, "z": prone, "j": jump, "h": jump_held, "l": slide, "r": reload,
-		"w": slot, "g": grenade, "e": special, "k": melee, "u": use, "o": reward}
+		"w": slot, "g": grenade, "e": special, "k": melee, "u": use, "o": reward, "b": flash, "t": plate}

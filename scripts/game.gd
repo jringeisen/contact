@@ -17,11 +17,13 @@ var armory := ArmoryScreen.new()
 var frame_info := FrameInfo.new()
 var tally: Tally  ## what this round does for the player's rank and badges; none on the live range
 var pace: Pace  ## how quickly fights come and end
+var operation: Operation  ## under way, also between its rounds; null while playing single rounds
 var session := Session.new()  ## the connection to others, when playing together
 var paused := false
 
 var _round: Node3D
 var _earned := 0  ## money made this round
+var _did := {}  ## and what counts for Supply in an operation, see Operation.worth
 var _menu_camera := Camera3D.new()
 var _menu_time := 0.0
 var _since_tune := 0.0
@@ -68,6 +70,17 @@ func _ready() -> void:
 	menu.play_pressed.connect(start_round)
 	menu.resume_pressed.connect(func() -> void: set_paused(false))
 	menu.quit_round_pressed.connect(leave_round)
+	menu.operation_on = func() -> bool: return operation != null
+	menu.operations.opened.connect(_open_operation)
+	menu.operations.closed.connect(_close_operation)
+	menu.operations.chosen.connect(func(id: String) -> void:
+		if not is_instance_valid(_building):
+			operation = Profile.start_operation(id)
+			start_round())
+	menu.operations.went.connect(func(road: String) -> void:
+		if not is_instance_valid(_building) and operation.go(road):
+			Profile.keep_operation()  # before the round, so that closing the game does not take it back
+			start_round())
 	leave_round()
 	if Updates.misplaced():
 		menu.show_move()
@@ -89,6 +102,8 @@ func _use_level(id: String) -> void:
 
 ## The level that the next round is played in.
 func _next_level() -> String:
+	if operation:
+		return operation.plan()[0]
 	return Levels.known(session.lobby.get("level", "") if session.active() and not session.hosting else Settings.level)
 
 
@@ -179,6 +194,9 @@ func start_round() -> void:
 		if session.hosting:
 			session.start_round()
 		return
+	if operation:
+		_begin(_operation_round())
+		return
 	var sides := [Settings.side, Sides.other(Settings.side)]
 	var roster := [{"name": "You", "team": 0, "bot": false, "guns": Profile.loadout()}]
 	var mode: String = Settings.kind()
@@ -186,10 +204,23 @@ func start_round() -> void:
 		roster = Royale.roster(roster, true, Settings.side)
 		sides = Royale.uniforms(Settings.side)
 	for team in 0 if mode in ["royale", "walk"] else 2:
-		var side: Dictionary = Sides.ALL[sides[team]]
-		for i in [Settings.teammates, Settings.enemies][team]:
-			roster.append({"name": side.names[i], "team": team, "bot": true, "guns": [[side.rifle, {}], ["glock", {}]]})
+		roster.append_array(Sides.squad(sides[team], team, [Settings.teammates, Settings.enemies][team]))
 	_begin({"salt": randi(), "level": Settings.level, "mode": mode, "sides": sides, "limit": Modes.limit(mode), "roster": roster, "you": 0})
+
+
+## Always six against six and bots of some skill, or an easy win would be worth as much. What is
+## bought with money for one round stays for other rounds; here Supply takes its place.
+func _operation_round() -> Dictionary:
+	var sides := [Settings.side, Sides.other(Settings.side)]
+	var guns := Profile.loadout()
+	guns[2].boosts = []
+	guns[2].tools = operation.tools.duplicate()
+	var foes := Sides.squad(sides[1], 1, Session.TEAM_SIZE)
+	Responses.arm(foes, operation.responses)
+	var mode: String = operation.plan()[1]
+	return {"salt": randi(), "level": operation.plan()[0], "mode": mode, "sides": sides, "limit": int(Operation.table().limits.get(mode, Modes.limit(mode))),
+			"skill": maxf(Settings.bot_skill, Operation.table().skill_at_least), "you": 0,
+			"roster": [{"name": "You", "team": 0, "bot": false, "guns": guns}] + Sides.squad(sides[0], 0, Session.TEAM_SIZE - 1) + foes}
 
 
 ## Sets up a round from its plan; see Session.start_round for what is in it.
@@ -223,6 +254,7 @@ func _begin(info: Dictionary) -> void:
 		effects.wet(level)
 
 	_earned = 0
+	_did = {"kills": 0, "assists": 0, "points": 0, "far": 0}
 	for r: Dictionary in info.roster:
 		current.add_soldier(r.name, r.team, r.bot, WeaponStats.from_table(r.guns[0][0], r.guns[0][1]), WeaponStats.from_table(r.guns[1][0], r.guns[1][1]))
 		if r.guns.size() > 2:
@@ -247,7 +279,8 @@ func _begin(info: Dictionary) -> void:
 			if brain:
 				current.brains[s] = brain
 			else:
-				_give_to_bot(s)
+				_give_to_bot(s, info.get("skill", Settings.bot_skill))
+				current.brains[s].orders = info.roster[s.state.id].get("orders", {})
 		var v := SoldierView.new()
 		v.setup(s, effects, current.sides[s.state.team], s.state.team != player.state.team)
 		current.killed.connect(v.on_killed)
@@ -278,7 +311,7 @@ func _begin(info: Dictionary) -> void:
 			Sfx.play_ui("throw", -8)
 		else:
 			Sfx.play_at("throw", g.global_position, -4, 18)
-		if g.thrower == player and Shop.throw_price(g.kind):
+		if g.thrower == player and Shop.throw_price(g.kind) and not player.has_tool("pouch"):
 			hud.spend(Shop.grenade(g.kind).name, Profile.pay_throw(g.kind))
 			_hand_over())  # there may be no money left for the next one
 	current.waded.connect(func(s: Soldier, loud: bool) -> void:
@@ -311,7 +344,11 @@ func _begin(info: Dictionary) -> void:
 	current.killed.connect(_on_killed)
 	current.assisted.connect(func(helper: Soldier, _victim: Soldier) -> void:
 		if helper == player:
-			_earn("Assist", "assist"))
+			_earn("Assist", "assist", "", true, false, "assists"))
+	if player.has_tool("plates"):
+		var plates := PlatesView.new()
+		plates.setup(current, player)
+		_round.add_child(plates)
 	air = AirView.new()
 	air.setup(current, player, input, effects)
 	_round.add_child(air)
@@ -338,6 +375,8 @@ func _begin(info: Dictionary) -> void:
 	_walking = info.mode == "walk"
 	if _walking:
 		hud.notice("N goes to the next place, F3 shows the frame rate")
+	if operation and operation.responses:
+		hud.alert("The enemy: %s" % " and ".join(operation.responses.map(func(id: String) -> String: return Operation.row("responses", id).name)), false)
 	_rehearse()
 	# What was paid for this round is used up, and must not be brought to the next one too.
 	Profile.use_boosts(player.kit.get("boosts", []))
@@ -396,8 +435,8 @@ func _cover_with(text: String) -> ColorRect:
 	return cover
 
 
-func _give_to_bot(s: Soldier) -> void:
-	var brain: BotBrain = RoyaleBrain.new(s, current, Settings.bot_skill) if current.royale else BotBrain.new(s, current, Settings.bot_skill)
+func _give_to_bot(s: Soldier, skill: float = Settings.bot_skill) -> void:
+	var brain: BotBrain = RoyaleBrain.new(s, current, skill) if current.royale else BotBrain.new(s, current, skill)
 	current.brains[s] = brain
 	s.damaged.connect(func(_a: float, from: Vector3) -> void: brain.hurt_from(from))
 
@@ -484,24 +523,30 @@ func _on_killed(victim: Soldier, killer: Soldier, headshot: bool, how: String) -
 		var what: String = {"grenade": "Blew up %s", "rocket": "Rocket hit %s", "melee": "Struck down %s", "airstrike": "Airstrike hit %s", "helicopter": "Helicopter hit %s", "minigun": "Gunned down %s", "shot_down": "Shot down %s", "car": "Ran over %s", "car_blast": "Blew up %s", "barrage": "Barrage hit %s"}.get(how, "Headshot on %s" if headshot else "Killed %s")
 		if level.indoors and how in Support.HOW:
 			what = Support.cause(how, true).capitalize().replace(" D", " d").replace(" B", " b") + " hit %s"
-		_earn(what % victim.state.name, "kill", "headshot_bonus" if headshot else "", how in ["shot", "rocket"], how == "rocket")
+		if how == "shot" and victim.global_position.distance_to(player.global_position) >= Operation.table().far_m:
+			_did.far += 1
+		_earn(what % victim.state.name, "kill", "headshot_bonus" if headshot else "", how in ["shot", "rocket"], how == "rocket", "kills")
 
 
 func _on_point_changed(p: ControlPoint, team: int, by: Array) -> void:
 	if team == player.state.team and player in by:
-		_earn("Took %s" % p.letter(), "objective")
+		_earn("Took %s" % p.letter(), "objective", "", true, false, "points")
 
 
 ## Pays the player from the table and gives the same event's XP to the gun in hand,
 ## unless the gun had no part in it.
-func _earn(what: String, event: String, bonus := "", gun_did_it := true, by_rocket := false) -> void:
+func _earn(what: String, event: String, bonus := "", gun_did_it := true, by_rocket := false, did := "") -> void:
 	if current.practice:
 		return
+	var supply := 0
+	if operation and did:
+		_did[did] += 1
+		supply = int(Operation.table().supply[did.trim_suffix("s")])
 	var pay: Dictionary = Armory.table().shop.earn
 	var learn: Dictionary = Armory.table().weapon_xp
 	var cash := int(pay.get(event, 0) + pay.get(bonus, 0))
 	_earned += cash
-	hud.award(what, cash)
+	hud.award(what, cash, supply)
 	var gun := player.weapon
 	if by_rocket and player.guns[1].rocket:  # it may have been put away while the rocket flew
 		gun = player.guns[1]
@@ -511,6 +556,8 @@ func _earn(what: String, event: String, bonus := "", gun_did_it := true, by_rock
 
 func _on_finished(winner: int) -> void:
 	input.enabled = false
+	if operation and operation.finish(winner == player.state.team, _did):
+		Profile.keep_operation()
 	_earn("Round finished", "match_complete", "match_won_bonus" if winner == player.state.team else "")
 	await get_tree().create_timer(1.6).timeout
 	if current == null or not current.over:
@@ -565,6 +612,13 @@ func _hand_over() -> void:
 
 
 func leave_round() -> void:
+	if operation:
+		var left := operation.in_round()
+		if operation.finish(false, {}, true):
+			Profile.keep_operation()
+		_to_menu()
+		menu.operations.show_operation(operation, left)
+		return
 	if session.hosting:
 		_to_menu()
 		session.close_round()
@@ -574,6 +628,20 @@ func leave_round() -> void:
 	else:
 		_to_menu()
 		menu.show_start()
+
+
+## Carries on with the one under way, or shows which there are.
+func _open_operation() -> void:
+	var lost := Profile.pick_up_operation()
+	operation = Profile.operation
+	_prepare_level()
+	menu.operations.show_operation(operation, lost)
+
+
+func _close_operation() -> void:
+	operation = null
+	_to_menu()
+	menu.show_start()
 
 
 func _to_menu() -> void:

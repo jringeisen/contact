@@ -5,12 +5,16 @@ extends RefCounted
 
 const VIEW_RANGE := 75.0
 const VIEW_COS := 0.34  ## about 70 degrees either side
+const PERCHED_LONGER := 3.0  ## how much more time a marksman spends in one place
 const SEES_AGAIN := .5  ## seconds of a flash still to wear off when it can make people out again
 
 var me: Soldier
 var game: Match
 var skill := 0.5  ## 0 easy .. 1 hard
 var view_range := VIEW_RANGE
+## What an operation's enemy does differently, see Responses: "flank" is how often it goes round, "closes_to" how near it
+## wants to be, and "perched" keeps it on high places.
+var orders := {}
 
 var _yaw := 0.0
 var _pitch := 0.0
@@ -141,6 +145,8 @@ func command(delta: float) -> PlayerCommand:
 		_hide(c, delta)
 	elif _smoked > 0.0 and not _visible:
 		_fire_into_smoke(c, delta)
+	elif _visible and orders.has("closes_to") and me.global_position.distance_to(_target.global_position) > orders.closes_to + 11.0:
+		_close_in(c, delta)
 	elif _visible and _pressing():
 		_press_on(c, delta)
 	elif _visible:
@@ -405,7 +411,11 @@ func _fight(c: PlayerCommand, delta: float) -> void:
 		if dist < 16.0 and _rng.randf() < Tuning.rounds().bot_move_chance * skill:
 			c.jump = true
 	c.crouch = _crouch or (_watch > 0.0 and me.state.health < 60.0)
-	c.move = Vector2(_strafe, 0.6 if dist > 30.0 else (-0.5 if dist < 5.0 else 0.0))
+	var near: float = orders.get("closes_to", 30.0)
+	c.move = Vector2(_strafe, (1.0 if orders.has("closes_to") else 0.6) if dist > near else (-0.5 if dist < minf(5.0, near * .5) else 0.0))
+	if _on_perch():  # it stays there, and must not step off
+		c.move = Vector2.ZERO
+		c.jump = false
 	if _needed_here():  # shoots without walking off
 		c.move = _towards(_post.at) if Vector2(me.global_position.x - _post.at.x, me.global_position.z - _post.at.z).length() > _post.reach - 1.2 else Vector2(_strafe, 0.0)
 	_path.clear()
@@ -728,6 +738,8 @@ func _needed_here() -> bool:
 
 ## Whether to go on to its point rather than stop for the enemy in sight.
 func _pressing() -> bool:
+	if _target.global_position.distance_to(me.global_position) > 12.0 and _path_i < _path.size() and orders.has("perched") and not _on_perch():
+		return true  # up to its place first
 	return _press and _post != null and _path_i < _path.size() and not _post.inside(me.global_position) \
 			and me.global_position.distance_to(_target.global_position) > 12.0
 
@@ -744,6 +756,18 @@ func _press_on(c: PlayerCommand, delta: float) -> void:
 	_shoot(c, delta)
 	var local := Basis(Vector3.UP, _yaw).inverse() * way
 	c.move = Vector2(local.x, -local.z)
+
+
+## Too far off for its gun: runs round, out of their sight if there is such a way.
+func _close_in(c: PlayerCommand, delta: float) -> void:
+	_repath -= delta
+	if _path_i >= _path.size() or _repath <= 0.0:
+		if _flank == Vector3.INF:
+			_flank = _way_round()
+		_go_to(_flank if _flank != Vector3.INF else _target.global_position)
+		_flank_considered = true
+		_repath = 2.0
+	_follow(c, delta, true)
 
 
 ## The keys that lead to a place, whichever way it faces.
@@ -858,7 +882,7 @@ func _answer_height() -> Vector3:
 
 func _choose_destination() -> void:
 	if _lookout != Vector3.INF and me.global_position.distance_to(_lookout) < 1.5 and _watch <= 0.0:
-		_watch = Tuning.rounds().bot_lookout_time * _rng.randf_range(.6, 1.4)
+		_watch = Tuning.rounds().bot_lookout_time * _rng.randf_range(.6, 1.4) * (PERCHED_LONGER if orders.has("perched") else 1.0)
 		_path.clear()
 		return
 	_repath = _rng.randf_range(6.0, 12.0)
@@ -872,11 +896,15 @@ func _choose_destination() -> void:
 	if _survey and _wants_ride():
 		_flank = Vector3.INF
 		goal = _ride_to
+	elif _survey and orders.has("perched") and _to_perch():
+		_flank = Vector3.INF
+		goal = _lookout
+		_repath = 25.0
 	elif _lost_for < 6.0 and _worth_chasing():
 		goal = _last_known
 		if not _flank_considered:
 			_flank_considered = true
-			if _rng.randf() < Tuning.rounds().bot_flank_chance:
+			if _rng.randf() < orders.get("flank", Tuning.rounds().bot_flank_chance):
 				_flank = _way_round()
 		if _flank != Vector3.INF:
 			goal = _flank
@@ -939,6 +967,27 @@ func _wants_lookout() -> bool:
 	if game.soldiers.any(func(s: Soldier) -> bool: return s != me and s.state.team == me.state.team and s.state.alive and s.global_position.distance_to(at) < 8.0):
 		return false
 	_lookout = at
+	return true
+
+
+## Whether it is a marksman in the place it chose.
+func _on_perch() -> bool:
+	return orders.has("perched") and _lookout != Vector3.INF and me.global_position.distance_to(_lookout) < 1.6
+
+
+## A marksman's next high place, not one that another of them has.
+func _to_perch() -> bool:
+	if _lookout != Vector3.INF and _rng.randf() < .96:  # now and then there is no way up, so not for ever
+		return true
+	_lookout = Vector3.INF
+	var all: Array = Array(game.level.lookouts) if game.level.lookouts else _survey.roofs
+	var free := all.filter(func(at: Vector3) -> bool:
+		return not game.soldiers.any(func(s: Soldier) -> bool:
+			var other = game.brains.get(s)
+			return s != me and s.state.team == me.state.team and other is BotBrain and other.orders.has("perched") and other._lookout.distance_to(at) < 6.0))
+	if free.is_empty():
+		return false
+	_lookout = free[_rng.randi() % free.size()]
 	return true
 
 

@@ -158,8 +158,8 @@ func notice(what: String) -> void:
 	_notice_age = 0.0
 
 
-func award(what: String, cash: int) -> void:
-	_awards.push_front([what, cash, 0.0])
+func award(what: String, cash: int, supply := 0) -> void:
+	_awards.push_front([what + ("   +%d Supply" % supply if supply else ""), cash, 0.0])
 	_awards.resize(mini(_awards.size(), 4))
 
 
@@ -358,6 +358,7 @@ func _draw() -> void:
 		_draw_fuse(c, st)
 		_draw_grenades(c)
 		_draw_ammo(st)
+		_draw_plates(st)
 		_draw_energy(c, st)
 		_draw_falling(c)
 		if input.choosing_strike:
@@ -705,10 +706,26 @@ func _draw_ammo(st: PlayerState) -> void:
 func _draw_grenade_row(st: PlayerState, p: Vector2) -> void:
 	for i in st.grenades:
 		_grenade_icon(p + Vector2(-8 - i * 26, -106), 8, Color(INK, .9))
-	if st.specials:
-		var at := p + Vector2(-8 - st.grenades * 26 - 10, -106)
-		_can_icon(at, 8, Color(INK, .9), soldier.special_kind() == "flash")
-		_text(at + Vector2(-16, 7), "Q", 15, Color(INK, .7), HORIZONTAL_ALIGNMENT_RIGHT, true)
+	var at := p + Vector2(-8 - st.grenades * 26 - 10, -106)
+	for one: Array in [[st.specials, soldier.special_kind() == "flash", "special"], [st.flashes, true, "use"]]:
+		if one[0]:
+			var key := KeyBindings.short(one[2])
+			_can_icon(at, 8, Color(INK, .9), one[1])
+			_text(at + Vector2(-16, 7), key, 15, Color(INK, .7), HORIZONTAL_ALIGNMENT_RIGHT, true)
+			at.x -= 46 + _bold.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+
+
+## The plates fitted, and those still carried with the key that fits one.
+func _draw_plates(st: PlayerState) -> void:
+	if not soldier.has_tool("plates"):
+		return
+	var at := Vector2(56, size.y - 116)  # above the health
+	for i in 2:
+		var share := clampf(st.armor / Royale.PLATE - i, 0, 1)
+		draw_rect(Rect2(at + Vector2(i * 92, 0), Vector2(88, 7)), SHADE)
+		draw_rect(Rect2(at + Vector2(i * 92, 0), Vector2(88 * share, 7)), RoyaleHud.STEEL)
+	var held := "%d plate%s" % [st.plates, "" if st.plates == 1 else "s"] if st.plates else "No plates.  Take them from enemies you drop"
+	_text(at + Vector2(0, -12), "%s   %s" % [KeyBindings.key("plate"), held] if soldier.can_fit() else held, 18, INK if soldier.can_fit() else Color(INK, .7))
 
 
 ## Energy left for thrusting; hidden while it is full.

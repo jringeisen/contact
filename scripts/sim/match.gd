@@ -27,10 +27,16 @@ signal rocket_ended(rocket: Rocket, how: Rocket.End, normal: Vector3)
 signal waded(soldier: Soldier, loud: bool)  ## a stride through water, or a jump into it
 signal car_moved(c: Car)  ## left somewhere, or hurt
 signal car_wrecked(c: Car)
+signal plate_dropped(plate: Array)  ## a row of `plates`
+signal plate_taken(plate: Array, by: Soldier)  ## by nobody when its time was up
 signal ticked  ## after everyone has moved
 
 const STRIDE := 1.3  ## metres waded for each splash
 const WADE_QUIET := 1.7  ## m/s through water that nobody hears
+
+const PLATES := 2  ## of armor that someone with that tool of an operation has in each life, and can carry
+const PLATE_LIES := 25  ## seconds that one from a fallen enemy can be taken
+const PLATE_REACH := 1.4
 
 const REMEMBER := 24  ## ticks of past positions kept, so .4 s of delay is made up for
 
@@ -42,6 +48,7 @@ var smokes: Array[Smoke] = []
 var rockets: Array[Rocket] = []  ## in the air
 var supports: Array[Support] = []  ## called in and not over yet
 var falling: Array = []  ## Support.Falling
+var plates: Array = []  ## of fallen enemies: [where, the tick it is gone, who may take it]
 var score := [0, 0]
 var points: Array[ControlPoint] = []  ## to capture; none when kills score
 var royale: Royale  ## the rules of Closing Ground, in that mode
@@ -79,6 +86,8 @@ func outfit(s: Soldier, kit: Dictionary) -> void:
 		var extra: Dictionary = Shop.boost(id).get("rewards", {})
 		for kind: String in extra:
 			s.state.rewards[int(kind)] += int(extra[kind])
+	if s.has_tool("airstrike"):
+		s.state.rewards[Support.Kind.AIRSTRIKE] += 1
 
 
 ## What of a kit counts here: on the live range nothing that is paid for each time.
@@ -199,6 +208,7 @@ func _step(delta: float) -> void:
 		royale.step(delta)
 		if over:
 			return
+	_step_plates()
 	if points:
 		_step_points(delta)
 		if over:
@@ -224,6 +234,26 @@ func _step(delta: float) -> void:
 			grenades.erase(g)
 			go_off(g.kind, g.global_position, g.thrower)
 			g.queue_free()
+
+
+## An enemy they drop leaves a plate for someone who fits their own.
+func _leave_plate(victim: Soldier, by: Soldier) -> void:
+	var from := victim.feet() + Vector3.UP * .5
+	var down := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * 12.0, Soldier.LAYER_WORLD))
+	if down:
+		plates.append([down.position, tick + PLATE_LIES * 60, by])
+		plate_dropped.emit(plates[-1])
+
+
+func _step_plates() -> void:
+	for p: Array in plates.duplicate():
+		var by: Soldier = p[2]
+		var near: bool = by.state.on_foot() and by.state.plates < PLATES and by.feet().distance_to(p[0]) < PLATE_REACH
+		if near:
+			by.state.plates += 1
+		if near or tick >= p[1]:
+			plates.erase(p)
+			plate_taken.emit(p, by if near else null)
 
 
 func _step_points(delta: float) -> void:
@@ -569,6 +599,8 @@ func apply_damage(victim: Soldier, attacker: Soldier, amount: float, headshot: b
 				score[attacker.state.team] += 1
 		victim.state.streak = 0
 		killed.emit(victim, attacker, headshot, how)
+		if not own and attacker.has_tool("plates"):
+			_leave_plate(victim, attacker)
 		if not own and royale == null and not practice:
 			_count_streak(attacker, how)
 		for id: int in hurt_by:
