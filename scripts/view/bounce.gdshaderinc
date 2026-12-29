@@ -4,6 +4,7 @@ uniform sampler3D bounce : filter_linear, repeat_disable;  // six blocks along x
 uniform vec3 area_from;
 uniform vec3 area_size = vec3(0.001);
 uniform vec3 cells = vec3(1.0);
+global uniform float lightning;  // 0 to 1, from scripts/level/storm.gd: light from the whole sky, so that the shade is no hiding place
 
 // Light from one of the six directions, at a place given in 0..1 of the volume.
 vec3 from_side(vec3 at, float side) {
@@ -26,7 +27,7 @@ vec3 light_at(vec3 place, vec3 off, vec3 n) {
 	if (share.z > 0.002) {
 		light += from_side(at, n.z > 0.0 ? 4.0 : 5.0) * share.z;
 	}
-	return light;
+	return light * (1.0 + 4.0 * lightning * smoothstep(-0.5, 0.0, place.y));  // none of it below deck
 }
 
 // 1 where the volume holds, fading to 0 at its edge.

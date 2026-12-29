@@ -24,6 +24,13 @@ common/physics_ticks_per_second=60
 common/physics_interpolation=true
 3d/physics_engine="Jolt Physics"
 
+[shader_globals]
+
+lightning={
+"type": "float",
+"value": 0.0
+}
+
 [rendering]
 
 renderer/rendering_method.x86_64="gl_compatibility"

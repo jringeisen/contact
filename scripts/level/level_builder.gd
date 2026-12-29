@@ -8,11 +8,13 @@ const SURFACE_KIND := {"paint": "metal", "metal": "metal", "wood": "wood", "grav
 var root: Node3D
 var casts := true  ## whether the next pieces cast a shadow; turn off for flat trim on something that does
 var scanned: ScannedArea  ## draws the pieces with photographed surfaces, if set
+var region := 0.0  ## metres; if set, each square of this size gets meshes of its own, above and below the ground. For a level with many lamps: Intel Macs light a mesh with eight at most.
 var wear: Wear  ## told of every box, if set, to lay cracks and stains on
 var _tools := {}
 var _trim := {}  ## the same, for pieces that cast none
 var _shades := {}  ## seen by nothing but the sun
 var _bodies := {}
+var _here := Vector3i.ZERO  ## the square of the piece being added
 var _axis := 0  ## world axis the current face looks along
 
 
@@ -28,12 +30,18 @@ func _tool(mat: Material, from_above := false) -> SurfaceTool:
 
 
 func _tool_in(tools: Dictionary, mat: Material) -> SurfaceTool:
-	if not tools.has(mat):
+	var key := [mat, _here]
+	if not tools.has(key):
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		st.set_material(mat)
-		tools[mat] = st
-	return tools[mat]
+		tools[key] = st
+	return tools[key]
+
+
+func _go_to(at: Vector3) -> void:
+	if region > 0:
+		_here = Vector3i(floori(at.x / region), 0 if at.y > -.25 else -1, floori(at.z / region))
 
 
 func body(kind: String) -> StaticBody3D:
@@ -54,6 +62,7 @@ func _kind(mat: Material) -> String:
 
 ## A box centred on xf.
 func box(mat: Material, xf: Transform3D, size: Vector3, collide := true) -> void:
+	_go_to(xf.origin)
 	_box(_tool(mat), xf, size, _tool(mat, true))
 	if wear:
 		wear.box(mat.get_meta("set", ""), xf, size)
@@ -63,6 +72,7 @@ func box(mat: Material, xf: Transform3D, size: Vector3, collide := true) -> void
 
 ## The shadow of a box, without the box: a cheap stand-in for something round drawn with `casts` off.
 func shade(mat: Material, xf: Transform3D, size: Vector3) -> void:
+	_go_to(xf.origin)
 	_box(_tool_in(_shades, mat), xf, size)
 
 
@@ -137,6 +147,7 @@ func mesh(mat: Material, m: Mesh, xf: Transform3D) -> void:
 	var arrays := m.surface_get_arrays(0)
 	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	_go_to(xf.origin)
 	var st := _tool(mat)
 	var order = arrays[Mesh.ARRAY_INDEX]
 	if order == null or order.is_empty():
@@ -200,10 +211,11 @@ func finish() -> void:
 
 
 func _emit(tools: Dictionary, shadow: GeometryInstance3D.ShadowCastingSetting) -> void:
-	for mat: Material in tools:
+	for key: Array in tools:
+		var mat: Material = key[0]
 		var mi := MeshInstance3D.new()
 		mi.cast_shadow = shadow
-		var st: SurfaceTool = tools[mat]
+		var st: SurfaceTool = tools[key]
 		st.index()
 		if mat is StandardMaterial3D and mat.uv1_triplanar:
 			mat = mat.duplicate()

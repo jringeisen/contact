@@ -101,8 +101,20 @@ Z lies down and gets up again; C goes from lying to crouching; Space and Shift g
 - `LEVEL=<id>` before a test runs it there. `flow`, `map`, `bench`, `perf`, `enemies.tscn -- ways high`, `streaks.tscn -- worth 14` and `together.py` suit any level; the others stand soldiers at places in Kestrel Yard. `levels` goes back and forth between all of them.
 - To see a place as a player does: `res://tests/shots.tscn -- <folder> at=<name>:<x>,<y>,<z>,<yaw>,<pitch>`, with `--fixed-fps 60`.
 - For small round things such as sandbags, turn `casts` off and add a `shade`, a box that only casts the shadow. They cost far less that way.
+- A level with a floor below the ground sets `low`. One with many lamps sets `b.region`, or Intel Macs show only eight of them on each material.
+- `sight` and `hush` say how far people are made out and how far sounds carry at a tick, and `step_reach` how far bots hear running feet. `begin` is told of each new round. All of them may only depend on the tick and `Match.salt`, which every computer in a round shares, so nothing has to be sent.
 
 Only one level exists at a time. `Game._use_level` swaps it, behind the menu when one is picked. When playing together the host picks, and everyone else's game builds the same one.
+
+### The storm on Deadweight
+
+`Storm` (`scripts/level/storm.gd`) is the lightning, thunder, rain and sea of the cargo ship.
+
+- `strike_at` works out every strike of a round from `Match.salt`, 12 to 24 seconds apart, so all computers see and hear each at the same tick. Nearer ones thunder sooner. A strike flickers twice, at most three flashes in any second.
+- Between strikes bots make people out up to `dim` metres on deck; in a flash, as far as anywhere. Thunder lets sounds carry only a fifth as far for bots, and quiets the steps of others for the player.
+- The global shader value `lightning` lights the shade too (`bounce.gdshaderinc`), but nothing below deck.
+- The ship stays level and the sea and sky roll. Rain falls round the camera, only where a map of what is overhead says it is open.
+- `godot --headless --fixed-fps 60 --path . res://tests/storm.tscn` checks it. With a folder and places after `--`, it takes pictures between strikes and in one.
 
 ## Realistic surfaces
 

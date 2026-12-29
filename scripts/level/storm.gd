@@ -47,6 +47,10 @@ func setup(level: Level) -> void:
 	_across = Vector2i((level.half * 2 / CELL).round())
 
 
+func _exit_tree() -> void:
+	RenderingServer.global_shader_parameter_set("lightning", 0.0)  # the next level has no storm
+
+
 func begin(m: Match) -> void:
 	_match = m
 	_salt = m.salt
@@ -201,6 +205,7 @@ func _process(delta: float) -> void:
 		_level.sun.light_energy = DUSK + BRIGHT * bright
 		_level.environment.background_energy_multiplier = 1.0 + 2.2 * bright
 		_level.environment.fog_light_energy = 1.0 + 1.3 * bright
+		RenderingServer.global_shader_parameter_set("lightning", bright)
 		_water.set_shader_parameter("flash", bright)
 		for m in _drawn:
 			m.set_shader_parameter("flash", bright)

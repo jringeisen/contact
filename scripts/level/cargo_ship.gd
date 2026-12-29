@@ -49,6 +49,7 @@ func _surfaces() -> void:
 
 func _build() -> void:
 	_rng.seed = 9
+	b.region = 26.0
 	_white = _paint(WHITE)
 	_green = _paint(Color(.34, .46, .38))
 	_plate = _paint(Color(.24, .26, .27))
@@ -100,7 +101,13 @@ func _slab(mat: Material, x0: float, x1: float, z0: float, z1: float, top: float
 		row.sort_custom(func(p: Array, q: Array) -> bool: return p[0] < q[0])
 		for h: Array in row + [[x1, x1]]:
 			if h[0] - x > .01:
-				b.box(mat, _at((x + h[0]) / 2, top - thick / 2, middle), Vector3(h[0] - x, thick, cuts[i + 1] - cuts[i]))
+				var wide: float = cuts[i + 1] - cuts[i]
+				b.solid(b._kind(mat), _at((x + h[0]) / 2, top - thick / 2, middle), Vector3(h[0] - x, thick, wide))
+				var from := x
+				while h[0] - from > .01:  # drawn in pieces, one for each region
+					var to := minf(h[0], (floorf(from / b.region + .001) + 1) * b.region)
+					b.box(mat, _at((from + to) / 2, top - thick / 2, middle), Vector3(to - from, thick, wide), false)
+					from = to
 			x = h[1]
 
 
