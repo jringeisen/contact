@@ -97,6 +97,11 @@ func clear_strip() -> Array:
 	for x in range(-44, 25):
 		for z in range(maxi(-28, int(-game.level.half.y) + 3), mini(29, int(game.level.half.y) - 2)):
 			tries.append([Vector3(x, .05, z), Vector3(x + 20, .05, z)])
+	if game.level.indoors:  # along the ends, where no door comes between
+		tries.clear()
+		for x in range(62, 80):
+			for z in range(-25, 5):
+				tries.append([Vector3(x * .5, .05, z), Vector3(x * .5, .05, z + 20)])
 	for pair: Array in tries:
 		var along: Vector3 = (pair[1] - pair[0]).normalized()
 		var side := along.cross(Vector3.UP)
@@ -498,6 +503,8 @@ func join(args: PackedStringArray) -> void:
 	await hear("walk")
 	check(await until(func() -> bool: return me.global_position.distance_to(long_walk()) < .5), "is put where the host says")
 	await wait(.5)
+	if game.level.doors:
+		check(game.level._last > 0.0 and absf(game.level._last - r.now()) < 3.0, "doors stand as the host's clock says (%.1f ticks off)" % (game.level._last - r.now()))
 	var before := r.corrections
 	var from := me.global_position
 	var used := {}

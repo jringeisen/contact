@@ -7,6 +7,8 @@ const PLACES := {"yard": [Vector3(-24.5, .05, 14), -PI / 2 - .5], "rail": [Vecto
 		"corner": [Vector3(-34, .05, 13), -PI / 2 - .7], "wall": [Vector3(-36, .05, 26), -PI / 2 - .4]}
 const ABOARD := {"deck": [Vector3(-40.5, .05, 0), -PI / 2], "side": [Vector3(-47, .05, 16.5), -PI / 2 + .1],
 		"house": [Vector3(-7, .05, 1), -PI / 2], "engines": [Vector3(-8.5, -3.95, 0), -PI / 2], "hold": [Vector3(-26, -3.95, 9), 0.0]}
+const INDOORS := {"hall": [Vector3(-11.6, .05, 4.5), -PI / 2 + .1], "bridge": [Vector3(-9.5, 4.3, 0), -PI / 2], "tunnel": [Vector3(-29, .05, .3), -PI / 2],
+		"servers": [Vector3(-27, .05, -26), -PI / 2 - .5 + 1.0], "pumps": [Vector3(-2, .05, 15.5), PI / 2 + 2.2]}
 
 var game: Game
 
@@ -45,7 +47,7 @@ func _ready() -> void:
 				game.current.brains[s] = Still.new()
 				s.spawn(Vector3(-16 + i * 1.5, .05, 12 + (i % 3)), 1.0)
 				i += 1
-		var places := ABOARD if Settings.level == "ship" else PLACES
+		var places := INDOORS if game.level.indoors else ABOARD if game.level.id == "ship" else PLACES
 		for place: String in places:
 			if only and place not in only:
 				continue

@@ -62,7 +62,7 @@ func _dump(folder: String) -> void:
 	var lamps := []  # those that never move or flicker are the level's own children
 	for node in level.get_children():
 		var lamp := node as Light3D
-		if lamp is OmniLight3D or lamp is SpotLight3D:
+		if (lamp is OmniLight3D or lamp is SpotLight3D) and not lamp.is_in_group("alarm"):  # an alarm is mostly off
 			var c := lamp.light_color.srgb_to_linear() * lamp.light_energy
 			var at := lamp.position
 			var ahead := -lamp.basis.z
@@ -71,6 +71,11 @@ func _dump(folder: String) -> void:
 				"angle": deg_to_rad(lamp.spot_angle) if lamp is SpotLight3D else 0.0})
 	for lamp: Dictionary in level.baked_lamps:
 		lamps.append(lamp.merged({"direct": true}))
+	for l: Array in level.lamps:  # shine only in the baked light: [place, colour, how far]
+		var bright := maxf(1.0, maxf(l[1].r, maxf(l[1].g, l[1].b)))
+		var c: Color = (l[1] / bright).srgb_to_linear() * bright
+		lamps.append({"at": [l[0].x, l[0].y, l[0].z], "colour": [c.r, c.g, c.b],
+			"range": l[2], "ahead": [0, -1, 0], "angle": 0.0, "whole": true})
 	FileAccess.open(folder + "/level.json", FileAccess.WRITE).store_string(JSON.stringify({
 		"sun": [sun.r, sun.g, sun.b], "to_sun": [to.x, to.y, to.z],
 		"from": [area.position.x, area.position.y, area.position.z], "size": [area.size.x, area.size.y, area.size.z],

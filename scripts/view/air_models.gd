@@ -245,3 +245,83 @@ static func bomb(shell := false) -> Node3D:
 			Parts.add(root, Parts.block(Vector3(.62, .02, .32), .004), skin, Vector3(0, 0, l * .85), Vector3(0, 0, PI / 4 + PI / 2 * k))
 	Parts.merge(root)
 	return root
+
+
+## A quadcopter with a charge under it, half a metre across. `rotors` holds four nodes to spin about y.
+static func drone(size := 1.0) -> Node3D:
+	var root := Node3D.new()
+	var body := Node3D.new()
+	root.add_child(body)
+	var paint := _coat(PAINT)
+	var dark := _coat(DARK)
+	Parts.add(body, hull([[-.17, 0, .01, .01, 2.5], [-.15, 0, .05, .03, 2.8], [-.05, .005, .075, .045, 3.2], [.10, .005, .07, .045, 3.2], [.16, 0, .03, .02, 2.5]], 16), paint)
+	Parts.add(body, Parts.ball(.028), dark, Vector3(0, -.03, -.15))
+	Parts.tube(body, dark, .035, .22, Vector3(0, -.075, 0), true, 12)
+	var haze := StandardMaterial3D.new()
+	haze.albedo_color = Color(.1, .1, .1, .22)
+	haze.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	haze.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	haze.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var rotors := Node3D.new()
+	rotors.name = "rotors"
+	root.add_child(rotors)
+	for x: float in [-1.0, 1.0]:
+		for z: float in [-1.0, 1.0]:
+			Parts.add(body, Parts.block(Vector3(.022, .018, .26), .004), dark, Vector3(x * .10, .01, z * .10), Vector3(0, atan2(x, z), 0))
+			var r := Node3D.new()
+			r.position = Vector3(x * .19, .045, z * .19)
+			rotors.add_child(r)
+			Parts.add(r, Parts.block(Vector3(.22, .004, .018), .001), dark)
+			Parts.add(r, Parts.disc(.115, 18), haze, Vector3.ZERO, Vector3(-PI / 2, 0, 0), false)
+	Parts.merge(body)
+	Parts.add(root, Parts.ball(.012), Materials.glow(Color(1, .1, .05), 6), Vector3(0, .03, .16), Vector3.ZERO, false)
+	root.scale = Vector3.ONE * size
+	return root
+
+
+## The same in large, two metres across, with a minigun under it: what a helicopter is outdoors.
+static func gun_drone(gunner := false) -> Node3D:
+	var root := Node3D.new()
+	var body := Node3D.new()
+	root.add_child(body)
+	var paint := _coat(PAINT)
+	var dark := _coat(DARK)
+	Parts.add(body, hull([[-.72, -.05, .02, .02, 2.5], [-.66, -.04, .20, .10, 2.8], [-.35, 0, .34, .19, 3.4], [.35, 0, .34, .19, 3.4], [.62, 0, .22, .12, 3], [.70, 0, .02, .02, 2.5]], 20), paint)
+	Parts.add(body, Parts.ball(.10), dark, Vector3(0, -.10, -.62))
+	var mast := Node3D.new()  # hidden from whoever looks along the gun
+	mast.name = "mast"
+	root.add_child(mast)
+	Parts.tube(mast, dark, .06, .40, Vector3(0, -.40, -.2), true, 14).rotation = Vector3.ZERO
+	var haze := StandardMaterial3D.new()
+	haze.albedo_color = Color(.08, .08, .08, .18)
+	haze.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	haze.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	haze.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var rotors := Node3D.new()
+	rotors.name = "rotors"
+	root.add_child(rotors)
+	for x: float in [-1.0, 1.0]:
+		for z: float in [-1.0, 1.0]:
+			var hub := Vector3(x * .78, .10, z * .70)
+			Parts.add(body, Parts.block(Vector3(.07, .06, .95), .01), dark, Vector3(x * .42, .04, z * .38), Vector3(0, atan2(x * .78, z * .70), 0))
+			var guard := TorusMesh.new()
+			guard.inner_radius = .43
+			guard.outer_radius = .47
+			guard.rings = 28
+			guard.ring_segments = 6
+			Parts.add(body, guard, dark, hub)
+			var r := Node3D.new()
+			r.position = hub
+			rotors.add_child(r)
+			Parts.add(r, Parts.block(Vector3(.82, .012, .06), .003), dark)
+			Parts.add(r, Parts.disc(.42, 28), haze, Vector3.ZERO, Vector3(-PI / 2, 0, 0), false)
+	if not gunner:
+		Parts.tube(body, dark, .045, .7, Vector3(0, -.62, -.4), true, 12)
+	Parts.merge(body)
+	Parts.add(root, Parts.ball(.03), Materials.glow(Color(1, .1, .05), 6), Vector3(0, .18, .5), Vector3.ZERO, false)
+	if gunner:
+		var gun := minigun()
+		gun.name = "minigun"
+		gun.transform = Transform3D(Basis(Vector3.UP, -PI / 2), Support.DRONE_MOUNT)
+		root.add_child(gun)
+	return root

@@ -10,6 +10,7 @@ const ALL := {
 	"nightjar": {"name": "Nightjar Junction", "about": "Night rail yard with a train running through", "script": preload("res://scripts/level/night_yard.gd")},
 	"ship": {"name": "Deadweight", "about": "Container ship in a thunderstorm", "script": preload("res://scripts/level/cargo_ship.gd")},
 	"highline": {"name": "Highline", "about": "Cable-car station in the snow", "script": preload("res://scripts/level/highline.gd")},
+	"silo": {"name": "Blackwell", "about": "Missile silo with moving blast doors", "script": preload("res://scripts/level/silo.gd")},
 }
 
 

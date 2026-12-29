@@ -255,6 +255,8 @@ func _physics_process(delta: float) -> void:
 	falling = falling.filter(func(f: Support.Falling) -> bool: return f.lands > _view)
 	if over:
 		return
+	if _view >= 0.0:
+		level.keep_time(_view)
 	me.state.respawn_in = maxf(0.0, me.state.respawn_in - delta)
 	var brain = brains.get(me)
 	if brain == null or _news.is_empty():

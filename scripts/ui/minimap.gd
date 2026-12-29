@@ -169,6 +169,13 @@ func _draw() -> void:
 				shape.append(c + place(at + Vector3(carrier.size.x * corner.x, 0, carrier.size.y * corner.y) / 2))
 			for part in Geometry2D.intersect_polygons(shape, rim):
 				draw_colored_polygon(part, Color(Hud.INK, .35))
+	for d: BlastDoor in game.level.doors if is_instance_valid(game.level) else []:
+		var across := d.global_basis.x * d.wide / 2
+		var p := place(d.global_position - across)
+		var q := place(d.global_position + across)
+		if maxf(p.length(), q.length()) < RADIUS - 3:
+			draw_line(c + p, c + q, Color(0, 0, 0, .7), 7.5, true)
+			draw_line(c + p, c + q, d.colour, 4.5, true)
 	for g in game.grenades:
 		if g.kind != "frag":
 			continue

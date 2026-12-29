@@ -131,3 +131,31 @@ a = t(long)
 hum = sum(g * np.sin(2 * np.pi * f * a + p) for f, g, p in ((46, .8, 0), (92, .5, 1), (138, .3, 2), (231, .22, .3), (462, .10, 1.2), (693, .05, .4)))
 roll = band(np.tile(rng.standard_normal(len(a)), 3), 90, 1400)[len(a):2 * len(a)]
 save("cable", (hum * (1 + .12 * np.sin(2 * np.pi * 3 * a)) + 1.1 * roll / np.abs(roll).max() * (1 + .35 * np.sin(2 * np.pi * 6 * a))), .5, 0)
+
+
+# the missile silo: blast doors, their alarm, the last seconds of the countdown, and drones
+rng = np.random.default_rng(23)
+
+
+def hum(a, *parts):
+    return sum(g * np.sin(2 * np.pi * f * a + k) for k, (f, g) in enumerate(parts))
+
+
+for name, d, up in (("door_up", 2.3, 1), ("door_down", 3.1, -1)):
+    a = t(d)
+    turn = 2 * np.pi * np.cumsum(46 + up * 10 * np.minimum(a / .8, 1)) / SR  # the motor, running up or down
+    motor = np.tanh(2 * (np.sin(turn) + .6 * np.sin(2 * turn + 1) + .35 * np.sin(5 * turn)))
+    grind = nz(d, 180, 1600) * (.6 + .4 * np.sin(2 * np.pi * 9 * a) ** 2)
+    x = (.5 * motor + .9 * grind + .25 * nz(d, 2500, 7000)) * np.minimum(a / .12, 1) * np.minimum((d - a) / .3, 1)
+    x += 1.6 * nz(d, 90, 900) * np.exp(-a * 18) + .5 * hum(a, (212, 1), (347, .6), (561, .4)) * np.exp(-a * 9)  # the bolts let go
+    save(name, x, .8, .05)
+d = 1.9; a = t(d)
+save("door_shut", 1.8 * np.sin(2 * np.pi * (38 * a + 1.6 * (1 - np.exp(-a * 22)))) * np.exp(-a * 5) + 1.3 * nz(d, 80, 1800) * np.exp(-a * 15)
+     + .5 * hum(a, (131, 1), (203, .8), (318, .6), (497, .4), (811, .2)) * np.exp(-a * 3.2), .9, .2)
+d = 1.3; a = t(d)
+f = 330 + 150 * np.minimum(a / .75, 1)
+save("klaxon", band(np.tanh(4 * np.sin(2 * np.pi * np.cumsum(f) / SR)), 250, 2600) * np.minimum(a / .03, 1) * np.where(a < .85, 1, np.exp(-(a - .85) * 9)), .5, .1)
+a = t(.16)
+save("count", (np.sin(2 * np.pi * 980 * a) + .3 * np.sin(2 * np.pi * 1960 * a)) * np.minimum(a / .004, 1) * np.exp(-a * 16), .45)
+a = t(1.0)  # whole turns only, so that it loops
+save("drone", sum(np.tanh(1.5 * np.sin(2 * np.pi * f * a)) + .5 * np.sin(4 * np.pi * f * a + 1) + .3 * np.sin(10 * np.pi * f * a) for f in (171, 176, 183, 190)), .5, 0)

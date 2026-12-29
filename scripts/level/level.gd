@@ -33,6 +33,11 @@ var baked_lamps := []  ## lamps that only tools/bake_light.py knows, each a row 
 var baked_fill := .13  ## the light that the darkest corner is given there
 var step_reach := 0.0  ## metres at which bots hear someone run; 0 leaves them to their eyes
 
+var indoors := false  ## under a roof throughout, so that rewards come from inside; see Support
+var doors: Array[BlastDoor] = []  ## those that open and shut during a round
+var routes := 0  ## goes up whenever a way opens or closes, so that bots think again
+var lamps := []  ## [place, colour times strength, reach] of those that are only in the baked light, and cost nothing
+
 var worn := 1.0  ## how many cracks, leaks and stains there are
 
 var spawns := [[], []]  ## Transform3D for each team, at its own end; at least six
@@ -182,6 +187,30 @@ func hold(tick: float) -> void:
 func show_carriers(tick: float) -> void:
 	for c in carriers:
 		c.view.position = c.at(tick)
+
+
+# --- What changes during a round ----------------------------------------------
+
+## Puts everything that moves by itself where it belongs at a tick of the round. It must depend on
+## nothing else, so that it is the same for everyone who plays together.
+func keep_time(_tick: float) -> void:
+	pass
+
+
+## Doors and the like act on someone, just before they move.
+func mind(s: Soldier, delta: float) -> void:
+	for d in doors:
+		d.mind(s, delta)
+
+
+## Whether being there kills, as at the bottom of a pit.
+func deadly(_at: Vector3) -> bool:
+	return false
+
+
+## A line under the map, or "", and whether it is urgent.
+func news() -> Array:
+	return ["", false]
 
 
 # --- Bounds and ways --------------------------------------------------------

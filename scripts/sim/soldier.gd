@@ -271,6 +271,7 @@ func step(cmd: PlayerCommand, delta: float) -> void:
 	if state.move == PlayerState.Move.ABOARD:
 		_step_aboard(cmd, delta)
 	else:
+		game.level.mind(self, delta)
 		Mover.step(self, cmd, delta)
 		if train and train.hits(global_position, game.sky_tick(cmd.seen)):
 			game.apply_damage(self, self, PlayerState.MAX_HEALTH * 10, false, "train")
