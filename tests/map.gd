@@ -21,6 +21,10 @@ func solid(at: Vector3) -> bool:
 	return not space.intersect_point(q, 1).is_empty()
 
 
+func ground(x: float, z: float) -> float:
+	return level.floor_at(Vector3(x, 0, z))
+
+
 func lane(z: float) -> int:
 	return 0 if z < -level.lane else (2 if z > level.lane else 1)
 
@@ -50,11 +54,11 @@ func _ready() -> void:
 	var longest := [[0.0], [0.0], [0.0]]
 	for i in range(2 - w, w - 1, 2):
 		for j in range(2 - d, d - 1, 2):
-			var at := NavigationServer3D.map_get_closest_point(map, Vector3(i, .1, j))
-			if Vector2(at.x - i, at.z - j).length() > .4 or at.y > .5:
+			var at := NavigationServer3D.map_get_closest_point(map, Vector3(i, ground(i, j) + .1, j))
+			if Vector2(at.x - i, at.z - j).length() > .4 or absf(at.y - ground(i, j)) > .5:
 				continue
 			var l := lane(j)
-			var eye := Vector3(i, EYE, j)
+			var eye := Vector3(i, ground(i, j) + EYE, j)
 			for k in 32:
 				var by := Vector3.FORWARD.rotated(Vector3.UP, TAU * k / 32) * 110
 				var far := ray(eye, eye + by)
@@ -63,7 +67,7 @@ func _ready() -> void:
 					longest[l] = [far, [i, j], [i + by.normalized().x * far, j + by.normalized().z * far]]
 			var near := 99.0
 			for s in survey.spots:
-				near = minf(near, s.at.distance_to(Vector3(i, .05, j)))
+				near = minf(near, s.at.distance_to(Vector3(i, ground(i, j) + .05, j)))
 			gaps[l].append(near)
 			open.append([i, j, near])
 	for l in 3:
@@ -80,11 +84,11 @@ func _ready() -> void:
 		var gap := []
 		var x := 1.0 - w
 		while x < w - 1:
-			var p := NavigationServer3D.map_get_path(map, Vector3(x, .1, z - 2), Vector3(x, .1, z + 2), true)
+			var p := NavigationServer3D.map_get_path(map, Vector3(x, ground(x, z - 2) + .1, z - 2), Vector3(x, ground(x, z + 2) + .1, z + 2), true)
 			var length := 0.0
 			for i in range(1, p.size()):
 				length += p[i].distance_to(p[i - 1])
-			if p.size() and p[0].distance_to(Vector3(x, 0, z - 2)) < 1 and p[-1].distance_to(Vector3(x, 0, z + 2)) < 1 and length < 6:
+			if p.size() and p[0].distance_to(Vector3(x, ground(x, z - 2), z - 2)) < 1 and p[-1].distance_to(Vector3(x, ground(x, z + 2), z + 2)) < 1 and length < 6:
 				if gap and x - gap[-1][1] < 1.1:
 					gap[-1][1] = x
 				else:
@@ -103,6 +107,7 @@ func _ready() -> void:
 				while b <= w - 1:
 					var at := along * b + side * a
 					var good := absf(at.x) < w - .3 and absf(at.z) < d - .3
+					at.y = ground(at.x, at.z)
 					if good:
 						for h: float in [1.0, 1.6, 2.2]:
 							var foot := at + Vector3.UP * h
@@ -134,6 +139,7 @@ func _ready() -> void:
 			var row := ""
 			for i in range(-4 * w, 4 * w):
 				var at := Vector3(i * .25 + .125, 0, j * .25 + .125)
+				at.y = ground(at.x, at.z)
 				row += "3" if solid(at + Vector3.UP * 2.3) else ("2" if solid(at + Vector3.UP * 1.3) else ("1" if solid(at + Vector3.UP * .6) else "0"))
 			rows.append(row)
 		FileAccess.open(args[0], FileAccess.WRITE).store_string(JSON.stringify({"plan": rows, "open": open, "walls": kept, "cross": cross, "longest": longest}))

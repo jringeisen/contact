@@ -158,6 +158,9 @@ func host() -> void:
 	var me := game.player
 	var her := m.soldiers[1]
 	check(m.soldiers.size() == 2 and not her.state.is_bot, "a round for two")
+	if game.level.carriers:
+		await host_ride(m, me, her)
+		return
 
 	# Walking about.
 	put(me, Vector3(44, .05, 25), 0)
@@ -370,6 +373,75 @@ func host() -> void:
 	await hear("closed")
 
 
+## On a level with cable cars: the joiner rides one, and shoots from it at the host, who stands still.
+func host_ride(m: Match, me: Soldier, her: Soldier) -> void:
+	var car := game.level.carriers[0]
+	put(me, Vector3(-8, 6.05, -18), 0)
+	put(her, car.decks[0] + Vector3.UP * .05, -PI / 2)
+	me.damaged.connect(func(_a: float, _f: Vector3) -> void: me.state.health = 100.0)
+	var hits := [0]
+	me.damaged.connect(func(_a: float, _f: Vector3) -> void: hits[0] += 1)
+	say("ride")
+	var there: Array = await hear("riding", 70)
+	check(her.state.rides == 1, "they ride in the car")
+	var shots: int = await hear("shot", 30)
+	await wait(.5)
+	check(shots > 3 and hits[0] >= shots * .8, "%d of %d shots from the moving car hit" % [hits[0], shots])
+	var stood: Vector3 = await hear("stood", 40)
+	check(her.state.ride_at.distance_to(stood) < .05, "agrees where in it they stand (%.3f m apart)" % her.state.ride_at.distance_to(stood))
+	check(there[0] == 1 and car.stop(m.now()) == 1, "at the upper stop")
+	# Now they watch the host ride down, standing still in the other half of the car.
+	put(me, car.at(m.now()) + Vector3(0, .05, -1.6), 0)
+	say("both")
+	await hear("rode", 60)
+
+
+func join_ride(r: Replica, me: Soldier, ann: Soldier) -> void:
+	var car := game.level.carriers[0]
+	await hear("ride")
+	check(await until(func() -> bool: return me.global_position.distance_to(car.decks[0]) < 1.0), "is put on the dock")
+	await wait(1.0)  # being put somewhere is put right once or twice
+	game.input.yaw = -PI / 2
+	await until(func() -> bool: return car.stop(r.now()) == 0 and car.left(r.now()) > 3.0, 50)
+	var before := r.corrections
+	key(KEY_W, true)
+	check(await until(func() -> bool: return me.state.rides == 1, 3), "walks into the car")
+	await wait(.2)
+	key(KEY_W, false)
+	await until(func() -> bool: return car.stop(r.now()) < 0, 10)
+	say("riding", [me.state.rides])
+	await wait(3.0)
+	tap(KEY_SPACE)
+	await wait(4.0)
+	aim_at = ann
+	mouse(MOUSE_BUTTON_RIGHT, true)
+	await wait(1.0)
+	var shots := me.state.shots_fired
+	for i in 8:
+		mouse(MOUSE_BUTTON_LEFT, true)
+		await wait(.05)
+		mouse(MOUSE_BUTTON_LEFT, false)
+		await wait(.3)
+	mouse(MOUSE_BUTTON_RIGHT, false)
+	aim_at = null
+	say("shot", me.state.shots_fired - shots)
+	await until(func() -> bool: return car.stop(r.now()) == 1, 20)
+	await wait(.3)
+	say("stood", me.state.ride_at)
+	check(r.corrections - before <= 1, "put right %d times on the way (%d guesses right)" % [r.corrections - before, r.agreed])
+	await hear("both")
+	await wait(.5)
+	var off := 0.0
+	var began := ann.global_position - car.at(r.now())
+	await until(func() -> bool: return car.stop(r.now()) < 0, 12)
+	for i in 300:
+		await get_tree().physics_frame
+		off = maxf(off, (ann.global_position - car.at(r.now())).distance_to(began))
+	check(r.corrections - before <= 1, "and is put right no more beside someone else")
+	check(off < .06, "sees the host stand still in the moving car (%.3f m at most)" % off)
+	say("rode")
+
+
 func join(args: PackedStringArray) -> void:
 	Settings.player_name = "Bea"
 	Profile.rank_xp = Ranks.xp_at(8) - 10  # one kill from the next
@@ -396,6 +468,9 @@ func join(args: PackedStringArray) -> void:
 	check(me.state.team == 1 and ann.state.name == "Ann" and r.sides == ["us", "russia"], "on the other side")
 	check(s.lobby.people[0].card.rank == 12 and Ranks.card_of(ann).rank == 12, "sees the host's rank")
 	say("in_round")
+	if game.level.carriers:
+		await join_ride(r, me, ann)
+		return
 
 	await hear("walk")
 	check(await until(func() -> bool: return me.global_position.distance_to(Vector3(-44.5, .05, 25)) < .5), "is put where the host says")

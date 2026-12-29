@@ -153,7 +153,7 @@ func _draw() -> void:
 		for i in 14:
 			var p := Vector2.from_angle(a - i * .035) * RADIUS
 			draw_line(c, c + p, Color(Hud.ALLY, .5 * (1 - i / 14.0)), 3.0)
-	for carrier in game.level.carriers:
+	for carrier: Carrier in game.level.carriers if is_instance_valid(game.level) else []:
 		var at := carrier.at(game.on_screen())
 		if Vector2(at.x - here.x, at.z - here.z).length() < REACH + 4:
 			var shape := PackedVector2Array()

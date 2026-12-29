@@ -163,6 +163,18 @@ func _ride(late: float) -> void:
 		s.spawn(car.at(game.now()) + Vector3(0, .05, 0), 0)
 		await go(5, late)
 		check(s.state.rides == 1, "who appears in a car rides in it")
+	# On the way down, with someone else in the car, who sees the present.
+	await wait_for(1, 1.0)
+	for who: Soldier in [s, other]:
+		who.spawn(car.at(game.now()) + Vector3(-.11, .05, 0.0 if who == s else -1.6), 0)
+	a.cmd = PlayerCommand.new()
+	await go(40, late)
+	stood = s.state.ride_at
+	most = 0.0
+	while car.stop(game.now()) != 0:
+		await go(1, late)
+		most = maxf(most, s.state.ride_at.distance_to(stood))
+	check(most < .03, "nor on the way down beside someone (%.3f m)" % most)
 	# Steps off through the other door on the way.
 	await wait_for(0, 1.0)
 	while car.stop(game.now()) == 0:

@@ -219,6 +219,7 @@ func spawn(at: Vector3, yaw: float) -> void:
 	_aim_step = 0.0
 	state.sprinting = false
 	state.sprint_wait = 0.0
+	_ride_with(0)
 	state.reset_movement(at.y)
 	state.yaw = yaw
 	state.pitch = 0.0
@@ -295,7 +296,7 @@ func _change_carrier(now: float) -> void:
 			velocity += all[state.rides - 1].speed(now)
 		if on:
 			velocity -= all[on - 1].speed(now)
-		state.rides = on
+		_ride_with(on)
 	state.ride_at = global_position - all[on - 1].at(now) if on else Vector3.ZERO
 
 
@@ -306,6 +307,15 @@ func _go_along(now: float) -> void:
 		game.level.hold(present)
 	if state.rides:
 		global_position = game.level.carriers[state.rides - 1].at(present) + state.ride_at
+
+
+## In something that moves people do not bump into each other: the host works out each one's steps where
+## that one saw it, and the others are somewhere else by then.
+func _ride_with(on: int) -> void:
+	if on == state.rides:
+		return
+	state.rides = on
+	collision_mask = collision_mask & ~LAYER_SOLDIER if on else collision_mask | LAYER_SOLDIER
 
 
 ## How far what they ride has gone since the tick they were looking at.
@@ -343,6 +353,7 @@ func board() -> void:
 	_burst_left = 0
 	_click = 0.0
 	_melee_ask = 0.0
+	_ride_with(0)
 	state.reset_movement(global_position.y)
 	state.move = PlayerState.Move.ABOARD
 	_set_height(STAND_HEIGHT)
@@ -351,6 +362,7 @@ func board() -> void:
 
 ## Back on the ground, with everything they carried.
 func alight(at: Vector3, yaw: float) -> void:
+	_ride_with(0)
 	state.reset_movement(at.y)
 	state.faced = yaw
 	state.yaw = yaw
@@ -924,9 +936,11 @@ func load_save(d: Array) -> void:
 	st.sprint_wait = d[32]
 	st.specials = d[33]
 	st.special_held = d[34]
+	var rode := st.rides
 	st.load_movement(d.slice(35))
-	if st.rides > game.level.carriers.size():
-		st.rides = 0
+	var rides := st.rides if st.rides >= 0 and st.rides <= game.level.carriers.size() else 0
+	st.rides = rode
+	_ride_with(rides)
 	global_position = d[0] + (game.level.carriers[st.rides - 1].at(game.sky_tick(-1.0)) if st.rides else Vector3.ZERO)
 	st.position = global_position
 	var far := before.distance_to(global_position) > 3.0
