@@ -67,6 +67,23 @@ func reset_view(p_yaw: float) -> void:
 	_seat = null
 
 
+## Buttons are read before anything on the screen can take them, or one could seem held for ever.
+func _input(event: InputEvent) -> void:
+	if not enabled or not event is InputEventMouseButton or not event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+		return
+	if _button(event) == MOUSE_BUTTON_LEFT:
+		_left = event.pressed
+		if _left:
+			_fire_queued = true
+			_click_view = Vector2(yaw, pitch)
+	else:
+		_right = event.pressed
+		if _right and Settings.toggle_aim and not choosing_strike:
+			_aim_toggle = not _aim_toggle
+		if _right:
+			choosing_strike = false
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if not enabled:
 		return
@@ -109,18 +126,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		if choosing_strike and strike_ok:
 			_rewards.append(1 + Support.Kind.AIRSTRIKE)
 		choosing_strike = false
-	elif event is InputEventMouseButton and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
-		if _button(event) == MOUSE_BUTTON_LEFT:
-			_left = event.pressed
-			if _left:
-				_fire_queued = true
-				_click_view = Vector2(yaw, pitch)
-		else:
-			_right = event.pressed
-			if _right and Settings.toggle_aim and not choosing_strike:
-				_aim_toggle = not _aim_toggle
-			if _right:
-				choosing_strike = false
 	elif event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		# One flick of a wheel can send many steps; count them as one.
 		if Time.get_ticks_msec() - _wheel_at > 250:
