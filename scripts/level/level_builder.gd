@@ -8,6 +8,7 @@ const SURFACE_KIND := {"paint": "metal", "metal": "metal", "wood": "wood", "grav
 var root: Node3D
 var casts := true  ## whether the next pieces cast a shadow; turn off for flat trim on something that does
 var scanned: ScannedArea  ## draws the pieces with photographed surfaces, if set
+var wear: Wear  ## told of every box, if set, to lay cracks and stains on
 var _tools := {}
 var _trim := {}  ## the same, for pieces that cast none
 var _shades := {}  ## seen by nothing but the sun
@@ -54,6 +55,8 @@ func _kind(mat: Material) -> String:
 ## A box centred on xf.
 func box(mat: Material, xf: Transform3D, size: Vector3, collide := true) -> void:
 	_box(_tool(mat), xf, size, _tool(mat, true))
+	if wear:
+		wear.box(mat.get_meta("set", ""), xf, size)
 	if collide:
 		solid(_kind(mat), xf, size)
 

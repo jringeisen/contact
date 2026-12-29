@@ -23,6 +23,8 @@ var circle := Vector3(33, 21, 21)  ## the attack helicopter's round: half its le
 var haze := .008  ## how thick the lit air is on High; thinner suits a level with long views
 var lane := 12.0  ## where the outer lanes begin, in z; bots and respawns spread over all three
 
+var worn := 1.0  ## how many cracks, leaks and stains there are
+
 var spawns := [[], []]  ## Transform3D for each team, at its own end; at least six
 var patrol_points: PackedVector3Array = []  ## where bots go when they know of nobody
 var points: Array = []  ## [middle, radius] of A, B and C, to capture; A nearest to team 0
@@ -34,6 +36,8 @@ var survey: LevelSurvey  ## null for the first second
 
 var scanned: ScannedArea
 var b: LevelBuilder
+var props: Props
+var _soot: PlaneMesh
 var concrete: Material
 var dark_concrete: Material
 var asphalt: Material
@@ -68,14 +72,19 @@ func _ready() -> void:
 	glass.albedo_color = Color(.09, .12, .14)
 	glass.roughness = 0.08
 	glass.metallic_specular = 0.8
+	glass.set_meta("made_of", "glass")
 
 	scanned = ScannedArea.make(id, half)
 	_surfaces()
 	b = LevelBuilder.new(self)
+	b.wear = Wear.new(self)
+	props = Props.new(self, scanned)
 	_build()
+	b.wear.spread(worn)
 	b.finish()
 	_bounds()
 	_backdrop()
+	props.finish()
 	_light()
 	_navigation()
 	_patrol()
@@ -198,21 +207,9 @@ func _daylight() -> void:
 	sun.shadow_blur = 1.2
 	add_child(sun)
 
-	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(.26, .40, .58)
-	sky_mat.sky_horizon_color = Color(.72, .73, .72)
-	sky_mat.sky_curve = .13
-	sky_mat.ground_horizon_color = Color(.62, .61, .58)
-	sky_mat.ground_bottom_color = Color(.28, .26, .23)
-	sky_mat.sun_angle_max = 12
-	sky_mat.sun_curve = .08
-	sky_mat.sky_cover = _clouds()
-	sky_mat.sky_cover_modulate = Color(1, .97, .93, .75)
-	var sky := Sky.new()
-	sky.sky_material = sky_mat
 	environment = Environment.new()
 	environment.background_mode = Environment.BG_SKY
-	environment.sky = sky
+	environment.sky = Sky.new()
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	environment.ambient_light_energy = 1.15
 	environment.tonemap_mode = Environment.TONE_MAPPER_AGX
@@ -230,6 +227,25 @@ func _daylight() -> void:
 	var we := WorldEnvironment.new()
 	we.environment = environment
 	add_child(we)
+
+
+## Hangs a photographed sky (textures/skies/<level>.jpg) with its sun over the level's own. Call it once
+## `sun` is turned. `picture_sun` is how high the sun stands in the picture, in degrees; `energy` is how
+## bright it is drawn. It also gives the light from the sky, so bake that again after a change.
+func _photo_sky(picture_sun: float, energy: float, haze_top := .2, tint := Color.WHITE, ground := Color(.28, .26, .23)) -> void:
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://scripts/view/sky.gdshader")
+	m.set_shader_parameter("picture", load("res://textures/skies/%s.jpg" % id))
+	var to := sun.basis.z
+	m.set_shader_parameter("to_sun", Vector2(to.x, to.z).normalized())
+	var high := asin(to.y) / (PI / 2)
+	m.set_shader_parameter("rise", clampf((picture_sun / 90 - high * high) / (high - high * high), .6, 1.6))
+	m.set_shader_parameter("tint", tint)
+	m.set_shader_parameter("energy", energy)
+	m.set_shader_parameter("haze", environment.fog_light_color)
+	m.set_shader_parameter("haze_top", haze_top)
+	m.set_shader_parameter("ground", ground)
+	environment.sky.sky_material = m
 
 
 # --- Props ------------------------------------------------------------------
@@ -286,31 +302,121 @@ func _container(x: float, y: float, z: float, yaw: float, color: Color, open := 
 	b.casts = true
 
 
+# Photographed objects: README. What they replaced had the same solid parts.
+
+## A box full of `name`, as solid and as large as the box.
+func _stack(name: String, at: Transform3D, size: Vector3) -> void:
+	props.fill(name, at, size)
+	var middle := at.translated_local(Vector3.UP * size.y / 2)
+	b.solid("wood", middle, size)
+	b.shade(wood, middle, size * .94)
+
+
 func _crate(x: float, y: float, z: float, s: float, yaw: float) -> void:
-	var base := Transform3D(Basis(Vector3.UP, yaw), Vector3(x, y + s / 2, z))
-	b.box(wood, base, Vector3.ONE * (s - .06), false)
-	b.solid("wood", base, Vector3.ONE * s)
-	var e := s / 2 - .05
-	var trim := Materials.get_material("wood", Color(.68, .6, .5), .9)
-	for i: float in [-e, e]:
-		for j: float in [-e, e]:
-			b.box(trim, base * Transform3D(Basis.IDENTITY, Vector3(i, j, 0)), Vector3(.1, .1, s), false)
-			b.box(trim, base * Transform3D(Basis.IDENTITY, Vector3(i, 0, j)), Vector3(.1, s, .1), false)
-			b.box(trim, base * Transform3D(Basis.IDENTITY, Vector3(0, i, j)), Vector3(s, .1, .1), false)
+	_stack("crate_small" if s < 1.05 else "crate", Transform3D(Basis(Vector3.UP, yaw), Vector3(x, y, z)), Vector3.ONE * s)
 
 
 func _barrier(x: float, z: float, yaw: float) -> void:
 	var base := Transform3D(Basis(Vector3.UP, yaw), Vector3(x, 0, z))
-	b.box(concrete, base * Transform3D(Basis.IDENTITY, Vector3(0, .12, 0)), Vector3(3.0, .24, .62))
-	b.box(concrete, base * Transform3D(Basis.IDENTITY, Vector3(0, .32, 0)), Vector3(3.0, .2, .42))
-	b.box(concrete, base * Transform3D(Basis.IDENTITY, Vector3(0, .7, 0)), Vector3(3.0, .6, .24))
-	b.box(yellow, base * Transform3D(Basis.IDENTITY, Vector3(0, .88, 0)), Vector3(2.6, .1, .25), false)
+	var name := "barrier_striped" if (roundi(absf(x)) + roundi(absf(z))) % 3 == 0 else "barrier"
+	var by := Vector3(1.49, 1.0, .62) / Props.size(name)
+	for end: float in [-1.0, 1.0]:
+		props.put(name, base * Transform3D(Basis(Vector3.UP, PI if end < 0 else 0.0) * Basis.from_scale(by), Vector3(end * .75, 0, 0)), false)
+	for part: Array in [[.12, .24, .62], [.32, .2, .42], [.7, .6, .24]]:
+		var at := base * Transform3D(Basis.IDENTITY, Vector3(0, part[0], 0))
+		b.solid("hard", at, Vector3(3.0, part[1], part[2]))
+		b.shade(concrete, at, Vector3(2.9, part[1], part[2] * .9))
 
 
 func _drum(x: float, z: float, mat: Material) -> void:
-	b.cylinder(mat, Transform3D(Basis.IDENTITY, Vector3(x, .44, z)), .29, .88)
-	for y: float in [.02, .3, .58, .87]:
-		b.cylinder(mat, Transform3D(Basis.IDENTITY, Vector3(x, y, z)), .305, .03, false)
+	var name: String = "drum_red" if mat == yellow else ["drum_blue", "drum"][roundi(absf(x) * 10) % 2]
+	var xf := Transform3D(Basis(Vector3.UP, x + z), Vector3(x, 0, z))
+	props.put(name, xf.scaled_local(Vector3(.59, .89, .59) / Props.size(name)))
+	var s := CylinderShape3D.new()
+	s.radius = .29
+	s.height = .88
+	b.shape("metal", Transform3D(Basis.IDENTITY, Vector3(x, .44, z)), s)
+
+
+## One thing, or a pile of `count`, with a box round it that is solid. `yaw` in degrees; at 0 its front is towards +z.
+func _thing(name: String, x: float, y: float, z: float, yaw: float, kind: String, count := 1, casts := true) -> void:
+	var size := Props.size(name)
+	var turn := Basis(Vector3.UP, deg_to_rad(yaw))
+	for i in count:
+		var askew := Basis(Vector3.UP, sin(i * 2.4 + x) * .12 if i else 0.0)
+		props.put(name, Transform3D(turn * askew, Vector3(x, y + i * size.y * .97, z)), casts)
+	var tall := size.y * (1 + (count - 1) * .97)
+	b.solid(kind, Transform3D(turn, Vector3(x, y + tall / 2, z)), Vector3(size.x * .94, tall, size.z * .94))
+
+
+## One thing standing on `xf`, stretched to `size` (its own width, height and depth) if that is given,
+## with a solid box of that size. An empty `kind` leaves it without one.
+func _place(name: String, xf: Transform3D, kind: String, size := Vector3.ZERO) -> void:
+	var by := Vector3.ONE if size == Vector3.ZERO else size / Props.size(name)
+	props.put(name, xf.scaled_local(by))
+	if kind:
+		var full := Props.size(name) * by
+		b.solid(kind, xf.translated_local(Vector3.UP * full.y / 2), full)
+
+
+## A burned-out "van" or "jeep", its front towards -z of `xf`. When solid, bullets and looks pass
+## through the empty windows, but people do not. Those out of reach need not be, and cast no shadow.
+func _wreck(kind: String, xf: Transform3D, solid := true) -> void:
+	props.put("wreck_" + kind, xf, solid)
+	if not solid:
+		return
+	add_child(_scorch(xf))
+	var part := func(y: float, z: float, size: Vector3) -> void:
+		b.solid("metal", xf * Transform3D(Basis.IDENTITY, Vector3(0, y, z)), size)
+	if kind == "van":
+		part.call(.55, 0, Vector3(1.8, 1.06, 4.3))  # up to the windows
+		part.call(1.76, .1, Vector3(1.6, .2, 3.9))  # roof
+		for z: float in [-.95, .25, 1.45, 2.0]:  # posts
+			for x: float in [-.8, .8]:
+				b.solid("metal", xf * Transform3D(Basis.IDENTITY, Vector3(x, 1.38, z)), Vector3(.12, .7, .14))
+	else:
+		part.call(.53, 0, Vector3(1.7, .98, 3.9))
+		part.call(1.62, .75, Vector3(1.5, .18, 2.3))
+		for z: float in [-.35, .5, 1.8]:
+			for x: float in [-.72, .72]:
+				b.solid("metal", xf * Transform3D(Basis.IDENTITY, Vector3(x, 1.27, z)), Vector3(.12, .6, .14))
+
+
+## Soot on the ground around a wreck, darkest under it, where the baked light is too coarse for its shadow.
+func _scorch(xf: Transform3D) -> MeshInstance3D:
+	if _soot == null:
+		var noise := FastNoiseLite.new()
+		noise.frequency = .06
+		var img := Image.create_empty(64, 96, true, Image.FORMAT_RGBA8)
+		for x in 64:
+			for y in 96:
+				var out := (Vector2(absf(x - 31.5) / 32, absf(y - 47.5) / 48) - Vector2(.42, .62)).max(Vector2.ZERO) / Vector2(.58, .38)
+				img.set_pixel(x, y, Color(.012, .010, .009, .88 * smoothstep(.95, .0, out.length() + noise.get_noise_2d(x, y) * .5 * out.length())))
+		img.generate_mipmaps()
+		_soot = PlaneMesh.new()
+		_soot.size = Vector2(3.6, 6.0)
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.albedo_texture = ImageTexture.create_from_image(img)
+		_soot.material = m
+	var node := MeshInstance3D.new()
+	node.mesh = _soot
+	node.transform = xf.translated_local(Vector3.UP * .045)
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return node
+
+
+## Tyres lying on each other.
+func _tyres(x: float, z: float, count: int) -> void:
+	for i in count:
+		var lying := Basis(Vector3.UP, i * 1.3 + z) * Basis(Vector3.RIGHT, PI / 2)
+		# Its foot is at the rim: once it lies down, half its width is below the middle.
+		props.put("tyre", Transform3D(lying, Vector3(x, .083 + i * .16, z) - lying * Vector3(0, .3, 0)))
+	var s := CylinderShape3D.new()
+	s.radius = .29
+	s.height = .16 * count
+	b.shape("dirt", Transform3D(Basis.IDENTITY, Vector3(x, s.height / 2, z)), s)
 
 
 func _pallets(x: float, z: float) -> void:
@@ -348,21 +454,3 @@ func _probe(at: Vector3, size: Vector3, ambient: Color, energy: float) -> void:
 	p.ambient_color_energy = energy
 	p.max_distance = 60
 	add_child(p)
-
-
-func _clouds() -> Texture2D:
-	var n := FastNoiseLite.new()
-	n.seed = 9
-	n.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	n.frequency = .004
-	n.fractal_octaves = 6
-	var ramp := Gradient.new()
-	ramp.offsets = PackedFloat32Array([.0, .48, .78, 1.0])
-	ramp.colors = PackedColorArray([Color(.8, .8, .82, 0), Color(.8, .8, .82, 0), Color(.86, .85, .84, .75), Color(.7, .7, .72, .95)])
-	var t := NoiseTexture2D.new()
-	t.width = 1024
-	t.height = 512
-	t.seamless = true
-	t.noise = n
-	t.color_ramp = ramp
-	return t

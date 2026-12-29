@@ -77,6 +77,7 @@ func _use_level(id: String) -> void:
 	level = Levels.make(id)
 	level.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(level)
+	Fire.use(level)
 	apply_quality()
 
 
@@ -122,6 +123,7 @@ func apply_quality() -> void:
 	env.volumetric_fog_sky_affect = .2
 	# Without glow, OpenGL sets colours before adding up the lights, and soldiers turn nearly black.
 	env.glow_enabled = q >= 1 or Materials.simple()
+	level.b.wear.show(q >= (2 if Materials.simple() else 1))  # Intel Macs have the least to spare
 	level.sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if q >= 1 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	# Soft shadows and contact shading are the two dearest effects per pixel.
 	RenderingServer.directional_soft_shadow_filter_set_quality([RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW,
@@ -205,6 +207,7 @@ func _begin(info: Dictionary) -> void:
 	_round.add_child(current)
 	effects = Effects.new()
 	_round.add_child(effects)
+	effects.marks.use(level)
 
 	_earned = 0
 	for r: Dictionary in info.roster:

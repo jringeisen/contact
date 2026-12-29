@@ -10,6 +10,7 @@ const int STEPS = 14;
 
 uniform sampler2D depth_map : hint_depth_texture, repeat_disable, filter_nearest;
 uniform sampler3D curls : filter_linear, repeat_enable;
+uniform sampler2D sheet : filter_linear, repeat_disable;  // textures/fire/puff.png, not a colour
 uniform vec3 middle;
 uniform vec3 low;
 uniform vec3 high;
@@ -25,6 +26,11 @@ varying vec3 spot;
 
 void vertex() {
 	spot = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+// One moment of the simulated puff (tools/make_fire.py): how much light reaches each part of it.
+vec2 puff_at(vec2 uv, float moment) {
+	return textureLod(sheet, (vec2(mod(moment, 8.0), floor(moment / 8.0)) + uv) / 8.0, 0.0).rg;
 }
 
 float density(vec3 p) {
@@ -83,6 +89,15 @@ void fragment() {
 	}
 	ALPHA = 1.0 - clear;
 	vec3 colour = 0.62 * sum / max(ALPHA, 0.001);
+	// The light and shade of a simulated puff, laid over it for the look alone. It goes by the line of
+	// sight and not by what is behind the smoke: anything taken from the steps above could show the
+	// outline of someone it hides. From inside there is none.
+	vec3 off = (rel - b * dir) / radius;
+	vec2 uv = 0.5 + vec2(dot(off, INV_VIEW_MATRIX[0].xyz), -dot(off, INV_VIEW_MATRIX[1].xyz)) * 0.36;
+	float moment = 18.0 + min(age * 3.0, 44.0);
+	vec2 reach = mix(puff_at(uv, floor(moment)), puff_at(uv, floor(moment) + 1.0), fract(moment));
+	float shade = reach.r * 0.65 + mix(1.15 - reach.g, reach.g, step(0.0, dot(sun_way, INV_VIEW_MATRIX[0].xyz))) * 0.35;
+	colour *= mix(1.0, clamp(1.0 + (shade - 0.8) * 2.0, 0.5, 1.15), smoothstep(0.3, 2.5, length(rel) - radius));
 #if CURRENT_RENDERER == RENDERER_COMPATIBILITY
 	// OpenGL (Intel Macs) expects ALBEDO as sRGB, the others linear.
 	colour = mix(colour * 12.92, 1.055 * pow(max(colour, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), colour));

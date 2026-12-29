@@ -1,7 +1,7 @@
 extends Node3D
 ## Strips of pictures of a throw or a death, one every few ticks, on a plain floor.
 ## Run: godot --path . --fixed-fps 60 --resolution 480x480 res://tests/motion.tscn -- <folder> [russia] [throw run_throw eyes_throw tap shot head run_shot back side air blast butt crouch lie_shot lie_head stairs wall eyes_shot ...]
-## Ways of moving: go_walk go_run go_sprint go_left go_right go_back go_aim_left go_crouch go_stop go_turn lie_down crawl lie_throw stand aim reload reload_empty go_jump go_slide hit.
+## Ways of moving: go_walk go_run go_sprint go_left go_right go_back go_aim_left go_crouch go_stop go_turn lie_down crawl lie_throw lie_reload stand aim reload reload_empty go_jump go_slide hit.
 ## gun=<id> puts another gun in his hands for all that follows.
 ## A number after a name, as in shot#2, gives another fall of the same kind.
 
@@ -9,7 +9,7 @@ const THROWS := ["throw", "run_throw", "eyes_throw", "tap"]
 const ALL := ["throw", "run_throw", "eyes_throw", "tap", "shot", "head", "run_shot", "back", "side", "air", "blast", "butt", "crouch", "lie_shot", "lie_head", "stairs", "wall", "eyes_shot"]
 const MOVES := {"go_walk": Vector2(0, .3), "go_run": Vector2(0, 1), "go_sprint": Vector2(0, 1), "go_left": Vector2(-1, 0), "go_right": Vector2(1, 0),
 		"go_back": Vector2(0, -1), "go_aim_left": Vector2(-1, 0), "go_crouch": Vector2(0, 1), "go_stop": Vector2(0, 1), "go_turn": Vector2.ZERO,
-		"lie_down": Vector2.ZERO, "crawl": Vector2(0, 1), "lie_throw": Vector2.ZERO, "stand": Vector2.ZERO, "aim": Vector2.ZERO, "reload": Vector2.ZERO, "reload_empty": Vector2.ZERO,
+		"lie_down": Vector2.ZERO, "crawl": Vector2(0, 1), "lie_throw": Vector2.ZERO, "lie_reload": Vector2.ZERO, "stand": Vector2.ZERO, "aim": Vector2.ZERO, "reload": Vector2.ZERO, "reload_empty": Vector2.ZERO,
 		"go_jump": Vector2(0, 1), "go_slide": Vector2(0, 1), "hit": Vector2.ZERO}
 const CELL := Vector2i(300, 300)
 
@@ -130,7 +130,7 @@ func film(what: String, out: String, side: String) -> void:
 	p.cmd.sprint = what in ["run_shot", "go_sprint", "go_slide"]
 	p.cmd.crouch = what in ["crouch", "go_crouch"]
 	p.cmd.aim = what in ["aim", "go_aim_left"]
-	p.cmd.prone = what in ["crawl", "lie_throw", "lie_shot", "lie_head"]
+	p.cmd.prone = what in ["crawl", "lie_throw", "lie_reload", "lie_shot", "lie_head"]
 	var throwing := what in THROWS
 	var cam := Camera3D.new()
 	cam.fov = 45
@@ -144,8 +144,8 @@ func film(what: String, out: String, side: String) -> void:
 		await get_tree().physics_frame
 	var shots: Array[Image] = []
 	var count := 20
-	var every := 3 if throwing or what in MOVES and not what.begins_with("reload") and what != "stand" else 6
-	if what.begins_with("reload"):
+	var every := 3 if throwing or what in MOVES and not "reload" in what and what != "stand" else 6
+	if "reload" in what:
 		a.state.ammo = 0 if what == "reload_empty" else 2
 	for tick in count * every:
 		if throwing:
@@ -159,7 +159,7 @@ func film(what: String, out: String, side: String) -> void:
 				p.cmd.yaw = clampf(tick / 40.0, 0, 1) * 2.4
 			if what == "go_stop" and tick > 12:
 				p.cmd.move = Vector2.ZERO
-			p.cmd.reload = what.begins_with("reload") and tick == 3
+			p.cmd.reload = "reload" in what and tick == 3
 			p.cmd.jump = what == "go_jump" and tick == 6
 			p.cmd.slide = what == "go_slide" and tick == 6
 			if what == "hit" and tick == 6:

@@ -196,7 +196,7 @@ func show_credits() -> void:
 	_screen = show_credits
 	_clear()
 	var credits: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/credits.json"))
-	_title("Credits", "Gun models, changed for this game. License: %s, %s" % [credits.license, credits.license_url])
+	_title("Credits", "Gun and soldier models, changed for this game. License: %s, %s" % [credits.license, credits.license_url])
 	var list := VBoxContainer.new()
 	list.add_theme_constant_override("separation", 12)
 	list.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -215,6 +215,9 @@ func show_credits() -> void:
 	list.add_child(_label(credits.motion, 13, Color(.70, .73, .71)))
 	list.add_child(_label("Surfaces:  Poly Haven", 19))
 	list.add_child(_label(credits.surfaces, 13, Color(.70, .73, .71)))
+	list.add_child(_label(credits.objects, 13, Color(.70, .73, .71)))
+	for line: Label in list.get_children():
+		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_gap(4)
 	_button("Back", show_start)
 	show()

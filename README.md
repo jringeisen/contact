@@ -11,6 +11,7 @@ Open this folder in Godot 4.7.2 and press Play (F5). Nothing is downloaded when 
 `tools/make_textures.py` and `tools/make_audio.py` (Python with numpy and Pillow) generate the textures, apart from the photographed ones in `textures/scanned/` and the paint patterns and patches, which are from `tools/make_finishes.py`, and a few of the sounds; the other sounds are recordings (see Sound).
 `tools/make_soldiers.py` (also needs scipy) turns Jon's "82nd Airborne paratrooper" 3D model into the soldier in `models/`.
 `tools/make_baked_soldier.py` (also needs Blender's `bpy`) does it from a Blender version, as for the "Spetsnaz soldier": a lighter mesh, with the detail baked into two pictures. His `.glb` is too large to keep here. `SoldierBody` uses the pictures when `models/<name>_color.png` exists.
+The soldiers now in the game are by SpatialNeglect. `tools/make_operator.py` fits them to the same skeleton: it turns and stretches each limb onto the game's joints, rounds the elbows and knees, and swings the goggles up out of the way of the sights. `tools/make_sleeves.py` cuts the player's own sleeves from the same cloth. The downloads are too large to keep here. `model` in `scripts/sides.gd` picks the soldier: `paratrooper` and `spetsnaz`, Jon's, still work.
 The gun models are by other artists (see `CREDITS.md`, which must stay with the game). `tools/make_guns.py` turns their downloads into `models/guns/`,
 and `PLACES` in `scripts/view/rifle_model.gd` says where hands, sights and attachments go on each.
 `scripts/sides.gd` lists the two sides. The player picks one, and the enemy is the other.
@@ -61,13 +62,15 @@ Z lies down and gets up again; C goes from lying to crouching; Space and Shift g
 
 ## How soldiers move
 
-`Motions` (`scripts/view/motions.gd`) mixes whole-body recordings of people with a gun, from Mixamo: standing, eight ways of walking, running, sprinting and crouching, turning on the spot, jumping, landing, reloading and being hit. Mixamo allows them in a finished game but not passing them on, so they are **not in this public repository**: `models/motions.res` is ignored by git, and must stay so. Without it, or with `recorded_soldiers` set to `false` under `feedback` in the tuning file, soldiers move as described under `Moves` below. `tools/make_motions.gd` says which packs to download and makes the file:
+`Motions` (`scripts/view/motions.gd`) mixes whole-body recordings of people with a gun, from Mixamo: standing, eight ways of walking, running, sprinting and crouching, turning on the spot, jumping, landing, sliding, lying down, crawling and getting up, reloading, throwing a grenade, being hit and dying. Mixamo allows them in a finished game but not passing them on, so they are **not in this public repository**: `models/motions.res` is ignored by git, and must stay so. A file made before all of these were added is refused with an error, and has to be made again. Without it, or with `recorded_soldiers` set to `false` under `feedback` in the tuning file, soldiers move as described under `Moves` below. `tools/make_motions.gd` says which packs and single recordings to download and makes the file:
 
     godot --headless --path . res://tools/make_motions.tscn -- <folder with the packs>
 
-- `SoldierView._share_out` says how much of the body follows `Motions`. Lying down, sliding, climbing, throws, the rocket launcher and loading a pistol or single shells do not; they stay as they are worked out in `SoldierView`, and one runs into the other.
+- `SoldierView._share_out` says how much of the body follows `Motions`. Climbing and the rocket launcher do not; they stay as they are worked out in `SoldierView`, and one runs into the other. Nor does the gun of someone lying down, which stays on the line of sight or on its bipod unless they reload or throw.
 - The legs are set apart from where the soldier looks: they turn after him when he runs, and in quarter turns when he stands. A stride goes as fast as the ground passes, and standing feet stay where they are.
-- Nobody recorded held a real gun. It is put in the right hand, turned as that hand has turned since the recording of someone aiming. Aimed or fired it points exactly where the soldier looks. `RELOAD_IN` ties the recorded reload to `WeaponStats.loaded_at`.
+- Nobody recorded held a real gun. It is put in the right hand, turned as that hand has turned since the recording of someone aiming. Aimed or fired it points exactly where the soldier looks. `RELOAD_IN` ties the recorded reload to `WeaponStats.loaded_at`, and `RELOADS` says when the same moments come in the other recordings of one.
+- Mixamo has no pistol reload and nobody loading shells. Pistols use a reload recorded with a longer gun. For a shotgun the body and the gun are held as in that one, and `_fetch` moves the hand with the shells.
+- Someone lying down is kept with the neck under the eye (`_under_eye`), as the rules have it. The slide shows the recorded legs and half of its lean, since they had no gun to point.
 - A soldier who is hurt and lives flinches. The host tells everyone (`flinched`). It is only for show: it changes neither aim nor where bullets hit.
 
 `Moves` (`scripts/view/moves.gd`) mixes recordings of real people: walks, runs and sidesteps, someone standing, someone with a long gun at the shoulder, and a hand going to the belt and back. They are in `data/moves.json`, made by `tools/make_moves.py` from a few files of the free Carnegie Mellon motion capture database; the tool says which and where from. It is all for show: the rules never read it.
@@ -82,8 +85,10 @@ Z lies down and gets up again; C goes from lying to crouching; Space and Shift g
 
 ## Throws and deaths
 
-- A throw is a few poses in time (`DRAW` and `SWING` in `FirstPersonView`, and in `SoldierView` for everyone else), joined by `KeyPoses`. The rules let the grenade go `release_s` into the swing, so if that number changes, the pose at that time must change too.
-- `Ragdoll` takes over a body at death. The muscles hold for a moment, then the knees give and the body falls the way it was moving and was pushed; `Ragdoll.blow` says how hard each kind of kill pushes. It is only for show: nothing in the rules reads it, and every computer works out its own. After dying, the player's view rides in the head of one that is not drawn.
+- The three recorded throws (standing, running, lying down) were right-handed. `make_motions` turns them round, since here the left hand throws. `Motions.TOSS` ties the standing one to the times in the rules: the pin, how long the grenade is held, and `release_s`; `TOSSES` says when the same moments come in the others.
+- Someone shot or struck on their feet staggers and drops as in one of six recorded deaths (one is also mirrored), or a seventh when lying still, picked by `Motions.death` from where the blow came from, whether it hit the head and whether they crouched. `Ragdoll` follows it, a little faster than life, and goes limp on the way down (`Motions.FALLS`), or sooner when something is in the way or the floor ends. Someone running, sliding, in the air or blown up goes limp at once, as below.
+- With a launcher, or without the recordings, a throw is a few poses in time (`DRAW` and `SWING` in `FirstPersonView`, and in `SoldierView` for everyone else), joined by `KeyPoses`. The rules let the grenade go `release_s` into the swing, so if that number changes, the pose at that time must change too.
+- `Ragdoll` takes over a body at death. Without a recording the muscles hold for a moment, then the knees give and the body falls the way it was moving and was pushed; `Ragdoll.blow` says how hard each kind of kill pushes. It is only for show: nothing in the rules reads it, and every computer works out its own. After dying, the player's view rides in the head of one that is not drawn.
 
 ## Levels
 
@@ -114,6 +119,65 @@ Every level is drawn with photographed surfaces and light that was worked out be
 
 - `tools/make_scanned.py` downloads the photographs from Poly Haven (CC0) and makes `textures/scanned/`. New files there need the import settings of the others: VRAM compression, mipmaps, and for normals `normal_map=1`.
 - With OpenGL a shader gets colours as sRGB and `ALBEDO` must be sRGB too, hence `to_linear` and `from_linear`.
+
+## Worn walls and streets
+
+`Wear` (`scripts/level/wear.gd`) lays cracks, leaks, stains, potholes, patches and tyre marks on concrete, brick, plaster and asphalt. It is only for show, and works without any marks by hand.
+
+- `LevelBuilder.box` tells it of every box. After `_build`, `spread` picks the places: leaks start at upper edges and sills, stains sit at the foot of walls, and road damage is spread over the ground. `WALLS` and `FLOORS` say how much of each, and a level's `worn` turns all of it up or down (0 for none). The places depend only on the level's id and what is built in it, so they are the same on every computer.
+- Each piece is cut to the faces it lies on, so none hangs over a window or an edge. It lies 3 mm off the surface with render priority -2, under bullet marks. The meshes are in the group `overlay`, for code that looks for the wall itself.
+- `wear.gdshader` multiplies them over the finished picture instead of lighting them again. It costs 4 to 13% of a frame on the software renderer, so Low graphics go without, and Medium too on Intel Macs. The baked light need not be worked out again. OpenGL cannot do it that way, so there they are blended as partly clear black.
+- `tools/make_wear.py` cuts the cracks and growth out of photographs (Poly Haven, CC0) and works out the rest, into one picture, `textures/wear/wear.png`. It needs `numpy`, `scipy` and `pillow`. `CELLS` there and in `Wear` must agree.
+
+## Explosions, fire and smoke
+
+Explosions, thrown-up dust, flames and puffs of smoke are pictures of gas simulations, 64 moments each, in `textures/fire/`. `tools/make_fire.py` runs the simulations and draws the pictures (Python with numpy, scipy, numba and Pillow, about six minutes; `--draft` takes one). Nothing in them comes from anywhere else.
+
+- A sheet holds no colours. It says how much sun from above and from the right reaches each spot, how hot it is, and how much it hides. `fire.gdshaderinc` lights that with the level's sun and baked light, so smoke is dark indoors and golden in Talon Down.
+- `Effects._burst` stands one picture of an explosion or of dust on the ground. `Effects._puff` throws many small ones, from bullets to the launcher's back blast; the pictures are thicker than plain spots, so it draws fewer of them. `Blaze` is a fire that burns on, with its column of smoke.
+- `Fire.use(level)` tells them which level's light to take, and comes after the level has its sun.
+- **How much a blast hides matters for fairness**, as bots and the rules see straight through it. It is thick only while it burns (about .4 s) and all but gone after 1.5 s. Check `BLAST_LIFE` and `_burn` in pictures after changing a sheet.
+- Smoke grenades are not part of this: `SmokeView` draws the exact shape that `Smoke` hides things by.
+- Import the sheets as lossless, with mipmaps and without `fix_alpha_border`. VRAM compression shows squares in the fire. They take about 55 MB of graphics memory.
+
+Pictures of each effect, or what it costs to draw (`cost` in place of the folder), with the names in `CASES`:
+
+    godot --path . --fixed-fps 60 --resolution 960x540 res://tests/blasts.tscn -- <folder> [grenade near barrage hits launch wreck ...]
+
+## Skies
+
+Each level has a photographed sky from Poly Haven (CC0), `textures/skies/<level id>.jpg`: the half above the horizon, with the sun in the middle.
+
+- `tools/make_skies.py` names, downloads and makes them. `scripts/view/sky.gdshader` draws one with a single texture read, and blends the horizon into the haze.
+- A level hangs its sky with `_photo_sky`, last in `_light`, once its sun and haze are set. It turns the picture so that its sun stands where the level's sun is, and squeezes or stretches it so that the heights agree roughly.
+- The sky also gives the light in the shade. Its brightness is chosen so that shade is about as light as before; keep that, or soldiers get hard to see. Bake the light again after a change.
+
+## Photographed objects
+
+The crates, barrels, barriers, furniture, market goods and clutter in the levels are photographed objects from Poly Haven (CC0).
+
+- `tools/make_props.py` lists them. It downloads each one, thins it out (a concrete barrier goes from 61,000 triangles to 900) and writes `models/props/`. It needs `pillow`, Node, and a folder with `@gltf-transform/core` and `meshoptimizer` in `NODE_MODULES`. Run `godot --headless --import` afterwards.
+- A level draws them with `props` (`scripts/level/props.gd`): `put` for one, `fill` for a box full of them. Equal ones that stand near each other are drawn in one go. They take the baked light like everything else. From further off they have fewer triangles (`COARSE`), and wrecks out of reach always the fewest (`COARSEST`).
+- `Props` only draws. The level adds what is solid with `b.solid`, and for a `fill` also `b.shade`, a box that casts the shadow. `Level._thing` does both for a single object or a pile, `_place` for one stretched to a size, and `_stack` for a box full.
+- What replaces an older object has the same solid parts, so cover is as it was. New things keep to nooks: lanes, windows, doors and walls to run along stay clear, and both halves are the same. Run `map` after moving any.
+
+## Bullet holes and scorches
+
+`HitMarks` (`scripts/view/hit_marks.gd`) draws every bullet hole and scorch, in one go, the same way on all Macs. It is only for show.
+
+- `tools/make_hit_marks.py` draws the pictures from scratch: four holes each for stone, metal, wood, dirt, glass and cloth, and two scorches. `HitMarks.LOOKS` says for each kind of surface which row it uses, how large it is, and the colour of the broken part and the dust.
+- A mark lies on what is *drawn*, not on what is solid, as a crate's box or a barrel's cylinder is simpler than its picture. `DrawnSurfaces` finds that triangle by triangle, and what it is made of (`made_of`, which `ScannedArea` puts on its materials). Photographed objects do not say, so there the kind of the solid decides.
+- Put anything laid flat on walls or floors, such as wear, in the group `overlay`, so that marks go to the wall under it.
+- A hole gets smaller near an edge. A scorch is 8 by 8 pieces, so that it follows the ground and stops at windows and corners. A blast close to a wall burns that too.
+- At most 400 holes and 12 scorches; then the oldest go. A hole on top of another takes its place. They fade by how large they are on screen, so a scope shows them from further off.
+- `hits` checks that they lie where they should and what one costs. With a folder it takes pictures, of bullets round a place or, with `!`, of a blast:
+
+      LEVEL=crash godot --headless --path . res://tests/hits.tscn
+      LEVEL=crash godot --path . --fixed-fps 60 --resolution 960x540 res://tests/hits.tscn -- <folder> "wall=-17,1.6,-6.5>-18.5,1.5,-8" "blast=-12,1.7,3>-13.5,0,4!"
+
+### Burned-out vehicles
+
+`tools/make_wrecks.py` makes a van and a jeep (`wreck_van`, `wreck_jeep`) from two CC0 models on OpenGameArt: glass and tyres off, metal dented, rust and soot from photographs. It needs Blender's `bpy`. `Level._wreck` puts one down, with soot on the ground under it. Out of reach, pass `solid` as false. A solid one can be shot through at its windows.
 
 ## Ladders
 
@@ -178,7 +242,7 @@ The RPG-7 is carried in the pistol's place. Its numbers are in `data/weapons.jso
 `Shop` reads `data/supplies.json`. What someone carries besides guns is a kit: `{"throw", "gear", "boosts"}`. It goes with the two guns wherever they go, and `Shop.allowed_kit` drops whatever does not exist, as it may come from another computer.
 
 - **Finishes and stars** are part of a gun's build (`finish`, `stars`) and change nothing about how it shoots. `Materials.finished` paints a gun, and leaves sights and attachments as they are. A star costs more each time (`prestige`), and takes the gun back to level 1 without its fittings.
-- **Soldier gear** has no models of its own. `GearView` cuts the helmet and the lower face out of the soldier's own mesh, moves the pieces out a little and colours them. A new soldier model needs its heights there. Look at both sides with `lineup`.
+- **Soldier gear** has no models of its own. `GearView` cuts the helmet and the lower face out of the soldier's own mesh, moves the pieces out a little and colours them. A new soldier model needs its heights there, and in `PATCH_AT` the place of a patch on the sleeve. Look at both sides with `lineup`.
 - **Boosts** last one round and are used up when it starts. They are the one thing for sale that makes someone stronger; Jon chose that knowingly.
 - **Smoke and flash** (Q) take the place of one frag, and are paid for as they are thrown. Bots do not throw them.
 - `Smoke` is a ball cut off by the walls round it. It depends only on where and when it began, so only that is sent. `Smoke.hides` decides for bots and the helicopter, and `SmokeView` draws the same shape. Bots fire into it for a moment, then look elsewhere.
@@ -197,7 +261,7 @@ The RPG-7 is carried in the pistol's place. Its numbers are in `data/weapons.jso
 Godot 4.7.2 draws through MoltenVK 1.4.1 on Intel Macs, which crashes or shows a black screen on some of them (godotengine/godot issues 120897 and 123421).
 So `rendering_method.x86_64` in `project.godot` makes them use OpenGL instead. Apple Macs keep Metal and look as before.
 
-- `Materials.simple()` is true with OpenGL. It has no decals, so `Effects` lays marks flat on the surface. It also reads vertex and particle colours as sRGB, so pass them through `Materials.vertex`, and models with colours in the file through `Materials.file_colours`. Check any new effect with it.
+- `Materials.simple()` is true with OpenGL. It has no decals, so marks are laid flat on the surface. It also reads vertex and particle colours as sRGB, so pass them through `Materials.vertex`, and models with colours in the file through `Materials.file_colours`. Check any new effect with it.
 - The setting also covers Intel and AMD computers running Linux or Windows. Add `--rendering-method forward_plus` to the picture, `bench` and `firsts` commands there to see what an Apple Mac draws.
 - On an Apple Mac, `--rendering-method gl_compatibility` shows what an Intel Mac draws.
 
@@ -251,6 +315,7 @@ One player hosts and the others join; there is no server elsewhere. `Session` is
     godot --headless --fixed-fps 60 --path . res://tests/flow.tscn -- 200 1
     godot --headless --path . res://tests/map.tscn
     godot --headless --fixed-fps 60 --path . res://tests/shop.tscn
+    godot --headless --path . res://tests/hits.tscn
 
 `prone` checks lying down, the room it needs, what bullets hit, the bipod on every gun that takes one, and both online. Name parts to run only those (`down room bullets bipod looks online`):
 
@@ -290,6 +355,10 @@ What a frame costs, for each graphics level (run it before and after any visual 
     godot --path . res://tests/bench.tscn -- 0 1 2
 
 `BENCH_AT=corner,wall` before it tries only those viewpoints.
+
+Which kind of thing it goes to: the same view without the props, the wear and so on, drawn small and at full size. What costs as much at both sizes is not paid for each pixel, so it counts for less on a real screen. Places are x, z and the way one looks:
+
+    LEVEL=crash godot --path . --resolution 480x270 res://tests/parts.tscn -- 1 -34,5,-1.57
 
 Many bodies falling at once, checked for how they end up, and strips of pictures of a throw, a death or a way of moving (`go_run`, `go_left`, `reload` and so on, listed in `tests/motion.gd`; `gun=<id>` before them changes the gun):
 

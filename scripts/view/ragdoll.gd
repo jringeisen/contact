@@ -1,8 +1,9 @@
 class_name Ragdoll
 extends Node3D
 ## A body that has just died: thirteen weights joined where a person bends, no further than
-## a person bends. For a moment the muscles still hold; then the knees go and it falls the way
-## it was moving and was pushed. Only for show: it touches the level and other fallen
+## a person bends. Someone shot on their feet or lying still first staggers and drops as in a recording (Motions),
+## where there is one, and goes limp on the way down. Otherwise the muscles hold for a moment; then the knees go
+## and it falls the way it was moving and was pushed. Only for show: it touches the level and other fallen
 ## bodies, never anyone alive, and each computer works out its own.
 
 const LAYER := 8
@@ -20,9 +21,24 @@ const PARTS := {
 }
 const LIMP := {"shot": .30, "head": .04, "melee": .22, "grenade": .06}  ## seconds the legs still hold
 
+const STAGGER_RATE := 2.0  ## how fast a recording is shown until they drop, so that nobody dead stands about
+const DROP_RATE := 1.25  ## and from then on
+const TOO_FAST := 3.0  ## m/s; someone running is thrown forward instead
+
 var bodies := {}  ## part, with _l or _r -> RigidBody3D
 var time := 0.0
+var acting := ""  ## the recording that moves it, until it goes limp
 
+var _at := 0.0  ## seconds into that
+var _stand := Transform3D.IDENTITY  ## where they stood
+var _stood := false
+var _crouched := false
+var _lay := false
+var _drift := Vector3.ZERO  ## how fast they still go
+var _began := {}  ## part -> where it was at death
+var _speeds := {}  ## part -> [speed, spin] in the recording
+var _push := Vector3.ZERO
+var _limp_at := 0.0  ## `time` when it went limp
 var _links := []  ## [parent, child, how they were turned at death, how they fold, strength]
 var _joints: Array[RID] = []
 var _legs_hold := .3
@@ -81,6 +97,14 @@ func start(from: Dictionary, speed: Vector3) -> void:
 		bodies[pair[0]].add_collision_exception_with(bodies[pair[1]])
 
 
+## They were on their feet, or lying down with their eye above there, when they died: there may be a recording.
+func stood(there: Transform3D, crouched: bool, lay := false) -> void:
+	_lay = lay
+	_stood = true
+	_stand = there
+	_crouched = crouched
+
+
 static func _set_up(b: RigidBody3D) -> void:
 	b.collision_layer = LAYER
 	b.collision_mask = Soldier.LAYER_WORLD | Soldier.LAYER_BOUNDS | LAYER
@@ -130,6 +154,8 @@ func _link(j: RID, a: String, b: String, fold: Basis, strength: float) -> void:
 ## What killed them, as blow() tells it. `push` is a change of speed in m/s, for whatever was hit.
 func hit(push: Vector3, how: String, blast: Vector3) -> void:
 	_way = Vector3(push.x, 0, push.z).normalized()
+	if _act(push, how):
+		return
 	_legs_hold = LIMP[how] * randf_range(.7, 1.4)
 	match how:
 		"grenade":  # thrown bodily, whatever was nearest the most, so that it turns over in the air
@@ -154,14 +180,91 @@ func hit(push: Vector3, how: String, blast: Vector3) -> void:
 			bodies.pelvis.linear_velocity += push * .3
 
 
+## Whether there is a recording to show for this. The body then follows it, and only touches things again
+## once limp.
+func _act(push: Vector3, how: String) -> bool:
+	var speed: Vector3 = bodies.torso.linear_velocity
+	if not _stood or time > .1 or how == "grenade" or _way == Vector3.ZERO or speed.length() > TOO_FAST or not Motions.on():
+		return false
+	acting = Motions.death(_stand.basis.inverse() * push, how == "head", _crouched, _lay)
+	if acting == "":
+		return false
+	_drift = speed * Vector3(1, 0, 1)
+	_push = push
+	for part: String in bodies:
+		var b: RigidBody3D = bodies[part]
+		_began[part] = _stand.affine_inverse() * b.global_transform
+		b.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+		b.freeze = true
+	return true
+
+
+func _follow(delta: float) -> void:
+	var falls: Array = Motions.FALLS[acting]
+	_at += delta * (STAGGER_RATE if _at < falls[0] else DROP_RATE)
+	_stand.origin += _drift * delta
+	_drift *= exp(-delta * 5)
+	var share := smoothstep(0, .30, _at)
+	var pose := Motions.body(acting, _at)
+	var to := {}
+	for part: String in pose:
+		to[part] = _stand * (_began[part] as Transform3D).interpolate_with(pose[part], share)
+	if _at >= falls[1] or _blocked(to):
+		_go_limp()
+		return
+	for part: String in to:
+		var b: RigidBody3D = bodies[part]
+		var turn: Quaternion = (to[part].basis.orthonormalized() * b.global_basis.orthonormalized().inverse()).get_rotation_quaternion()
+		if turn.w < 0.0:
+			turn = -turn
+		_speeds[part] = [(to[part].origin - b.global_position) / delta, turn.get_axis() * turn.get_angle() / delta if turn.get_angle() > .001 else Vector3.ZERO]
+		b.global_transform = to[part]
+
+
+## Whether something is in the way of that, or the floor ends or rises there.
+func _blocked(to: Dictionary) -> bool:
+	var space := get_world_3d().direct_space_state
+	var solid := Soldier.LAYER_WORLD | Soldier.LAYER_BOUNDS
+	for spot: Array in [["pelvis", Vector3.ZERO, .16], ["torso", Vector3(0, .3, 0), .20], ["head", Vector3(0, .15, 0), .16]]:
+		var from: Vector3 = bodies[spot[0]].global_transform * spot[1]
+		var way: Vector3 = to[spot[0]] * spot[1] - from
+		if way.length() > .0005 and space.intersect_ray(PhysicsRayQueryParameters3D.create(from, from + way + way.normalized() * spot[2], solid)):
+			return true
+	var hips: Vector3 = to.pelvis.origin
+	var floor_at := space.intersect_ray(PhysicsRayQueryParameters3D.create(hips, Vector3(hips.x, _stand.origin.y - .25, hips.z), solid))
+	return not floor_at or floor_at.position.y > _stand.origin.y + .15
+
+
+## From here on it is weights and joints, going on as fast as the recording did.
+func _go_limp() -> void:
+	acting = ""
+	_limp_at = time
+	_legs_hold = .05
+	_second_knee = 0.0
+	_slack = minf(_slack, .5)
+	for part: String in bodies:
+		var b: RigidBody3D = bodies[part]
+		b.freeze = false
+		if _speeds.has(part):
+			b.linear_velocity = (_speeds[part][0] as Vector3).limit_length(6)
+			b.angular_velocity = (_speeds[part][1] as Vector3).limit_length(12)
+	bodies.torso.linear_velocity += _push * .25
+	for l: Array in _links:
+		l[2] = ((l[0] as RigidBody3D).basis.inverse() * (l[1] as RigidBody3D).basis).get_rotation_quaternion()
+
+
 func _physics_process(delta: float) -> void:
 	time += delta
-	if time > 2.4:
+	if acting:
+		_follow(delta)
+		return
+	var limp := time - _limp_at
+	if limp > 2.4:
 		return
 	# Nobody dead stays sitting or kneeling: a chest still held up goes over to the side it leans.
 	var torso: RigidBody3D = bodies.torso
 	var chest := chest_height()
-	if time > .55 and chest > .36 and chest < 1.0:
+	if limp > .55 and chest > .36 and chest < 1.0:
 		var right := (bodies.pelvis as RigidBody3D).basis.x.slide(Vector3.UP).normalized()
 		if _side == 0.0:
 			_side = 1.0 if torso.basis.y.dot(right) + torso.linear_velocity.dot(right) > 0.0 else -1.0
@@ -176,9 +279,9 @@ func _physics_process(delta: float) -> void:
 		var hold := _legs_hold if leg else _legs_hold * .8
 		if leg and part.ends_with("_l") != (_first_knee == 0):
 			hold += _second_knee
-		var gone := smoothstep(hold * .6, hold + .1, time)
+		var gone := smoothstep(hold * .6, hold + .1, limp)
 		# First the pose they died in, then folding up, then nothing.
-		var pull: float = lerpf(1.0, .55 * l[4], gone) * _slack * (1 - smoothstep(hold + .25, hold + .75, time))
+		var pull: float = lerpf(1.0, .55 * l[4], gone) * _slack * (1 - smoothstep(hold + .25, hold + .75, limp))
 		if pull < .01:
 			continue
 		var want: Quaternion = (l[2] as Quaternion).slerp(l[3], gone if l[4] > 0.0 else 0.0)

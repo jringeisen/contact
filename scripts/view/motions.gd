@@ -1,7 +1,8 @@
 class_name Motions
 extends RefCounted
 ## Whole-body recordings of people with a gun, mixed into one pose for one soldier: standing, eight ways of
-## walking, running, sprinting and crouching, turning on the spot, jumping, reloading and being hit.
+## walking, running, sprinting and crouching, turning on the spot, jumping, sliding, lying down, reloading,
+## throwing, being hit and dying.
 ## They are Mixamo's, which may be in a finished game but not passed on. So models/motions.res is not in the
 ## public repository; without it soldiers move by Moves alone. tools/make_motions.gd says how to make it.
 
@@ -25,6 +26,31 @@ const TUCKED := .7  ## how much of the recorded jump's drawn-up legs is shown
 const STEP_TIME := .26  ## for a standing foot
 const RELOAD_END := .80  ## of the recording; after that they only stand
 const RELOAD_IN := .49  ## when the new magazine is in
+## The recorded throw, in seconds into it: the hand leaves the gun, takes the grenade, pulls the pin, and is
+## drawn back; then it lets go, and is back at the gun.
+const TOSS := [[0.0, .27], [.10, .55], [GrenadeModel.PIN_OUT, .90], [.33, 1.20], [.55, 1.57]]
+const TOSS_AWAY := 1.83
+const TOSS_END := 2.45
+## The same moments, and the last one, in the recordings of throwing while standing, running and lying down.
+const TOSSES := {"toss grenade": [.27, .55, .90, 1.20, 1.57, 1.83, 2.45], "run and throw grenade": [.10, .40, .90, 1.13, 1.53, 1.70, 2.50],
+		"prone throw grenade": [.27, .60, 1.20, 1.47, 1.70, 2.13, 2.90]}
+## The same moments of a reload, as shares of each recording: from the first, as RELOAD_IN counts, to when
+## the hand leaves the gun, is away from it, at the belt, leaves that, has the magazine in, and the end.
+const RELOADS := {"reloading": [0.0, .17, .25, .32, .38, .49, .80], "prone reloading": [0.0, .08, .125, .167, .24, .345, .96],
+		"gun reload walking": [0.0, .11, .22, .40, .49, .69, .98]}
+## Seconds into a slide, and into the recording of one, which then gets up again.
+const SLIDE := [[0.0, .17], [.12, .37], [.6, .73], [.8, 1.0]]
+const SLIDE_LEAN := .5  ## how much of the recorded lean is shown; they had no gun to point
+const LYING := [0.0, .25, .80, 1.0]  ## of the way down in the rules, and what the recording of it shows then:
+const LIES := [.10, .20, .50, .97]  ## the drop onto the hands gets most of the time, or it looks like a jump
+const RISING := [0.0, .5, 1.0]  ## and of the way up
+const RISES := [0.0, .56, .92]
+const CRAWL := 1.0  ## metres covered in one go of the recorded crawl, which was slower
+const BOOTS_DOWN := .07  ## how much lower our soldier's legs lie than recorded, his boots being bigger
+const EYE_TO_NECK := Vector3(-.015, 0, .085)  ## for someone lying down, whose eye is over the origin
+## The recorded deaths: when they stop staggering and drop, and when they are down far enough to go limp.
+const FALLS := {"death from the front": [1.10, 1.65], "death from front headshot": [.93, 1.47], "death from the back": [1.0, 1.47],
+		"death from back headshot": [1.0, 1.50], "death from right": [.90, 1.43], "death from left": [.90, 1.43], "death crouching headshot front": [.73, 1.2], "prone death": [.30, 1.1]}
 const DOWN := [.34, .87]  ## of a stride: when the left foot comes down, and the right
 
 static var _all := {}  ## name -> Motion
@@ -41,10 +67,17 @@ var knees := [Vector3.FORWARD, Vector3.FORWARD]  ## which way they point
 var gun := Basis.IDENTITY
 var wrists := [Vector3.ZERO, Vector3.ZERO]  ## from their shoulders
 var elbows := [Vector3.DOWN, Vector3.DOWN]
+var thrown := Basis.IDENTITY  ## how a gun would be turned in the hand that throws
 var phase := 0.0  ## of the stride, 0 to 1
 
 var _pose := Pose.new()
 var _other := Pose.new()
+var _flat := Pose.new()
+var _crawl := 0.0  ## of the crawl, 0 to 1
+var _was_down := 0.0
+var _rising := 0.0  ## 1 while getting up, 0 while getting down
+var _slide := 9.0  ## seconds since a slide began
+var _was_sliding := false
 var _fresh := true
 var _legs_yaw := 0.0  ## where the legs point, in the world
 var _ways := PackedFloat32Array([0, 0, 0, 0, 0, 0, 0, 0])  ## shares of WAYS, which follow a moment late
@@ -63,6 +96,7 @@ var _landed := 9.0
 var _shock := 0.0  ## how hard the landing was, 0 to 1
 var _sidearm := 0.0
 var _loading := 0.0
+var _tossing := 0.0
 var _loading_at := 0.0
 
 
@@ -117,6 +151,10 @@ static func on() -> bool:
 			_missing = true
 			return false
 		var raw: Dictionary = load(FILE).get_meta("motions")
+		if not raw.has_all(FALLS.keys() + TOSSES.keys() + RELOADS.keys() + ["running slide", "prone idle", "prone forward"]):
+			push_error("models/motions.res is an older one; tools/make_motions.gd says how to make it again")
+			_missing = true
+			return false
 		for name: String in raw:
 			var d: Dictionary = raw[name]
 			var m := Motion.new()
@@ -160,8 +198,9 @@ func stepped(before: float) -> bool:
 
 
 ## Works the pose out anew. `v` is the soldier it is for, `pace` how fast they go over the ground to
-## the right and back, and `reload` how far along the recorded reload is, or -1.
-func step(delta: float, v: SoldierView, pace: Vector2, reload: float) -> void:
+## the right and back, `reload` how far along the recorded reload is, or -1, and `toss` how many seconds into
+## the recorded throw, shown by `tossing`.
+func step(delta: float, v: SoldierView, pace: Vector2, reload: float, toss := 0.0, tossing := 0.0) -> void:
 	var st := v.soldier.state
 	var here := v.global_position
 	var going := v._going
@@ -181,11 +220,15 @@ func step(delta: float, v: SoldierView, pace: Vector2, reload: float) -> void:
 	_hit += delta
 	_landed += delta
 	_sidearm = move_toward(_sidearm, 1.0 if v.rifle.pistol else 0.0, delta / .15)
-	_loading = move_toward(_loading, 1.0 if reload >= 0.0 and st.reload_left > .22 else 0.0, delta / .22)
+	_loading = move_toward(_loading, 1.0 if reload >= 0.0 and (st.reload_left > .22 or v.rifle.by_shell) else 0.0, delta / .22)
 	if reload >= 0.0:
 		_loading_at = reload
 	_aloft = _aloft + delta if v._air > 0.0 else 0.0
-	var turning := _turn_legs(delta, going > .5, crouch, st.yaw)
+	# Someone lying down turns on their belly after a while, and a slide goes where it goes.
+	var towards := lerp_angle(st.yaw, v._body_yaw, v._prone)
+	if v._slid > .05 and st.velocity.length() > 1.0:
+		towards = st.yaw + clampf(angle_difference(st.yaw, atan2(-st.velocity.x, -st.velocity.z)), -.9, .9) * v._slid
+	var turning := _turn_legs(delta, going > .5 or v._prone > 0.0 or v._slid > .05, crouch, towards)
 
 	# Standing, then what moves on top of that.
 	var breath := fposmod(v._age / BREATH, 1.0)
@@ -227,17 +270,29 @@ func step(delta: float, v: SoldierView, pace: Vector2, reload: float) -> void:
 		_other.mix(_all["jump down"], lerpf(.5, 1, u), 1.0, LEGS)
 		_pose.blend(_other, give, LEGS)
 	if _loading > 0.0:
-		_pose.mix(_all["reloading"], _loading_at, _smooth(_loading), UPPER)
+		var how := "gun reload walking" if v.rifle.pistol or v.rifle.by_shell else "reloading"
+		_pose.mix(_all[how], _same(_loading_at, RELOADS["reloading"], RELOADS[how]), _smooth(_loading), UPPER)
+	_slide = _slide + delta if _was_sliding or st.move != PlayerState.Move.SLIDE else 0.0
+	_was_sliding = st.move == PlayerState.Move.SLIDE
+	if v._slid > .01:
+		_slip(v._slid)
+	_tossing = tossing
+	if tossing > 0.0:
+		_throw(toss, going, crouch, v._air, pace.length())
+	if st.prone_amount > 0.0:
+		_lie(delta, v, toss)
+	_was_down = st.prone_amount
 	if _hit < HIT_TIME * 1.5:
 		_recoil_from_hit(delta)
 	_lay_out(v, st, aim)
-	_plant(delta, here, going < .5 and turning <= 0.0 and v._air <= 0.0)
+	_plant(delta, here, going < .5 and turning <= 0.0 and v._air <= 0.0 and v._prone <= 0.0 and v._slid < .05)
 	# From where the legs point to where the body is turned.
 	var across := Basis(Vector3.UP, angle_difference(v._body_yaw, _legs_yaw))
 	pelvis = Transform3D(across, Vector3.ZERO) * pelvis
 	chest = across * chest
 	head = across * head
 	gun = across * gun
+	thrown = across * thrown
 	for i in 2:
 		ankles[i] = across * ankles[i]
 		feet[i] = across * feet[i]
@@ -327,6 +382,164 @@ func _stride(delta: float, pace: Vector2, crouch: float) -> void:
 		_other.mix(use[n], fposmod(phase + use[n].phase, 1.0), shares[n] / total)
 
 
+## The throw. Someone standing steps into it; on the move the chest cannot turn as far away from the legs.
+func _throw(at: float, going: float, crouch: float, air: float, speed: float) -> void:
+	var m: Motion = _all["toss grenade"]
+	_other.mix(m, at / m.seconds)
+	var hand := _throwing_hand(m, at)
+	var stands := (1 - going) * (1 - crouch) * (1 - air)
+	var back := Basis(Vector3.UP, -Basis(_other.turns[HIPS_TURN]).get_euler().y * .6 * (1 - stands))
+	var q := back.get_rotation_quaternion()
+	for k in range(ARM_L, PLACES):
+		_other.at[k] = back * _other.at[k]
+	for k in range(CHEST_TURN, TURNS):
+		_other.turns[k] = q * _other.turns[k]
+	thrown = back * Basis(hand)
+	var runs := going * (1 - crouch) * smoothstep(2.0, 4.0, speed)
+	if runs > .001:
+		m = _all["run and throw grenade"]
+		at = _same(at, TOSSES["toss grenade"], TOSSES["run and throw grenade"])
+		_other.mix(m, at / m.seconds, runs, UPPER)
+		thrown = thrown.slerp(Basis(_throwing_hand(m, at)), runs)
+	_pose.blend(_other, _tossing * stands, LEGS)
+	_pose.blend(_other, _tossing, UPPER)
+
+
+static func _throwing_hand(m: Motion, at: float) -> Quaternion:
+	var x := clampf(at / m.seconds, 0, 1) * m.last
+	var i := mini(int(x), m.last - 1)
+	return (m.turns[TURNS][i] as Quaternion).slerp(m.turns[TURNS][i + 1], x - i)
+
+
+## The moment in one recording that is the same as `at` in another, given the moments they share.
+static func _same(at: float, here: Array, there: Array) -> float:
+	for i in range(1, here.size()):
+		if at < here[i] or i == here.size() - 1:
+			return remap(at, here[i - 1], here[i], there[i - 1], there[i])
+	return at
+
+
+## One leg out in front and the other under them. The hands stay with the gun.
+func _slip(share: float) -> void:
+	var m: Motion = _all["running slide"]
+	var at: float = SLIDE[-1][1]
+	for i in range(1, SLIDE.size()):
+		if _slide < SLIDE[i][0]:
+			at = remap(_slide, SLIDE[i - 1][0], SLIDE[i][0], SLIDE[i - 1][1], SLIDE[i][1])
+			break
+	_other.mix(m, at / m.seconds)
+	var middle := _other.at[HIPS] * Vector3(1, 0, 1)  # they covered ground, which is ours to do
+	for k in ARM_L:
+		_other.at[k] -= middle
+	_pose.blend(_other, share, LEGS)
+	for i in 2:
+		var by := (_other.at[ARM_L + i] - _pose.at[ARM_L + i]) * share * SLIDE_LEAN
+		for k: int in [ARM_L + i, FORE_L + i, HAND_L + i]:
+			_pose.at[k] += by
+	_pose.turns[CHEST_TURN] = _pose.turns[CHEST_TURN].slerp(_other.turns[CHEST_TURN], share * SLIDE_LEAN)
+
+
+## Getting down, lying, crawling, and getting up again, and what the arms do meanwhile.
+func _lie(delta: float, v: SoldierView, toss: float) -> void:
+	var down := v.soldier.state.prone_amount
+	if down != _was_down:  # someone may think better of it halfway
+		var to := 1.0 if down < _was_down else 0.0
+		_rising = to if _was_down in [0.0, 1.0] else move_toward(_rising, to, delta / .15)
+	_flat.mix(_all["prone idle"], fposmod(v._age / 4.93, 1.0))
+	if v._crawling > .01:
+		_crawl = fposmod(_crawl + v._crawl_speed * delta / CRAWL, 1.0)
+		_flat.mix(_all["prone forward"], _crawl, _smooth(v._crawling))
+	if _loading > 0.0:
+		_flat.mix(_all["prone reloading"], _same(_loading_at, RELOADS["reloading"], RELOADS["prone reloading"]), _smooth(_loading), UPPER)
+	if _tossing > 0.0:
+		var m: Motion = _all["prone throw grenade"]
+		var at := _same(toss, TOSSES["toss grenade"], TOSSES["prone throw grenade"])
+		_flat.mix(m, at / m.seconds, _tossing, UPPER)
+		thrown = thrown.orthonormalized().slerp(Basis(_throwing_hand(m, at)), smoothstep(.3, .8, down))
+	if down < 1.0:
+		var shown := _smooth(clampf((1 - down) / .3, 0, 1))
+		_flat.mix(_all["rifle kneel to prone"], _same(down, LYING, LIES), shown)
+		_flat.mix(_all["rifle prone to kneel"], _same(1 - down, RISING, RISES), shown * _rising)
+	_pose.blend(_flat, smoothstep(0, .6, down))
+
+
+## Where in the recorded throw someone is `t` seconds after taking the grenade.
+static func drawn(t: float) -> float:
+	for i in range(1, TOSS.size()):
+		if t < TOSS[i][0]:
+			return remap(t, TOSS[i - 1][0], TOSS[i][0], TOSS[i - 1][1], TOSS[i][1])
+	return TOSS[-1][1] + .03 * sin((t - TOSS[-1][0]) * 2.5)
+
+
+## The recording of a death that suits a push, given in the space of the one who dies.
+static func death(push: Vector3, headshot: bool, crouched: bool, lying: bool) -> String:
+	if lying:
+		return "prone death"
+	if absf(push.x) > absf(push.z) * 1.2:
+		return "" if crouched else "death from right" if push.x < 0 else "death from left"
+	if crouched:
+		return "death crouching headshot front" if push.z > 0 else ""
+	if push.z > 0:
+		return "death from front headshot" if headshot else "death from the front"
+	return "death from back headshot" if headshot else "death from the back"
+
+
+## Where the parts of the body are `at` seconds into a recording, as Ragdoll wants them, for someone who
+## stands at the origin.
+static func body(name: String, at: float) -> Dictionary:
+	var m: Motion = _all[name]
+	var p := Pose.new()
+	p.mix(m, at / m.seconds)
+	var hips := Basis(p.turns[HIPS_TURN])
+	var pelvis := Transform3D(hips, (p.at[THIGH_L] + p.at[THIGH_R]) / 2 - hips * (SoldierBody.HIP * Vector3(0, 1, 1)))
+	var torso := Transform3D(_chest(p), pelvis * Vector3(0, .08, 0))
+	var out := {"pelvis": pelvis, "torso": torso, "head": Transform3D(Basis(p.turns[HEAD_TURN]), torso * SoldierBody.NECK)}
+	var by := Vector3.ZERO
+	if name == "prone death":
+		by = _under_eye(pelvis, torso.basis, 0.0)
+	for i in 2:
+		var s: String = "_l" if i == 0 else "_r"
+		var side := Vector3(-1 if i == 0 else 1, 1, 1)
+		var leg := SoldierBody.reach(pelvis * (SoldierBody.HIP * side), _ankle(p, i), _knee(p, i), SoldierBody.THIGH, SoldierBody.SHIN)
+		var foot := Basis(p.turns[FOOT_TURN_L + i])
+		var shoulder: Vector3 = torso * (SoldierBody.SHOULDER * side)
+		var arm := SoldierBody.reach(shoulder, shoulder + p.at[HAND_L + i] - p.at[ARM_L + i], _elbow(p, i), SoldierBody.UPPER_ARM, SoldierBody.FOREARM)
+		out["thigh" + s] = leg[0]
+		out["shin" + s] = leg[1]
+		out["foot" + s] = Transform3D(foot, leg[1] * Vector3(0, -SoldierBody.SHIN, 0) - foot * SoldierBody.ANKLE)
+		out["upper_arm" + s] = arm[0]
+		out["forearm" + s] = arm[1]
+	for part: String in out:
+		out[part].origin += by
+	return out
+
+
+## What brings the neck of someone lying down under their eye, which is over the origin.
+static func _under_eye(hips: Transform3D, ribs: Basis, look: float) -> Vector3:
+	var neck := hips * Vector3(0, .08, 0) + ribs * SoldierBody.NECK
+	return (Basis(Vector3.UP, look) * EYE_TO_NECK - neck) * Vector3(1, 0, 1)
+
+
+## The chest leans as the line from the hips to the shoulders does, and turns as the ribs do.
+static func _chest(p: Pose) -> Basis:
+	var turned := Basis(p.turns[CHEST_TURN])
+	var line := ((p.at[ARM_L] + p.at[ARM_R]) / 2).normalized()
+	return Basis(Quaternion(turned * Vector3(0, .3979, .071).normalized(), line)) * turned
+
+
+static func _ankle(p: Pose, i: int) -> Vector3:
+	return p.at[FOOT_L + i] + Basis(p.turns[HIPS_TURN]).x * (.013 if i else -.013)
+
+
+static func _knee(p: Pose, i: int) -> Vector3:
+	var ahead := Basis(p.turns[FOOT_TURN_L + i]) * Vector3.FORWARD + Basis(p.turns[HIPS_TURN]) * Vector3.FORWARD
+	return p.at[SHIN_L + i] - (p.at[THIGH_L + i] + p.at[FOOT_L + i]) / 2 + ahead * .04
+
+
+static func _elbow(p: Pose, i: int) -> Vector3:
+	return p.at[FORE_L + i] - (p.at[ARM_L + i] + p.at[HAND_L + i]) / 2
+
+
 ## Being hit throws the chest and arms about, on top of whatever they do.
 func _recoil_from_hit(delta: float) -> void:
 	var m: Motion = _all["hit reaction"]
@@ -347,23 +560,33 @@ func _lay_out(v: SoldierView, st: PlayerState, aim: float) -> void:
 	var hips := Basis(_pose.turns[HIPS_TURN])
 	pelvis.basis = Basis(Vector3.UP, twist * .25) * hips
 	pelvis.origin = (_pose.at[THIGH_L] + _pose.at[THIGH_R]) / 2 - pelvis.basis * (SoldierBody.HIP * Vector3(0, 1, 1))
-	# The chest leans as the line from the hips to the shoulders does, and turns as the ribs do.
-	chest = Basis(_pose.turns[CHEST_TURN])
-	var line := ((_pose.at[ARM_L] + _pose.at[ARM_R]) / 2).normalized()
-	chest = Basis(Quaternion(chest * Vector3(0, .3979, .071).normalized(), line)) * chest
+	chest = _chest(_pose)
 	chest = Moves.turned(Vector3(v._tilt.y, 0, -v._tilt.x)) * chest
-	chest = turned * Basis(Vector3.RIGHT, st.pitch * .45 + v._recoil * .03) * chest
+	chest = turned * Basis(Vector3.RIGHT, st.pitch * .45 * (1 - .6 * v._prone) + v._recoil * .03) * chest
 	var ahead := turned * Basis(Vector3.RIGHT, st.pitch)
 	head = turned * Basis(Vector3.RIGHT, st.pitch * .8) * Basis(_pose.turns[HEAD_TURN])
-	head = head.orthonormalized().slerp(ahead * Basis(Vector3.BACK, -.12 * aim), (.5 + .3 * aim) * (1 - .6 * _loading))
+	head = head.orthonormalized().slerp(ahead * Basis(Vector3.BACK, -.12 * aim), (.5 + .3 * aim) * (1 - .6 * maxf(_loading, _tossing)))
 	var arms := turned * Basis(Vector3.RIGHT, st.pitch * .9)
 	gun = (arms * Basis(_pose.turns[GUN_TURN])).orthonormalized()
+	thrown = (arms * thrown).orthonormalized()
 	for i in 2:
 		wrists[i] = arms * (_pose.at[HAND_L + i] - _pose.at[ARM_L + i])
-		elbows[i] = arms * (_pose.at[FORE_L + i] - (_pose.at[ARM_L + i] + _pose.at[HAND_L + i]) / 2) + Vector3(0, -.03, 0)
-		ankles[i] = _pose.at[FOOT_L + i] + hips.x * (.013 if i else -.013)
+		elbows[i] = arms * _elbow(_pose, i) + Vector3(0, -.03, 0)
+		ankles[i] = _ankle(_pose, i)
 		feet[i] = Basis(_pose.turns[FOOT_TURN_L + i])
-		knees[i] = _pose.at[SHIN_L + i] - (_pose.at[THIGH_L + i] + _pose.at[FOOT_L + i]) / 2 + (feet[i] * Vector3.FORWARD + hips * Vector3.FORWARD) * .04
+		knees[i] = _knee(_pose, i)
+	if v._prone > 0.0:
+		var slope := Basis(Vector3.RIGHT, -atan2(v._rise_back, Soldier.LIE_LENGTH) * v._prone)
+		pelvis = Transform3D(slope, Vector3.ZERO) * pelvis
+		chest = Basis(Vector3.RIGHT, slope.get_euler().x * .5) * chest
+		for i in 2:
+			ankles[i] = slope * (ankles[i] - Vector3(0, BOOTS_DOWN * v._prone, 0))
+			feet[i] = slope * feet[i]
+			knees[i] = slope * knees[i]
+		var by := _under_eye(pelvis, chest, twist) * v._prone
+		pelvis.origin += by
+		for i in 2:
+			ankles[i] += by
 
 
 ## A standing foot stays where it is until it is too far from where it should be, and then steps there.

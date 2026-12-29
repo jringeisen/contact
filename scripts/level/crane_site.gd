@@ -34,6 +34,7 @@ func _init() -> void:
 
 
 func _build() -> void:
+	_rng.seed = 5  # the same on every computer, or cover would differ between two who play together
 	_ply = Materials.get_material("wood", Color(.86, .74, .56), 1.6)
 	_pale = Materials.get_material("concrete", Color(1.12, 1.1, 1.05), 3.2)
 	_dirt = Materials.get_material("gravel", Color(.86, .74, .60), 3.4)
@@ -46,6 +47,7 @@ func _build() -> void:
 		_middle(side)
 		_compound(side)
 		_end(side)
+		_clutter(side)
 	_walkway()
 	_digger()
 	lookouts = [Vector3(0, DECK, 6.8), Vector3(1.6, DECK, 1.5), Vector3(-1.6, DECK, 1.5)]
@@ -312,7 +314,7 @@ func _frame() -> void:
 		b.wall(brick, Vector3(s * 5.6, 0, -18.6), Vector3(s * 5.6, 0, -14.3), FLOOR - .28, .22, [[1.2, 3.0, 1.05, 2.3]])
 		b.wall(brick, Vector3(s * X, 0, z0), Vector3(s * X, 0, z1), FLOOR - .28, .24, [[2.2, 4.4, 0, 2.4], [8.6, 11.4, 1.05, 2.4], [14.0, 16.2, 0, 2.4]])
 		b.wall(brick, Vector3(minf(s * 5.9, s * 16.7), 0, z1 - .3), Vector3(maxf(s * 5.9, s * 16.7), 0, z1 - .3), 1.05, .22, [[4.6, 6.6, 0, 1.05]])
-		_blocks(s * 9.0, 0, -18.4, .1 * s)
+		_cement(s * 9.0, 0, -18.4, .1 * s)
 		_blocks(s * 14.6, 0, -27.6, PI / 2)
 		_mixer(s * 3.4, -28.6)
 		_crate(s * 2.5, 0, -19.6, 1.2, .2 * s)
@@ -327,10 +329,12 @@ func _frame() -> void:
 		b.wall(_pale, Vector3(minf(s * 1.2, s * X), RING, z1 - .15), Vector3(maxf(s * 1.2, s * X), RING, z1 - .15), .95, .2, [[4.2, 6.0, 0, .95], [11.0, 12.8, 0, .95]])
 		b.wall(_pale, Vector3(s * (X - .1), RING, z0), Vector3(s * (X - .1), RING, z1), .95, .2, [[8.0, 10.0, 0, .95]])
 		_blocks(s * 4.6, RING, -18.6, PI / 2)
-		_blocks(s * 12.4, RING, -20.4, 0)
-		b.block(dark_paint, s * 13.4, RING, -28.4, Vector3(2.4, 1.6, 1.4))
-		for i in 6:
-			b.block(steel, s * 13.4 - 1.0 + i * .4, RING + .2, -27.67, Vector3(.08, 1.2, .06), 0, false)
+		_cement(s * 12.4, RING, -20.4, 0)
+		for y: float in [0.0, .8]:  # coolers, back to back
+			for back: float in [0.0, 1.0]:
+				_place("aircon", _at(s * 13.4, RING + y, -28.05 - .7 * back, PI * back), "", Vector3(2.4, .8, .7))
+		b.block(dark_paint, s * 13.4, RING, -28.4, Vector3(2.2, 1.45, .8), 0, false)
+		b.solid("metal", _at(s * 13.4, RING + .8, -28.4), Vector3(2.4, 1.6, 1.4))
 	b.wall(_pale, Vector3(-X, FLOOR, z0 + .15), Vector3(X, FLOOR, z0 + .15), RING - FLOOR - .28, .2)
 	b.wall(_pale, Vector3(-X, RING, z0 + .1), Vector3(X, RING, z0 + .1), .95, .2)
 	b.wall(brick, Vector3(-X, 0, z0 + .1), Vector3(X, 0, z0 + .1), FLOOR - .28, .2, [[8.0, 9.8, 0, 2.4], [16.0, 18.0, 1.05, 2.3], [24.2, 26.0, 0, 2.4]])
@@ -363,6 +367,15 @@ func _blocks(x: float, y: float, z: float, yaw: float) -> void:
 	for i in 3:
 		b.box(dark_concrete, base * _at(-.45 + i * .45, .68, 0), Vector3(.02, 1.06, 1.02), false)
 	b.casts = true
+
+
+## The same, of cement in bags.
+func _cement(x: float, y: float, z: float, yaw: float) -> void:
+	var base := _at(x, y, z, yaw)
+	b.box(wood, base * _at(0, .07, 0), Vector3(1.9, .14, 1.05), false)
+	props.fill("cement", base * _at(0, .14, 0), Vector3(1.86, 1.08, 1.03))
+	b.solid("dirt", base * _at(0, .61, 0), Vector3(1.9, 1.22, 1.05))
+	b.shade(_pale, base * _at(0, .66, 0), Vector3(1.75, 1.0, .95))
 
 
 func _pallets_at(x: float, y: float, z: float) -> void:
@@ -482,9 +495,9 @@ func _middle(side: float) -> void:
 		var px := side * (13.6 + i * 4.0)
 		b.bar(steel, Vector3(px, 2.4, -9.05), Vector3(px, .05, -7.6), .08)
 	# Cover along the road.
-	_barrier(side * 9.4, -5.4, PI / 2)
+	_wreck("jeep", _at(side * 9.6, 0, -5.4, .15 * side))
 	_barrier(side * 8.4, 4.6, PI / 2 + .1 * side)
-	_blocks(side * 13.4, 0, 1.6, .15 * side)
+	_cement(side * 13.4, 0, 1.6, .15 * side)
 	_blocks(side * 15.4, 0, -4.8, PI / 2)
 	_bars(side * 13.0, 6.4, .08 * side)
 	# Stacks of shuttering boards across the road, so that nobody sees down the whole of it.
@@ -514,7 +527,7 @@ func _middle(side: float) -> void:
 	b.block(_ply, side * 11.0, 0, -34.7, Vector3(.24, 2.7, 2.6))
 	b.block(_ply, side * 5.0, 0, -33.3, Vector3(.24, 2.7, 2.6))
 	_shutter(side * 18.4, -34.0, 3.2)
-	_barrier(side * 29.0, -26.6, PI / 2)
+	_wreck("van", _at(side * 29.0, 0, -26.6, .1 * side))
 	_blocks(side * 29.6, 0, -31.8, 0)
 
 
@@ -530,7 +543,7 @@ func _compound(side: float) -> void:
 	_cabin(side * 11.2, 0, 15.4, 0, GREEN if side < 0 else BLUE)
 	_culvert(side * 27.6, 23.4, 5.0)
 	_culvert(side * 20.4, 29.6, 4.4, PI / 2)
-	_blocks(side * 16.6, 0, 26.2, PI / 2)
+	_cement(side * 16.6, 0, 26.2, PI / 2)
 	_blocks(side * 5.4, 0, 14.6, 0)
 	_bars(side * 11.4, 32.6, 0)
 	_barrier(side * 25.4, 19.0, .1 * side)
@@ -605,6 +618,77 @@ func _end(side: float) -> void:
 			spawns[0 if side < 0 else 1].append(Transform3D(Basis(Vector3.UP, side * PI / 2), Vector3(side * x, .05, z)))
 
 
+## Things standing about, against walls and in nooks: the lanes, doors, windows, ladders and the
+## long walls to run along stay clear. The same on both sides.
+func _clutter(side: float) -> void:
+	var put := func(name: String, x: float, z: float, yaw: float, kind: String, count := 1, y := 0.0) -> void:
+		_thing(name, side * x, y, z, side * yaw, kind, count)
+	# In the frame, ground floor.
+	put.call("cart", 8.6, -22.7, 0, "metal")
+	put.call("welder", 6.4, -22.9, 0, "metal")
+	put.call("cement", 10.4, -22.9, 90, "dirt", 5)
+	for x: float in [7.0, 7.95]:
+		put.call("metal_rack", x, -23.86, 180, "metal")
+		for y: float in [.36, .87]:
+			props.fill("carton", _at(side * x, y, -23.86), Vector3(.8, .38, .5))
+	put.call("tool_chest", 9.2, -23.8, 180, "metal")
+	put.call("generator", 4.8, -31.4, 0, "metal")
+	put.call("ladder", 12.4, -31.3, 90, "wood")
+	put.call("bin", 14.6, -31.4, 0, "metal")
+	put.call("hand_truck", 3.0, -31.3, 0, "metal")
+	# Upstairs, and on its roof.
+	put.call("carton", 16.4, -31.2, 0, "wood", 3, FLOOR)
+	put.call("carton", 15.9, -31.25, 15, "wood", 1, FLOOR)
+	put.call("tool_chest", 16.5, -25.9, -90, "metal", 1, FLOOR)
+	put.call("cement", 16.4, -20.1, 0, "dirt", 4, FLOOR)
+	put.call("bucket", 15.8, -20.2, 0, "wood", 1, FLOOR)
+	put.call("cement", 10.0, -14.75, 90, "dirt", 3, RING)
+	put.call("bin", 15.6, -31.3, 0, "metal", 1, RING)
+	# At the foot of the crane.
+	put.call("cabinet", 2.72, .2, 90, "metal")
+	put.call("jerrycan", 2.72, -1.6, 70, "metal")
+	put.call("jerrycan", 2.72, -2.1, 100, "metal")
+	# Round the lift shaft and beside the road.
+	put.call("cabinet", 23.98, -2.3, -90, "metal")
+	put.call("aircon", 29.98, 1.6, 90, "metal")
+	put.call("compressor", 31.6, -5.75, 0, "metal")
+	put.call("gas", 31.4, -1.7, 0, "metal")
+	put.call("gas", 31.8, -1.7, 60, "metal")
+	put.call("welder", 25.6, -9.0, 90, "metal")
+	put.call("jerrycan", 32.5, -3.0, 0, "metal")
+	put.call("jerrycan", 32.5, -3.35, 25, "metal")
+	# Between the cabins of the compound.
+	put.call("aircon", 24.25, 15.4, 90, "metal")
+	put.call("aircon", 17.75, 15.0, -90, "metal")
+	put.call("gas", 7.95, 15.0, 0, "metal")
+	put.call("gas", 7.95, 15.4, 50, "metal")
+	put.call("rubbish", 14.5, 16.7, 0, "dirt")
+	put.call("rubbish", 14.55, 16.15, 90, "dirt")
+	put.call("bin", 14.55, 14.9, 90, "metal")
+	# Along the hoarding.
+	put.call("cart", 22.4, 35.3, 180, "metal")
+	put.call("generator", 9.6, 35.5, 180, "metal")
+	put.call("cement", 27.8, 35.5, 90, "dirt", 5)
+	put.call("cement", 28.6, 35.5, 90, "dirt", 3)
+	put.call("ladder", 33.4, 35.4, 90, "wood")
+	_tyres(side * 31.0, 35.4, 4)
+	# At the end of the site. The backs of the cabins stay clear, to run along.
+	put.call("aircon", 45.5, -29.4, -90, "metal")
+	put.call("bin", 45.4, 12.9, -90, "metal")
+	put.call("cabinet", 45.5, 28.6, -90, "metal")
+	put.call("generator", 45.4, 2.6, -90, "metal")
+	put.call("jerrycan", 45.5, 3.5, 10, "metal")
+	put.call("crate_military", 45.4, -25.4, -90, "wood", 2)
+	put.call("hand_truck", 45.3, -23.9, -90, "metal")
+	put.call("cart", 45.1, 24.6, -90, "metal")
+	_tyres(side * 45.4, -10.0, 4)
+	_drum(side * 45.4, -11.0, dark_paint)
+	var car := _at(side * 44.7, 0, 8.4, side * .04)
+	props.put("car", car)
+	b.solid("metal", car.translated(Vector3.UP * .42), Vector3(1.7, .84, 4.25))
+	b.solid("metal", car.translated(Vector3.UP * 1.05), Vector3(1.4, .62, 2.1))
+
+
 func _patrol() -> void:
 	for s: float in [-1.0, 1.0]:
 		for p: Vector2 in [Vector2(7, -7), Vector2(7, 7), Vector2(12.5, -2), Vector2(18, 1), Vector2(17, 7), Vector2(23.5, -9.5),
@@ -652,6 +736,9 @@ func _backdrop() -> void:
 					var x := at.x - size.x / 2 + 1.6 + k * 2.4
 					for s: float in [-1.0, 1.0]:
 						far.block(mat, x, y, at.y + s * (size.z / 2 + .04), Vector3(1.0, 1.3, .12), 0, false)
+	# Burned out in the street behind the hoarding, seen from the crane and the frame's roof.
+	for w: Array in [["van", -31, 43.2, 1.3], ["jeep", -24.5, 44.6, 2.3], ["jeep", -9, 43.4, 1.75], ["van", 5.5, 44.4, 1.1], ["van", 21, 43.2, 1.9], ["jeep", 27.5, 44.6, .7]]:
+		_wreck(w[0], _at(w[1], -.1, w[2], w[3]), false)
 	# Another crane, far off.
 	far.block(yellow, 70, 0, -96, Vector3(2, 46, 2), 0, false)
 	far.block(yellow, 54, 46, -96, Vector3(62, 1.6, 1.4), 0, false)
@@ -662,6 +749,7 @@ func _light() -> void:
 	_daylight()
 	sun.rotation_degrees = Vector3(-34, -152, 0)
 	sun.light_color = Color(1.0, .93, .82)
+	_photo_sky(43, 1.0)
 	_probe(Vector3(0, 1.7, -23), Vector3(34, 3.5, 18), Color(.46, .48, .52), .6)
 	_probe(Vector3(0, FLOOR + 1.7, -23), Vector3(34, 3.5, 18), Color(.50, .52, .55), .65)
 	for s: float in [-1.0, 1.0]:

@@ -21,6 +21,7 @@ func _build() -> void:
 		_office(side)
 		_spawn_end(side)
 	_midfield()
+	_clutter()
 
 
 # --- Ground and edges -------------------------------------------------------
@@ -166,8 +167,7 @@ func _rack(x: float, z: float) -> void:
 		for k in 4:
 			if _rng.randf() < .8:
 				var s := Vector3(_rng.randf_range(.7, 1.05), _rng.randf_range(.5, 1.1), .85)
-				b.block([wood, dark_paint, Materials.get_material("wood", Color(.7, .62, .5), .9)][_rng.randi() % 3],
-						x - 1.8 + k * 1.2, y + .1, z, s)
+				_stack(["crate_small", "crate_green", "carton"][_rng.randi() % 3], Transform3D(Basis.IDENTITY, Vector3(x - 1.8 + k * 1.2, y + .1, z)), s)
 
 
 # --- North: rail sidings ----------------------------------------------------
@@ -253,7 +253,7 @@ func _container_yard() -> void:
 		_container(side * 11.4, 2.6, 27.5, 0, GREEN if west else RED)
 		_container(side * 27.6, 0, 28.6, .06 * side, GREY)
 		_barrier(side * 6.4, 13.2, 0)
-		_barrier(side * 7.0, 22.4, PI / 2 + .1 * side)
+		_wreck("jeep", Transform3D(Basis(Vector3.UP, .3 * side), Vector3(side * 7.0, 0, 22.2)))
 		_drum(side * 25.0, 20.6, dark_paint)
 		_drum(side * 25.7, 20.9, dark_paint)
 		_drum(side * 25.2, 21.4, yellow)
@@ -291,8 +291,9 @@ func _office(side: float) -> void:
 	b.block(dark_concrete, cx, 0, zc, Vector3(HX * 2, .015, HZ * 2), 0, false)
 	b.block(roof, cx + 1.5, H + .18, zc - 2, Vector3(1.4, .9, 1.2))
 	# Desk, filing cabinets and a half partition.
-	b.block(wood, cx - side * .3, .72, zc - 2.8, Vector3(1.9, .06, .85))
-	b.block(dark_paint, cx - side * .3, 0, zc - 2.8, Vector3(1.7, .72, .7))
+	var desk := Transform3D(Basis.IDENTITY, Vector3(cx - side * .3, 0, zc - 2.8))
+	props.put("desk", desk.scaled_local(Vector3(.95, .99, .9)))
+	b.solid("metal", desk.translated(Vector3.UP * .39), Vector3(1.9, .78, .85))
 	b.block(dark_paint, cx + side * 2.9, 0, zc + 3.6, Vector3(1.2, 1.35, .6))
 	b.block(plaster, cx, 0, zc + .6, Vector3(.2, 2.6, 3.0))
 
@@ -317,7 +318,7 @@ func _spawn_end(side: float) -> void:
 func _midfield() -> void:
 	for side: float in [-1.0, 1.0]:
 		_barrier(side * 18.0, -4.6, PI / 2)
-		_barrier(side * 18.4, 4.2, PI / 2 + .15 * side)
+		_wreck("van", Transform3D(Basis(Vector3.UP, .15 * side), Vector3(side * 18.4, 0, 3.8)))
 		_pallets(side * 16.0, 9.2)
 		_crate(side * 21.4, 0, -9.8, 1.3, .25)
 		_crate(side * 21.2, 0, 8.2, 1.3, -.1)
@@ -333,6 +334,71 @@ func _midfield() -> void:
 			b.cylinder(steel, Transform3D(Basis.IDENTITY, Vector3(side * 24.2, 3.6, z)), .09, 7.2, true, 10)
 			b.block(steel, side * 23.6, 7.15, z, Vector3(1.4, .08, .08), 0, false)
 			b.block(dark_paint, side * 22.9, 7.05, z, Vector3(.6, .12, .3), 0, false)
+
+
+# --- Photographed objects ----------------------------------------------------
+
+## Things standing about. They keep to nooks and the ends of things: the lanes, windows, doors and
+## the long walls to run along stay clear. The same on both sides, so neither team gains by it.
+func _clutter() -> void:
+	for side: float in [-1.0, 1.0]:
+		var put := func(name: String, x: float, z: float, yaw: float, kind: String, count := 1, y := 0.0) -> void:
+			_thing(name, side * x, y, z, side * yaw, kind, count)
+		# Round the office.
+		put.call("cabinet", 23.6, -1.4, -90, "metal")
+		put.call("aircon", 23.66, -5.5, -90, "metal")
+		put.call("aircon", 32.34, -2.7, 90, "metal")
+		put.call("fuse_box", 23.68, 1.7, -90, "metal", 1, 1.25)
+		put.call("gas", 27.8, -6.6, 20, "metal")
+		put.call("gas", 28.2, -6.55, 130, "metal")
+		put.call("rubbish", 32.5, 1.5, 40, "dirt")
+		put.call("rubbish", 32.45, 2.05, 200, "dirt")
+		_tyres(side * 28.0, 2.7, 3)
+		put.call("chair", 28.4, -5.6, 15, "wood")
+		put.call("carton", 31.4, 1.5, 80, "wood", 2)
+		# Container yard.
+		put.call("crate_military", 25.7, 15.5, 0, "wood", 2)
+		put.call("jerrycan", 24.75, 15.35, 25, "metal")
+		put.call("jerrycan", 24.45, 21.05, 60, "metal")
+		put.call("jerrycan", 24.3, 21.3, 100, "metal")
+		put.call("crate_green", 25.9, 21.75, 35, "wood")
+		put.call("generator", 23.9, 28.3, -80, "metal")
+		put.call("cement", 33.7, 24.3, 80, "dirt", 4)
+		put.call("rubbish", 19.4, 31.2, 0, "dirt")
+		put.call("carton", 20.0, 31.3, 30, "wood")
+		# Rail lane.
+		put.call("crate_green", 10.7, -28.9, 5, "wood", 2)
+		put.call("crate_green_open", 10.6, -27.9, -25, "wood")
+		_tyres(side * 14.8, -28.8, 4)
+		put.call("cement", 25.8, -16.1, 10, "dirt", 5)
+		put.call("jerrycan", 20.1, -12.8, 100, "metal")
+		put.call("jerrycan", 20.15, -12.45, 80, "metal")
+		# In the warehouse, out of the way.
+		put.call("crate_military", 11.8, 8.35, 0, "wood", 2)
+		put.call("hand_truck", 12.4, 7.0, -90, "metal")
+		put.call("fuse_box", 5.0, -8.62, 0, "metal", 1, 1.3)
+		put.call("carton", 6.4, -8.4, 0, "wood", 2)
+		put.call("carton", 6.9, -8.45, 20, "wood")
+		put.call("tool_chest", .95, -6.75, 0, "metal", 1, 1.13)
+		# Between the lanes.
+		_tyres(side * 22.25, 8.5, 3)
+		_drum(side * 20.1, -9.9, dark_paint)
+		# Against the depot behind each spawn, and a car under its cover.
+		var car := Transform3D(Basis(Vector3.UP, side * .04), Vector3(side * 45.9, 0, 10.4))
+		props.put("car", car)
+		b.solid("metal", car.translated(Vector3.UP * .42), Vector3(1.7, .84, 4.25))
+		b.solid("metal", car.translated(Vector3.UP * 1.05), Vector3(1.4, .62, 2.1))
+		put.call("cabinet", 46.9, .6, -90, "metal")
+		put.call("cabinet", 46.9, -.5, -90, "metal")
+		put.call("aircon", 46.95, -1.9, -90, "metal")
+		put.call("crate_military", 46.8, -16.2, -90, "wood", 3)
+		put.call("crate_green", 46.0, -17.0, 60, "wood")
+		put.call("rubbish", 46.9, 30.9, 0, "dirt")
+		put.call("rubbish", 46.3, 31.2, 90, "dirt")
+		put.call("generator", 46.8, 20.0, -90, "metal")
+		_tyres(side * 46.9, 18.9, 4)
+		_drum(side * 46.8, -29.0, dark_paint)
+		_drum(side * 46.9, -28.3, yellow)
 
 
 # --- Out of reach -----------------------------------------------------------
@@ -399,6 +465,17 @@ func _backdrop() -> void:
 			far.block(yellow, x, 0, z, Vector3(.7, 17, .7), 0, false)
 	far.block(yellow, 38, 17, 42.5, Vector3(40, 1.4, 1), 0, false)
 	far.block(yellow, 38, 17, 49.5, Vector3(40, 1.4, 1), 0, false)
+	# A scrapyard behind the south wall, one van in the grip of the gantry crane.
+	for heap: Array in [[-20.0, 38.6, 1.0], [20.5, 38.4, -1.0]]:
+		for w: Array in [["van", 0, 0, 0, .1, 0], ["jeep", 4.6, 0, .6, -.2, 0], ["van", -4.5, 0, .5, .3, 0], ["jeep", 2.0, 1.85, .4, 1.5, .06], ["van", -2.4, 1.8, .2, 1.75, -.05],
+				["van", .4, 3.6, .3, 1.3, .12], ["jeep", -3.0, 3.65, .5, .4, -.16], ["jeep", .2, 5.45, .2, .5, .2]]:
+			_wreck(w[0], Transform3D(Basis(Vector3.UP, w[4] * heap[2]) * Basis(Vector3.BACK, w[5]), Vector3(heap[0] + w[1] * heap[2], w[2] - .1, heap[1] + w[3])), false)
+	var hook := Vector3(37, 9.6, 46)
+	_wreck("van", Transform3D(Basis(Vector3.UP, 1.2) * Basis(Vector3.RIGHT, .16), hook - Vector3.UP * 1.9), false)
+	for x: float in [-.3, .3]:
+		far.block(steel, hook.x + x, hook.y, hook.z, Vector3(.1, 7.6, .1), 0, false)
+	far.block(dark_paint, 37, 17.1, 46, Vector3(1.6, .8, 8), 0, false)
+	far.block(dark_paint, hook.x, hook.y - .1, hook.z, Vector3(1.1, .5, 1.1), .4, false)
 	far.finish()
 
 
@@ -406,6 +483,7 @@ func _backdrop() -> void:
 
 func _light() -> void:
 	_daylight()
+	_photo_sky(50, .88)
 	# Inside is darker than the open sky would make it.
 	_probe(Vector3(0, 3.7, 0), Vector3(26.2, 7.6, 18.2), Color(.42, .44, .48), .55)
 	for side: float in [-1.0, 1.0]:

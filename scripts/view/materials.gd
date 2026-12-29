@@ -38,7 +38,7 @@ static var _cache := {}
 static var _lit_shaders := {}  ## the defines -> a shader
 
 
-## True with the OpenGL renderer, which Intel Macs use (see README). It has no decals.
+## True with the OpenGL renderer, which Intel Macs use (see README).
 static func simple() -> bool:
 	return RenderingServer.get_current_rendering_method() == "gl_compatibility"
 
@@ -133,6 +133,13 @@ static func _lit(mat: Material) -> Material:
 	var s: ShaderMaterial = m.get_meta("lit") if m.has_meta("lit") else _stand_in(m, mat != m and not m.has_meta("finish"))
 	m.set_meta("lit", s)
 	area.light(s)
+	return s
+
+
+## For something that stands in a level for good: drawn with the light baked for that level.
+static func placed(m: StandardMaterial3D, where: ScannedArea) -> ShaderMaterial:
+	var s := _stand_in(m, false, not where.known())
+	where.light(s)
 	return s
 
 
