@@ -116,6 +116,14 @@ Every level is drawn with photographed surfaces and light that was worked out be
 - `tools/make_scanned.py` downloads the photographs from Poly Haven (CC0) and makes `textures/scanned/`. New files there need the import settings of the others: VRAM compression, mipmaps, and for normals `normal_map=1`.
 - With OpenGL a shader gets colours as sRGB and `ALBEDO` must be sRGB too, hence `to_linear` and `from_linear`.
 
+## Skies
+
+Each level has a photographed sky from Poly Haven (CC0), `textures/skies/<level id>.jpg`: the half above the horizon, with the sun in the middle.
+
+- `tools/make_skies.py` names, downloads and makes them. `scripts/view/sky.gdshader` draws one with a single texture read, and blends the horizon into the haze.
+- A level hangs its sky with `_photo_sky`, last in `_light`, once its sun and haze are set. It turns the picture so that its sun stands where the level's sun is, and squeezes or stretches it so that the heights agree roughly.
+- The sky also gives the light in the shade. Its brightness is chosen so that shade is about as light as before; keep that, or soldiers get hard to see. Bake the light again after a change.
+
 ## Photographed objects
 
 The crates, barrels, barriers, furniture, market goods and clutter in the levels are photographed objects from Poly Haven (CC0).
@@ -124,6 +132,10 @@ The crates, barrels, barriers, furniture, market goods and clutter in the levels
 - A level draws them with `props` (`scripts/level/props.gd`): `put` for one, `fill` for a box full of them. Equal ones that stand near each other are drawn in one go. They take the baked light like everything else.
 - `Props` only draws. The level adds what is solid with `b.solid`, and for a `fill` also `b.shade`, a box that casts the shadow. `Level._thing` does both for a single object or a pile, `_place` for one stretched to a size, and `_stack` for a box full.
 - What replaces an older object has the same solid parts, so cover is as it was. New things keep to nooks: lanes, windows, doors and walls to run along stay clear, and both halves are the same. Run `map` after moving any.
+
+### Burned-out vehicles
+
+`tools/make_wrecks.py` makes a van and a jeep (`wreck_van`, `wreck_jeep`) from two CC0 models on OpenGameArt: glass and tyres off, metal dented, rust and soot from photographs. It needs Blender's `bpy`. `Level._wreck` puts one down, with soot on the ground under it. Out of reach, pass `solid` as false. A solid one can be shot through at its windows.
 
 ## Ladders
 

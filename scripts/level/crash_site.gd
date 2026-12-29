@@ -411,7 +411,7 @@ func _spawn_end(s: float) -> void:
 		i += 1
 	_sandbags(_at(s, -33.2, -5.4, PI / 2 + .1), 5, 4)
 	_sandbags(_at(s, -33.0, 6.0, PI / 2), 5, 4)
-	_car(_at(s, -32.0, -17.2, .5), [teal, dark_paint][int(s < 0)])
+	_wreck("jeep", _at(s, -32.0, -17.2, .5))
 	_sandbags(_at(s, -32.6, 17.8, 1.2), 5, 4)
 	_palm(_at(s, -34.6, 16.6).origin, 6.6, 1.0)
 	for z: float in [-27.5, -18.0, -7.0, 5.0, 16.0, 28.5]:
@@ -421,7 +421,7 @@ func _spawn_end(s: float) -> void:
 
 func _streets(s: float) -> void:
 	_bus(_at(s, -2.5, -26.6, .07), [Color(.62, .56, .44), Color(.30, .42, .40)][int(s < 0)])
-	_car(_at(s, 11.2, -24.0, 1.2), [rust, white][int(s < 0)])
+	_wreck("van", _at(s, 11.2, -24.0, 1.2))
 	_car(_at(s, -14.6, -22.2, PI / 2 - .12), [white, rust][int(s < 0)])
 	_concrete(_at(s, 5.8, -29.6, .3))
 	_concrete(_at(s, -11.4, -29.4, PI / 2))
@@ -895,16 +895,10 @@ func _light() -> void:
 	sun.rotation_degrees = Vector3(-31, 212, 0)
 	sun.light_color = Color(1.0, .83, .62)
 	sun.light_energy = 2.9
-	var sky_mat: ProceduralSkyMaterial = environment.sky.sky_material
-	sky_mat.sky_top_color = Color(.30, .42, .56)
-	sky_mat.sky_horizon_color = Color(.86, .75, .60)
-	sky_mat.ground_horizon_color = Color(.74, .62, .48)
-	sky_mat.ground_bottom_color = Color(.40, .32, .24)
-	sky_mat.sky_curve = .16
-	sky_mat.sky_cover_modulate = Color(1, .92, .82, .45)
 	environment.fog_light_color = Color(.80, .68, .52)
 	environment.fog_density = .0034
 	environment.adjustment_saturation = 1.0
+	_photo_sky(10, 1.0, .16, Color(1, .95, .88), Color(.40, .32, .24))
 	# Inside is darker than the open sky would make it.
 	for s: float in [1.0, -1.0]:
 		for r: Array in [[-24, -9, 5.0, 4.5], [24.5, -9, 5.5, 4.5], [-10, -16.5, 7.0, 3.0], [-22, -29, 5.0, 4.0]]:

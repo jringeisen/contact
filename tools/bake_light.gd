@@ -37,6 +37,8 @@ func _dump(folder: String) -> void:
 			var mat: Material = node.get_active_material(i) if node is MeshInstance3D else mesh.surface_get_material(i)
 			if mat is ShaderMaterial and mat.shader != ScannedArea.SHADER and not node is MultiMeshInstance3D:
 				continue  # fire and smoke
+			if mat is BaseMaterial3D and mat.transparency and mat.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED:
+				continue  # soot under a wreck
 			var colour := _colour(mat)
 			var arrays := mesh.surface_get_arrays(i)
 			var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]

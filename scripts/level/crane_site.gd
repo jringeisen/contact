@@ -494,7 +494,7 @@ func _middle(side: float) -> void:
 		var px := side * (13.6 + i * 4.0)
 		b.bar(steel, Vector3(px, 2.4, -9.05), Vector3(px, .05, -7.6), .08)
 	# Cover along the road.
-	_barrier(side * 9.4, -5.4, PI / 2)
+	_wreck("jeep", _at(side * 9.6, 0, -5.4, .15 * side))
 	_barrier(side * 8.4, 4.6, PI / 2 + .1 * side)
 	_cement(side * 13.4, 0, 1.6, .15 * side)
 	_blocks(side * 15.4, 0, -4.8, PI / 2)
@@ -526,7 +526,7 @@ func _middle(side: float) -> void:
 	b.block(_ply, side * 11.0, 0, -34.7, Vector3(.24, 2.7, 2.6))
 	b.block(_ply, side * 5.0, 0, -33.3, Vector3(.24, 2.7, 2.6))
 	_shutter(side * 18.4, -34.0, 3.2)
-	_barrier(side * 29.0, -26.6, PI / 2)
+	_wreck("van", _at(side * 29.0, 0, -26.6, .1 * side))
 	_blocks(side * 29.6, 0, -31.8, 0)
 
 
@@ -735,6 +735,9 @@ func _backdrop() -> void:
 					var x := at.x - size.x / 2 + 1.6 + k * 2.4
 					for s: float in [-1.0, 1.0]:
 						far.block(mat, x, y, at.y + s * (size.z / 2 + .04), Vector3(1.0, 1.3, .12), 0, false)
+	# Burned out in the street behind the hoarding, seen from the crane and the frame's roof.
+	for w: Array in [["van", -31, 43.2, 1.3], ["jeep", -24.5, 44.6, 2.3], ["jeep", -9, 43.4, 1.75], ["van", 5.5, 44.4, 1.1], ["van", 21, 43.2, 1.9], ["jeep", 27.5, 44.6, .7]]:
+		_wreck(w[0], _at(w[1], -.1, w[2], w[3]), false)
 	# Another crane, far off.
 	far.block(yellow, 70, 0, -96, Vector3(2, 46, 2), 0, false)
 	far.block(yellow, 54, 46, -96, Vector3(62, 1.6, 1.4), 0, false)
@@ -745,6 +748,7 @@ func _light() -> void:
 	_daylight()
 	sun.rotation_degrees = Vector3(-34, -152, 0)
 	sun.light_color = Color(1.0, .93, .82)
+	_photo_sky(43, 1.0)
 	_probe(Vector3(0, 1.7, -23), Vector3(34, 3.5, 18), Color(.46, .48, .52), .6)
 	_probe(Vector3(0, FLOOR + 1.7, -23), Vector3(34, 3.5, 18), Color(.50, .52, .55), .65)
 	for s: float in [-1.0, 1.0]:
