@@ -51,6 +51,19 @@ static func _paint(name: String) -> Material:
 			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			m.roughness = .06
 			m.metallic_specular = .9
+		"jeep_glass":
+			var pane := ShaderMaterial.new()
+			pane.shader = preload("res://scripts/view/cracked.gdshader")
+			_paints[name] = pane
+			return pane
+		"jeep_body", "jeep_things":  # can be dented
+			var skin := ShaderMaterial.new()
+			skin.shader = preload("res://scripts/view/dented.gdshader")
+			skin.set_shader_parameter("tint", Color(.68, .68, .62))
+			skin.set_shader_parameter("colour_map", load(VEHICLES % (name + "_colour.jpg")))
+			skin.set_shader_parameter("arm_map", load(VEHICLES % (name + "_arm.jpg")))
+			_paints[name] = skin
+			return skin
 		_:
 			var pictures := VEHICLES % ("transport" if name == "hull" else name)
 			if name.begins_with("jeep"):
@@ -155,13 +168,29 @@ static func _bar(to: Node3D, mat: Material, points: Array, r := .028) -> void:
 		mi.transform = Transform3D(Basis(x, y, x.cross(y)), (a + b) / 2)
 
 
-## The jeep. `wheel0` to `wheel3` are its wheels, front left first, each with a child `turn` that rolls;
+## The jeep. `body` holds what a crash can bend or tear off, each part in the jeep's own space; `wheel0` to `wheel3` are its wheels, front left first, each with a child `turn` that rolls;
 ## `steer` is the steering wheel.
 static func car() -> Node3D:
 	var root := Node3D.new()
 	var parts := _model("jeep.glb")
-	parts.body.name = "body"
-	root.add_child(parts.body)
+	var body := Node3D.new()
+	body.name = "body"
+	root.add_child(body)
+	for part: String in parts:
+		if part not in ["steer", "wheel"]:
+			parts[part].name = "shell" if part == "body" else part
+			body.add_child(parts[part])
+	# What is seen under the hood once it is gone.
+	var engine := Node3D.new()
+	var iron := AirModels._coat(Color(.09, .09, .085))
+	for block: Array in [[Vector3(.34, .34, .62), Vector3(0, .82, -1.0)], [Vector3(.12, .12, .50), Vector3(-.22, .94, -1.0)], [Vector3(.60, .46, .06), Vector3(0, .80, -1.40)], [Vector3(.20, .16, .22), Vector3(.24, .92, -.78)], [Vector3(.30, .05, .54), Vector3(0, 1.01, -1.0)]]:
+		Parts.add(engine, Parts.block(block[0], .02), iron, block[1])
+	Parts.merge(engine)
+	var lump := engine.get_child(engine.get_child_count() - 1)
+	engine.remove_child(lump)
+	engine.free()
+	lump.name = "engine"
+	body.add_child(lump)
 	parts.steer.name = "steer"
 	parts.steer.position = STEER
 	root.add_child(parts.steer)

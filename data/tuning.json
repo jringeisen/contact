@@ -162,8 +162,7 @@
   "car_rough": 0.68,
   "car_accel": 8.0,
   "car_brake": 18.0,
-  "car_health": 600.0,
-  "car_ram": 8.0
+  "car_health": 600.0
  },
  "gunplay": {
   "aim_sensitivity": 0.84,

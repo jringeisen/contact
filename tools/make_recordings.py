@@ -1,9 +1,11 @@
-"""Cuts the game's recorded sounds out of two free libraries, both released as CC0 1.0.
+"""Cuts the game's recorded sounds out of three free libraries, all released as CC0 1.0.
 
   FFL  The Free Firearm Sound Effects Library, Still North Media
        https://archive.org/details/the-free-firearm-sound-effects-library-by-still-north-media
   RED  The Red Library, from the USC Cinema and Sunset Editorial collections
        https://archive.org/details/Red_Library_Explosions and its sister pages
+  SSE  The SSE Library, from the same collections, for the crashes
+       https://archive.org/details/SSE_Library_METAL and its pages VEHICLES, DESTRUCTION and GLASS
 
 They are too large to keep here. Download the files named below into one folder, in any
 subfolders, then run: python3 tools/make_recordings.py <folder>   (needs numpy and scipy)
@@ -348,10 +350,70 @@ def train():
     save("train_engine", loop(band(cut("R29-12", 2.0, 9.0, None, .72), 35, 900), .8), -11, 0)
 
 
+# ---- Jeeps running into things: SSE, whose recordings are named here by what they are called. ---------
+
+def named(words):
+    """The key of the one recording with these words in its name."""
+    return next(k for k in _files if words in k)
+
+
+def crashes():
+    hood, sand = named("Man falling on car hood"), "R28-56"
+    for i, (at, low) in enumerate(((6.2, 6.42), (10.3, 1.31), (13.4, 10.62), (31.6, 6.42))):  # someone on the hood, and the weight of them
+        x = band(cut(hood, loudest(hood, at, .8), .75), 70)
+        under = band(cut(sand, onset(sand, low), .4, None, .8), 40, 900)
+        save(f"crash_body_{i}", dense(mix((x, 1, 0), (fade(under, .2), .9, .004)), .3), -13.0, .3)
+    crunch = named("Car Crashes; four versions")
+    for i, (words, at, long) in enumerate((("crashes into tree", 8.0, 1.9), ("hits lumber pile", 8.8, 2.0), ("crashes into tree", 8.9, 1.7))):
+        rec = named(words)
+        axe = cut("R27-18", onset("R27-18", (1.26, 11.62, 8.02)[i]), .5, None, .62)  # the crack of the trunk
+        save(f"crash_wood_{i}", dense(mix((band(cut(rec, loudest(rec, at, .5), long), 45), 1, 0), (band(axe, 70), .8, .002)), .25), -9.0, .9)
+    for i, (words, at, long) in enumerate((("Heavy short car crash", .3, 1.9), ("Big heavy car crash", .25, 1.9), ("Car crash; no motor sound", .3, 2.0))):
+        rec = named(words)
+        rubble = band(cut("R15-18", onset("R15-18", (.23, 2.25, 3.56)[i]), .5, None, .7), 150)
+        save(f"crash_concrete_{i}", dense(mix((band(cut(rec, loudest(rec, at, .5), long), 45), 1, 0), (rubble, .45, .05)), .25), -8.5, .9)
+    for i, (rec, at, long) in enumerate(((named("good metallic bump"), .3, 1.1), (crunch, 6.0, 1.7), (crunch, 12.0, 1.7))):
+        save(f"crash_metal_{i}", dense(band(cut(rec, loudest(rec, at, .5), long), 45), .25), -9.5, .7)
+    fender = named("sideswiping fender")
+    for i, (rec, at, long) in enumerate(((fender, .2, .55), (fender, 1.25, .6), (named("crash metal sweetener"), .3, .7), (named("much crunching"), .45, .6))):
+        save(f"crash_light_{i}", dense(band(cut(rec, loudest(rec, at, .3), long), 60), .2), -15.0, .3)
+    for i, (rec, at, long) in enumerate((("R28-11", .9, 1.5), ("R28-11", 4.6, 1.4), ("R28-13", .45, 1.0))):
+        save(f"glass_{i}", dense(band(cut(rec, loudest(rec, at, .4), long), 300), .2), -14.0, .5)
+    for i, (words, at) in enumerate((("wooden fence", 4.4), ("hits three news stands", 2.2))):  # crates and stalls
+        rec = named(words)
+        save(f"crash_crate_{i}", dense(band(cut(rec, loudest(rec, at, .5), 1.2), 90), .2), -12.0, .6)
+    rub = mix((band(cut("R16-42", 21.5, 5.0), 120), 1, 0), (band(cut(named("Sliding metal"), 9.4, .75), 500), .35, 1.2))[:int(4.9 * SR)]
+    save("crash_scrape", loop(dense(rub, .3), .6), -14.0, 0)
+    # The jeep's own engine, missing beats and knocking.
+    with wave.open(str(OUT / "engine.wav")) as w:
+        run = np.frombuffer(w.readframes(w.getnframes()), "<i2") / 32768.0
+        rate = w.getframerate()
+    run = np.tile(resample_poly(run, SR // np.gcd(SR, rate), rate // np.gcd(SR, rate)), 12)[:int(3.6 * SR)]
+    beat = np.repeat(np.where(rng.random(60) < .38, .22, 1.0), int(.06 * SR))[:len(run)]
+    k = int(.012 * SR)
+    beat = np.convolve(np.pad(beat, k, "edge"), np.ones(k) / k, "same")[k:-k]
+    knock = np.zeros(len(run))
+    tick = fade(band(cut("R19-46", onset("R19-46", 6.42), .09), 500), .07)
+    for at in np.arange(.1, 3.3, .24):
+        a = int((at + rng.uniform(-.03, .03)) * SR)
+        knock[a:a + len(tick)] += tick * rng.uniform(.4, 1)
+    save("engine_bad", loop(mix((run * beat, 1, 0), (knock, .5, 0)), .3), -14.0, 0)
+    never = named("tries to start; never does")
+    save("engine_dead", dense(band(cut(never, .1, 2.6), 90), .1), -17.0, .5, .02)
+
+
+def loudest(name, near, within):
+    """Where the hardest blow begins within so many seconds after a moment."""
+    x = band(cut(name, near, within), 60)
+    k = int(.01 * SR)
+    level = np.sqrt(np.convolve(x * x, np.ones(k) / k, "same"))
+    return max(0, near + np.argmax(level > level.max() * .5) / SR - .012)
+
+
 if __name__ == "__main__":
     for path in Path(sys.argv[1]).rglob("*.wav"):
         key = path.stem.split("__")[-1]
         _files[key[:6] if key[0] == "R" and key[3:4] == "-" else key] = path
-    part = {"guns": guns, "handling": handling, "steps": steps, "water": water, "world": world, "launcher": launcher, "train": train, "storm": storm}
+    part = {"guns": guns, "handling": handling, "steps": steps, "water": water, "world": world, "launcher": launcher, "train": train, "storm": storm, "crashes": crashes}
     for name in sys.argv[2:] or part:
         part[name]()

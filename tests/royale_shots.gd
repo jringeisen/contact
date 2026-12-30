@@ -54,6 +54,11 @@ func on_ground(s: Soldier, at: Vector3, yaw := 0.0) -> void:
 		brains[s].c.yaw = yaw
 
 
+## For another scene with pictures of its own.
+func pictures(_only: Array) -> void:
+	pass
+
+
 func _ready() -> void:
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	out = OS.get_cmdline_user_args()[0]
@@ -81,6 +86,7 @@ func _ready() -> void:
 			brains[s] = Still.new()
 			m.brains[s] = brains[s]
 	await frames(20)
+	await pictures(only)
 	if "fly" in only:
 		m.tick = int(r.over_land * 60.0) - 240
 		game.input.pitch = -.28

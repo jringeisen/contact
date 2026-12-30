@@ -247,7 +247,10 @@ func _crates(x: float, z: float, n: int) -> void:
 	for i in n:
 		var p := Vector2(x, z) + Vector2(_rng.randf_range(-2.2, 2.2), _rng.randf_range(-2.2, 2.2))
 		var s := _rng.randf_range(.8, 1.3)
-		_part(_detail(p), wood, _spot(p.x, p.y, _rng.randf() * PI), Vector3(0, s / 2 - .05, 0), Vector3(s, s, s))
+		var at := _spot(p.x, p.y, _rng.randf() * PI)
+		var one := Breakable.new(self, at * Vector3(0, s / 2, 0), Vector3.ONE * s, DETAIL)
+		_part(one.b, wood, at, Vector3(0, s / 2 - .05, 0), Vector3(s, s, s))
+		one.finish()
 
 
 ## A ladder up to the edge of a floor. `edge` is where it meets that floor and `out` the way off it, both in
@@ -349,10 +352,12 @@ func _town() -> void:
 		var p := Vector2(16 + (i % 3) * 7.5, 15 + int(i / 3.0) * 7.0)
 		var stall := _spot(p.x, p.y, 0)
 		_take(p, Vector2(4, 3))
-		_part(_shell(p), wood, stall, Vector3(0, .5, 0), Vector3(3.2, 1.0, 1.1))
-		_part(_shell(p), [Materials.get_material("fabric", RED), Materials.get_material("fabric", GREEN)][i % 2], stall, Vector3(0, 2.4, 0), Vector3(3.8, .08, 2.6))
+		var one := Breakable.new(self, stall * Vector3(0, .8, 0), Vector3(3.2, 1.6, 1.3))
+		_part(one.b, wood, stall, Vector3(0, .5, 0), Vector3(3.2, 1.0, 1.1))
+		_part(one.b, [Materials.get_material("fabric", RED), Materials.get_material("fabric", GREEN)][i % 2], stall, Vector3(0, 2.4, 0), Vector3(3.8, .08, 2.6))
 		for c: Vector2 in [Vector2(-1.8, -1.2), Vector2(1.8, -1.2), Vector2(-1.8, 1.2), Vector2(1.8, 1.2)]:
-			_part(_detail(p), wood, stall, Vector3(c.x, 1.2, c.y), Vector3(.09, 2.4, .09), false)
+			_part(one.b, wood, stall, Vector3(c.x, 1.2, c.y), Vector3(.09, 2.4, .09), false)
+		one.finish()
 	for p: Vector2 in [Vector2(-62, -20), Vector2(60, 20), Vector2(10, -48), Vector2(-14, 60)]:
 		_crates(p.x, p.y, 4)
 

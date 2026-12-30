@@ -5,6 +5,7 @@ extends RefCounted
 ## again. All numbers are in data/tuning.json.
 
 const EPS := .0005  ## less time than this left on a clock is none
+const KNOCKED_DRAG := 9.0  ## m/s each second, for someone thrown along the ground
 const PUSH := 1.0  ## m/s into the wall while running along it
 
 
@@ -60,6 +61,8 @@ static func step(s: Soldier, cmd: PlayerCommand, delta: float) -> void:
 		_end_slide(st)
 
 	_lie(s, cmd, delta)
+	if s.game.royale and st.on_foot() and not st.flying() and s.meets_cars() == (s.collision_mask & Car.LAYER == 0):
+		s.fit_layers()
 	var want_low := st.prone_amount > 0.0 or cmd.prone and st.on_floor and st.move == PlayerState.Move.NORMAL or cmd.crouch and st.move != PlayerState.Move.LADDER or st.move == PlayerState.Move.SLIDE or st.low_left > 0.0
 	if not want_low and st.crouch_amount > 0.0 and not s.can_stand():
 		want_low = true
@@ -119,7 +122,7 @@ static func _run(s: Soldier, cmd: PlayerCommand, move: Vector2, wish: Vector3, s
 	var onward := flat.dot(wish) > 0.0
 	if st.on_floor:
 		if move == Vector2.ZERO:
-			flat = flat.move_toward(Vector3.ZERO, t.brake * delta)
+			flat = flat.move_toward(Vector3.ZERO, (t.brake if st.down == 0.0 else KNOCKED_DRAG) * delta)
 		else:
 			# Speed from a slide or a jump wears off rather than stopping dead.
 			var target := speed
@@ -225,7 +228,7 @@ static func _lie(s: Soldier, cmd: PlayerCommand, delta: float) -> void:
 				st.lie_rise = rise
 			elif absf(off) > t.prone_twist:
 				down = false
-		if not down and not s.fits(here, Soldier.CROUCH_HEIGHT, Soldier.LAYER_WORLD):
+		if not down and not s.fits(here, Soldier.CROUCH_HEIGHT, Soldier.LAYER_WORLD | (Car.LAYER if s.game.royale else 0)):
 			down = true  # under something
 	st.prone_amount = move_toward(st.prone_amount, 1.0 if down else 0.0, delta * t.prone_rate)
 

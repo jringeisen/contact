@@ -25,7 +25,7 @@ var _things := {}  ## loot id -> node
 var _wait := 0.0
 var _wall := MeshInstance3D.new()
 var _wall_look := ShaderMaterial.new()
-var _cars := []  ## [Car, node, sound of the engine, last place, how far the wheels have turned, steering, burnt, until the next puff]
+var cars: Array[CarView] = []  ## one for each of `royale.cars`
 var _models := {}  ## what is copied: transport, ammo, armor, frag, glint
 var _rush: AudioStreamPlayer
 var _glint_mats := {}
@@ -73,11 +73,14 @@ func _ready() -> void:
 		var n: Node3D = _models.transport.duplicate()
 		add_child(n)
 		_flyers.append(n)
-		_sound(n, "rotor", -5.0 if royale.berth(player)[0] == i else -1.0, 45.0)
+		sound(n, "rotor", -5.0 if royale.berth(player)[0] == i else -1.0, 45.0)
 	for c in royale.cars:
-		var n := FieldModels.car()
+		var n := CarView.new()
 		add_child(n)
-		_cars.append([c, n, null, c.place().origin, 0.0, 0.0, false, 0.0])
+		n.setup(c, self)
+		cars.append(n)
+	game.impact.connect(func(h: Impact) -> void: cars[h.car].crash(h))
+	game.car_back.connect(func(c: Car) -> void: cars[c.id].mend())
 	var ring := CylinderMesh.new()
 	ring.top_radius = 1.0
 	ring.bottom_radius = 1.0
@@ -97,21 +100,29 @@ func _ready() -> void:
 	add_child(_rush)
 
 
+## Draws what a crash throws about at a place in view, so that nothing is prepared at the first one.
+func rehearse(at: Vector3, right: Vector3) -> void:
+	for kind: String in ["wood", "metal", "hard"]:
+		effects.crash(at, Vector3.UP, kind, 1.0, right)
+	effects.glass(at, Vector3.UP, 4)
+	effects.engine_smoke(at, true)
+
+
 func _exit_tree() -> void:
 	for n: Node3D in _models.values():
 		n.queue_free()
 
 
-func _loop(sound: String) -> AudioStreamWAV:
-	var s: AudioStreamWAV = load("res://audio/%s.wav" % sound).duplicate()
+static func _loop(name_: String) -> AudioStreamWAV:
+	var s: AudioStreamWAV = load("res://audio/%s.wav" % name_).duplicate()
 	s.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	s.loop_end = int(s.get_length() * s.mix_rate)
 	return s
 
 
-func _sound(to: Node3D, sound: String, db: float, reach: float) -> AudioStreamPlayer3D:
+static func sound(to: Node3D, name_: String, db: float, reach: float) -> AudioStreamPlayer3D:
 	var p := AudioStreamPlayer3D.new()
-	p.stream = _loop(sound)
+	p.stream = _loop(name_)
 	p.volume_db = db
 	p.unit_size = reach / 5
 	p.max_distance = reach * 5
@@ -132,8 +143,6 @@ func _process(delta: float) -> void:
 		_lay_out()
 	_build_one()
 	_draw_wall(now)
-	for row: Array in _cars:
-		_show_car(row, delta)
 	var fast := player.velocity.length() if player.state.alive and player.state.move in [PlayerState.Move.FALL, PlayerState.Move.CHUTE, PlayerState.Move.RIDE] else 0.0
 	if fast > 1.0 and not _rush.playing:
 		_rush.play()
@@ -269,56 +278,3 @@ func _draw_wall(now: float) -> void:
 	var wide: float = maxf(.3, a[1])
 	_wall.global_transform = Transform3D(Basis.from_scale(Vector3(wide, WALL_TALL, wide)), Vector3(a[0].x, WALL_LOW + WALL_TALL / 2, a[0].z))
 	_wall_look.set_shader_parameter("radius", wide)
-
-
-# --- Cars -------------------------------------------------------------------
-
-func _show_car(row: Array, delta: float) -> void:
-	var c: Car = row[0]
-	var n: Node3D = row[1]
-	var here := c.shown()
-	n.global_transform = here
-	if c.gone:
-		if not row[6]:
-			row[6] = true
-			FieldModels.burn(n)
-			if row[2]:
-				row[2].queue_free()
-				row[2] = null
-			var fire := Blaze.new()
-			n.add_child(fire)
-			fire.flames([[Vector3(.1, .6, -1.1), 1.0], [Vector3(-.3, .5, .5), .8]])
-			fire.smoke(Vector3(0, .9, -.4), 16.0, Vector3(3.0, 0, 1.0), 20)
-			fire.crackle(Vector3.UP, -6, 26)
-		return
-	var d := c.driver()
-	if d and row[2] == null:
-		row[2] = _sound(n, "engine", -3.0 if player.state.car == c.id + 1 else 0.0, 40.0)
-		Sfx.play_at("action_heavy", here.origin, -8, 20, .7)
-	elif d == null and row[2]:
-		row[2].queue_free()
-		row[2] = null
-	var went: float = (here.origin - row[3]).dot(-here.basis.z) if here.origin.distance_to(row[3]) < 4.0 else 0.0
-	row[3] = here.origin
-	row[4] = fmod(row[4] - went / FieldModels.WHEEL, TAU)
-	var speed := c.speed()
-	if row[2]:
-		row[2].pitch_scale = lerpf(row[2].pitch_scale, .8 + fmod(speed, 9.0) * .07 + speed * .028, 1 - exp(-delta * 7))
-	# Which way the front wheels point, from how the car turns.
-	var turned: float = angle_difference(n.get_meta("yaw", 0.0), here.basis.get_euler().y)
-	n.set_meta("yaw", here.basis.get_euler().y)
-	var steer: float = clampf(atan(turned * Car.BASE / went), -.6, .6) if absf(went) > .01 and absf(turned) < .3 else row[5]
-	row[5] = lerpf(row[5], steer if d else 0.0, 1 - exp(-delta * 9))
-	for i in 4:
-		var w: Node3D = n.get_node("wheel%d" % i)
-		w.rotation.y = row[5] if i < 2 else 0.0
-		w.get_node("turn").rotation.x = row[4]
-	n.get_node("steer").basis = Basis(FieldModels.STEER_AXIS, row[5] * 2.5)
-	row[7] -= delta
-	if row[7] <= 0.0:
-		row[7] = .16
-		var weak: bool = c.health < float(Tuning.royale().car_health) * .4
-		if weak:
-			effects.smoke(here * Vector3(0, 1.1, -1.4))
-		if d and speed > 7.0 and not game.level.on_road(here.origin) and absf(game.level.floor_at(here.origin) - here.origin.y) < .5:
-			effects.dust(here * Vector3(-.6 if randf() < .5 else .6, .1, 1.7))

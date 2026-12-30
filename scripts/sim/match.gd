@@ -27,6 +27,8 @@ signal rocket_ended(rocket: Rocket, how: Rocket.End, normal: Vector3)
 signal waded(soldier: Soldier, loud: bool)  ## a stride through water, or a jump into it
 signal car_moved(c: Car)  ## left somewhere, or hurt
 signal car_wrecked(c: Car)
+signal impact(hit: Impact)  ## a car ran into something, or someone
+signal car_back(c: Car)  ## whole again, where it stood at first
 signal plate_dropped(plate: Array)  ## a row of `plates`
 signal plate_taken(plate: Array, by: Soldier)  ## by nobody when its time was up
 signal traded(soldier: Soldier, kind: int)  ## two rewards for this one, see trade
@@ -60,6 +62,7 @@ var score_limit := 30
 var practice := false  ## the live range: only fighting, nothing to earn, over after Modes.RANGE_S
 var over := false
 var last_blast := Vector3.INF  ## where the newest explosion was
+var last_ram: Impact  ## the newest time a car hit someone
 var tick := 0
 var was_now := 0.0  ## what `now` was a tick ago
 var salt := randi()  ## makes the scatter of shots differ between rounds
@@ -77,6 +80,7 @@ func add_soldier(p_name: String, team: int, bot: bool, weapon: WeaponStats = nul
 	s.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
 	soldiers.append(s)
 	past[s] = []
+	s.crashed.connect(car_crash)
 	add_child(s)
 	return s
 
@@ -108,6 +112,8 @@ func set_mode(mode: String) -> void:
 	points.clear()
 	royale = null
 	practice = mode == "range"
+	for one in level.breakables:
+		one.mend()
 	if mode == "royale":
 		royale = Royale.new(self)
 		score = []
@@ -495,6 +501,18 @@ func trade(s: Soldier) -> void:
 func use(s: Soldier) -> void:
 	if royale and not over and s.state.alive:
 		royale.use(s)
+
+
+## A car hit something. Every collision of every vehicle comes through here, once it is measured.
+func car_crash(hit: Impact) -> void:
+	if royale == null or over or royale.cars[hit.car].heeded(hit):
+		return
+	if hit.victim >= 0:
+		last_ram = hit
+	if hit.broke >= 0:
+		level.breakables[hit.broke].smash()
+	impact.emit(hit)
+	royale.cars[hit.car].struck(hit)
 
 
 func hurt_car(c: Car, amount: float, by: Soldier) -> void:

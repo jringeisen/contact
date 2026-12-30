@@ -395,6 +395,8 @@ func _rehearse() -> void:
 			shown.rehearse(eye.origin - eye.basis.z * 2.5, eye.basis.x)
 			air.rehearse(eye.origin - eye.basis.z * 6.0)
 			ground.rehearse(eye.origin - eye.basis.z * 4.0)
+			if field:
+				field.rehearse(eye.origin - eye.basis.z * 2.5, eye.basis.x)
 			if level.train:
 				level.train.rehearse(eye.origin - eye.basis.z * 14.0)
 		view.rehearse(true)

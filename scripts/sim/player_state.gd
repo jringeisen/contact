@@ -55,11 +55,15 @@ var ride_at := Vector3.ZERO  ## where they are in it. Their speed and `eye_befor
 var car := 0  ## 1 + the id of the car they are in
 var seat := 0  ## and which of its seats
 var car_speed := 0.0  ## m/s, for the driver, whose `lie_yaw` is the way the car points
+var car_drift := Vector3.ZERO  ## what a crash added to that, m/s over the ground, until the tyres grip again
+var car_spin := 0.0  ## and how fast it still turns the car, radians a second
+var car_stall := 0.0  ## seconds until the engine pulls again
+var down := 0.0  ## seconds until they can get up after being knocked over
 var mount := 0.0  ## 1 while a bipod stands on the ground and carries the gun
 
 const MOVEMENT := ["move", "move_time", "air_time", "coyote", "jump_ask", "slide_ask", "slide_wait", "energy", "energy_wait",
 	"thrusting", "thrust_used", "origin_y", "wall_normal", "wall_place", "wall_runs", "mantle_y", "mantle_go", "low_left", "ladder", "ladder_wait", "spin", "faced",
-	"prone_amount", "lie_yaw", "lie_rise", "mount", "rides", "ride_at", "car", "seat", "car_speed"]
+	"prone_amount", "lie_yaw", "lie_rise", "mount", "rides", "ride_at", "car", "seat", "car_speed", "car_drift", "car_spin", "car_stall", "down"]
 
 var health := MAX_HEALTH
 var armor := 0.0  ## takes damage before health does; found in Closing Ground, or fitted in an operation
@@ -117,7 +121,7 @@ func load_movement(d: Array) -> void:
 
 
 func reset_movement(floor_y: float) -> void:
-	load_movement([Move.NORMAL, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, false, false, floor_y, Vector3.ZERO, 0.0, 0, 0.0, Vector3.ZERO, 0.0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0, Vector3.ZERO, 0, 0, 0.0])
+	load_movement([Move.NORMAL, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, false, false, floor_y, Vector3.ZERO, 0.0, 0, 0.0, Vector3.ZERO, 0.0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0, Vector3.ZERO, 0, 0, 0.0, Vector3.ZERO, 0.0, 0.0, 0.0])
 
 
 ## Alive and on the ground, where others can see, shoot and bump into them.
