@@ -281,12 +281,17 @@ func fly_in() -> void:
 	reset_physics_interpolation()
 
 
+## Whether a car is solid for them. Those on the ground are driven over, and can crawl under a parked one.
+func meets_cars() -> bool:
+	return state.down == 0.0 and not lying()
+
+
 ## What a body bumps into depends on whether it falls, drives or walks. Only Closing Ground needs this.
 func fit_layers() -> void:
 	if game.royale == null:
 		return
 	var st := state
-	collision_mask = LAYER_WORLD if st.flying() else LAYER_WORLD | LAYER_BOUNDS | (Car.LAYER if st.down == 0.0 else 0) | (0 if st.in_car() else LAYER_SOLDIER)
+	collision_mask = LAYER_WORLD if st.flying() else LAYER_WORLD | LAYER_BOUNDS | (Car.LAYER if meets_cars() else 0) | (0 if st.in_car() else LAYER_SOLDIER)
 	var driving := st.move == PlayerState.Move.DRIVE
 	_shape.radius = Car.RADIUS if driving else RADIUS
 	floor_snap_length = .6 if driving else .35
@@ -296,6 +301,12 @@ func fit_layers() -> void:
 			add_collision_exception_with(c.body)
 		else:
 			remove_collision_exception_with(c.body)
+	for o in game.soldiers:  # whoever is met by a car is met by its body, not by the driver in it
+		if o != self:
+			if driving:
+				o.add_collision_exception_with(self)
+			else:
+				o.remove_collision_exception_with(self)
 	_set_height(height())
 
 

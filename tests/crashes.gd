@@ -9,12 +9,16 @@ class Hand extends RefCounted:
 	var move := Vector2.ZERO
 	var use := false
 	var brake := false
+	var prone := false
+	var yaw := 0.0
 	var slot := 0
 	func command(_d: float) -> PlayerCommand:
 		var c := PlayerCommand.new()
 		c.move = move
 		c.use = use
 		c.jump_held = brake
+		c.prone = prone
+		c.yaw = yaw
 		use = false
 		return c
 	func reset() -> void:
@@ -142,7 +146,7 @@ func _open_ground() -> Vector3:
 
 func _people() -> void:
 	print("      open ground at ", field.snappedf(1))
-	for row: Array in [[5, "shoved"], [25, "knocked down"], [50, "killed"]]:
+	for row: Array in [[5, "shoved"], [15, "knocked down"], [25, "killed"], [50, "killed"]]:
 		for off: float in [0.0, .7]:
 			var foe := game.soldiers[3]
 			drive(field + Vector3(0, 0, 5.6), Vector3.FORWARD, row[0] * MPH)
@@ -154,7 +158,7 @@ func _people() -> void:
 			var before := 0.0
 			var after := 0.0
 			for i in 200:
-				hand.brake = i > 45 and hits.size() > 0
+				hand.brake = hits.size() > 0 and (i > 45 or row[1] == "knocked down")
 				before = s.state.car_speed if hits.is_empty() else before
 				await get_tree().physics_frame
 				if hits and after == 0.0:
@@ -175,6 +179,64 @@ func _people() -> void:
 				_:
 					check(h and deaths.size() == 1 and deaths[0] == [foe, s, "car"], said)
 			check(h and h.zone == Impact.Zone.FRONT and after > before * .85 and after < before and c.health < Tuning.royale().car_health, "      it slows a little, and takes a little damage in front")
+	# The way it is played: from a standstill on grass, with the pedal down.
+	var grass := _grass()
+	for row: Array in [[1.0, "standing right in front"], [6.0, "standing 6 m off"], [6.0, "running away"], [15.0, "standing 15 m off"]]:
+		var foe := game.soldiers[3]
+		drive(grass, Vector3.FORWARD, 0)
+		foe.spawn(on(grass + Vector3(.2, 0, -Car.HALF.z - row[0])), 0)
+		hand.move = Vector2(0, 1)
+		var took := 0
+		while took < 240 and deaths.is_empty():
+			if row[1] == "running away" and foe.state.down == 0.0:
+				foe.velocity = Vector3.FORWARD * 6.0
+			await get_tree().physics_frame
+			took += 1
+		check(deaths.size() == 1 and deaths[0] == [foe, s, "car"], "pedal down on grass, %s: dead after %.1f s and %.0f m, at %.1f m/s" % [row[1], took / 60.0, grass.distance_to(s.global_position), s.state.car_speed])
+	# Lying down, every way round, and with only the legs in the way.
+	for row: Array in [[0.0, 0.0, 3.0], [0.0, PI / 2, 5.0], [.3, PI, 12.0], [1.9, PI / 2, 8.0], [0.0, 0.0, 15.0], [0.0, 0.0, 23.0]]:
+		var foe := game.soldiers[3]
+		drive(field + Vector3(0, 0, 9), Vector3.FORWARD, row[2])
+		foe.spawn(on(field + Vector3(row[0] * -1.0, 0, 2)), row[1])
+		game.brains[foe].prone = true
+		game.brains[foe].yaw = row[1]
+		foe.state.prone_amount = 1.0
+		foe.state.lie_yaw = row[1]
+		hold(row[2])
+		var began := foe.global_position
+		var pushed := 0.0
+		for i in 200:
+			await get_tree().physics_frame
+			if deaths:
+				break
+			pushed = began.distance_to(foe.global_position)
+		check(deaths.size() == 1 and pushed < .3 and s.state.car_speed > row[2] * .85, "lying down, %.1f m aside, turned %.0f degrees, at %.0f m/s: run over, after being pushed %.2f m; the car goes on at %.1f m/s" % [row[0], rad_to_deg(row[1]), row[2], pushed, s.state.car_speed])
+		game.brains[foe].prone = false
+		game.brains[foe].yaw = 0.0
+	var low := game.soldiers[1]
+	drive(field + Vector3(0, 0, 9), Vector3.FORWARD, 10)
+	low.spawn(on(field + Vector3(0, 0, 2)), 0)
+	game.brains[low].prone = true
+	low.state.prone_amount = 1.0
+	hold(10)
+	await ticks(75)
+	print("      health %.0f, car %.1f m/s, moved %.2f m, %s" % [low.state.health, s.state.car_speed, low.global_position.distance_to(on(field + Vector3(0, 0, 2))), c.place().affine_inverse() * low.global_position])
+	check(low.state.alive and low.state.health == 100.0 and s.state.car_speed > 9.0 and low.global_position.distance_to(on(field + Vector3(0, 0, 2))) < .3, "one of their own lying down is passed over unhurt")
+	game.brains[low].prone = false
+	# A car that stopped over someone: they stay down until they crawled out, and nothing throws them about.
+	drive(field, Vector3.FORWARD, 0)
+	low.spawn(on(field + Vector3(0, 0, .5)), 0)
+	game.brains[low].prone = true
+	low.state.prone_amount = 1.0
+	await ticks(20)
+	game.brains[low].prone = false
+	await ticks(60)
+	var still := low.lying() and low.global_position.distance_to(on(field + Vector3(0, 0, .5))) < .3
+	game.brains[low].move = Vector2(0, 1)
+	await ticks(400)
+	check(still and low.state.alive and not low.lying(), "under a parked car they stay down, crawl out and get up")
+	game.brains[low].move = Vector2.ZERO
+	low.spawn(on(Vector3(-54, 0, 90)), 0)
 	# Several at once, and one of their own.
 	drive(field + Vector3(0, 0, 10), Vector3.FORWARD, 20)
 	for i in 4:
@@ -195,6 +257,20 @@ func _people() -> void:
 		await ticks(40)
 		missed += int(deaths.is_empty())
 	check(missed == 0, "at top speed none of 12 slip through (%d did)" % missed)
+
+
+## Level ground off the road, with room to speed up to the north.
+func _grass() -> Vector3:
+	for x in range(-300, 300, 10):
+		for z in range(-300, 300, 10):
+			var a := on(Vector3(x, 0, z))
+			var ok := level.inland(a) > 45
+			for i in 6:
+				var b := a - Vector3(0, 0, i * 7)
+				ok = ok and not level.on_road(b) and absf(level.floor_at(b) - a.y) < 1.0
+			if ok and _clear_way(a, a - Vector3(0, 0, 38)):
+				return a
+	return field
 
 
 ## [a tree with room round it, a house wall seen from outside, the way it faces]
@@ -322,14 +398,15 @@ func _rest() -> void:
 
 
 func _bodies() -> void:
-	# Someone knocked down is passed over, and gets up again.
+	# Someone knocked down, by a driver who does not brake.
 	var push := Tuning.crash().knock_push
 	Tuning.crash().knock_push = .4  # so that they lie in its way
 	var foe := game.soldiers[3]
-	drive(field + Vector3(0, 0, 9), Vector3.FORWARD, 11)
+	drive(field + Vector3(0, 0, 9), Vector3.FORWARD, 8)
 	foe.spawn(on(field + Vector3(0, 0, 3)), 0)
+	hold(8)
 	await ticks(200)
-	check(foe.state.alive and foe.state.down == 0.0 and hits.size() == 1 and foe.state.prone_amount < .1, "someone knocked down is hit once and gets up again: %d hits, health %.0f" % [hits.size(), foe.state.health])
+	check(not foe.state.alive and deaths == [[foe, s, "car"]] and hits.size() == 2, "someone knocked down in its way is run over if it goes on: %d hits" % hits.size())
 	Tuning.crash().knock_push = push
 	foe.spawn(on(Vector3(-40, 0, 90)), 0)
 	# A body on the ground, in the way of a slow car.

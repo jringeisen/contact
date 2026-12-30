@@ -401,6 +401,8 @@ static func blow(victim: Soldier, killer: Soldier, headshot: bool, how: String) 
 		return [(ahead + Vector3.UP * .25 + Vector3.RIGHT * signf(victim.global_position.x - train.x) * .35).normalized() * 6.5, "grenade", chest - ahead]
 	var ram: Impact = victim.game.last_ram
 	if how == "car" and ram and ram.victim == victim.state.id:
+		if ram.normal.y > .9:  # under the wheels: dragged along a little, and left behind
+			return [ram.velocity.limit_length(12.0) * .22, "car", ram.at]
 		# Off to the side they were struck on: onto the hood from its middle, away from it at a corner.
 		var side := ram.velocity.cross(Vector3.UP).normalized() * clampf(ram.local.x / Car.HALF.x, -1, 1)
 		var push_ := ram.velocity if ram.zone in [Impact.Zone.FRONT, Impact.Zone.REAR] else -ram.normal * ram.into

@@ -170,8 +170,11 @@ func crash(h: Impact) -> void:
 		Sfx.play_at("crash_body", h.at, db + 3.0, 60, lerpf(1.12, .9, s))
 		if h.tier >= Impact.Tier.MEDIUM:
 			effects.impact(h.at, h.normal, "body", false, false)
-			_dent(h, lerpf(.015, .05, s), .34)
-			_rock(h, s * .22)
+			if h.normal.y > .9:  # under the wheels
+				_rock(h, .3)
+			else:
+				_dent(h, lerpf(.015, .05, s), .34)
+				_rock(h, s * .22)
 		_shake_near(h, s * (.30 if h.tier >= Impact.Tier.MEDIUM else .10), ours)
 		if h.victim == player.state.id:
 			view.crash(.35 + .5 * s, h.velocity)

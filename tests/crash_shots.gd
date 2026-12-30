@@ -34,9 +34,13 @@ func pictures(only: Array) -> void:
 		on_ground(s, Vector3(-60 + s.state.id * 2.0, 0, 95))
 	var c: Car = r.cars[0]
 	if "people" in only:
-		for kind: Array in [["killed", 22.0, 0.0], ["corner", 22.0, .75], ["down", 11.0, 0.0]]:
+		for kind: Array in [["killed", 22.0, 0.0], ["corner", 22.0, .75], ["down", 6.5, 0.0], ["under", 9.0, 0.0]]:
 			var foe := m.soldiers[5]
 			on_ground(foe, FIELD + Vector3(kind[2], 0, -2), 1.2)
+			if kind[0] == "under":
+				foe.state.prone_amount = 1.0
+				foe.state.lie_yaw = 1.2
+				foe.state.down = 1.0
 			at_wheel(p, c, FIELD + Vector3(0, 0, 4.5), 0.0, kind[1])
 			pedal(true)
 			for i in 6:

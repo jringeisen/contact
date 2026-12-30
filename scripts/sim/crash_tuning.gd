@@ -15,10 +15,12 @@ extends Resource
 @export_range(0, 3, .05) var cooldown := .5
 
 @export_group("People")
-## Speed at which someone is knocked down rather than shoved.
-@export_range(1, 20, .1) var person_medium := 6.5
-## Speed at which they are killed.
-@export_range(2, 30, .1) var person_heavy := 15.0
+## Speed of the jeep, in m/s, at which someone is knocked down rather than shoved. 1 m/s is 2.2 mph.
+@export_range(1, 20, .1) var person_medium := 4.0
+## Speed at which they are killed. Off the road a jeep does 15.6 at most, and it needs 5 m to get to 9.
+@export_range(2, 30, .1) var person_heavy := 9.0
+## Speed at which someone lying down, also after a blow, is killed by the wheels.
+@export_range(.5, 20, .1) var run_over := 2.0
 ## The most that a shove hurts.
 @export_range(0, 100, 1) var shove_damage := 8.0
 ## What a knockdown costs at its slowest and at its fastest. Full health is 100.

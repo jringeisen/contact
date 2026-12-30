@@ -187,11 +187,52 @@ func step(delta: float) -> void:
 	if _was.origin.distance_to(now.origin) > 3.0:  # got in just now
 		_was = now
 	for s in royale.game.soldiers:
-		if s.state.on_foot() and not s.state.in_car() and s.state.down == 0.0 and s.global_position.distance_to(now.origin) < 6.0:
-			_meet_person(s, d, now, delta)
+		if s.state.on_foot() and not s.state.in_car() and s.global_position.distance_to(now.origin) < 6.0:
+			if s.lying():
+				_run_over(s, d, now, delta)
+			elif s.state.down == 0.0:
+				_meet_person(s, d, now, delta)
 			if royale.game.over or not d.state.alive:
 				break
 	_was = now
+
+
+## Where the car came over someone lying down on this tick, as it sees it, or INF.
+func _under(s: Soldier, now: Transform3D, delta: float) -> Vector3:
+	var out := Vector2(HALF.x, HALF.z) + Vector2.ONE * Soldier.LIE_RADIUS
+	for spot: Vector3 in [s.global_position + Vector3.UP * Soldier.LIE_RADIUS, s.along_body(0.0), s.along_body(.5), s.along_body(1.0)]:
+		var p := now.affine_inverse() * spot
+		var from := _was.affine_inverse() * (spot - s.velocity * delta)
+		if absf(p.y) < MIDDLE + HALF.y and _enter(Vector2(from.x, from.z), Vector2(p.x, p.z), out):
+			return Vector3(clampf(p.x, -HALF.x, HALF.x), .3, clampf(p.z, -HALF.z, HALF.z))
+	return Vector3.INF
+
+
+## Someone lying down goes under the wheels, which kills unless the car only creeps. Its own squad it passes over.
+func _run_over(s: Soldier, d: Soldier, now: Transform3D, delta: float) -> void:
+	var t := Tuning.crash()
+	var spot := _under(s, now, delta)
+	if spot == Vector3.INF or s.state.team == d.state.team:
+		return
+	var there := (Basis(Vector3.UP, yaw) * Vector3.FORWARD) * d.state.car_speed + d.state.car_drift + (Vector3.UP * d.state.car_spin).cross(now.basis * spot)
+	if there.length() < t.run_over:
+		return
+	var h := Impact.new()
+	h.car = id
+	h.tier = Impact.Tier.HEAVY
+	h.into = there.length()
+	h.at = now * spot
+	h.normal = Vector3.UP  # which is how the views know
+	h.velocity = there
+	h.surface = "body"
+	h.zone = Impact.Zone.FRONT if d.state.car_speed >= 0.0 else Impact.Zone.REAR
+	h.local = spot
+	h.victim = s.state.id
+	h.key = "under %d" % s.state.id
+	d.state.car_speed *= 1.0 - t.person_slows
+	d.state.car_drift *= 1.0 - t.person_slows
+	royale.game.car_crash(h)
+	royale.game.apply_damage(s, d, 1000.0, false, "car", h.at)
 
 
 ## Whether the car reached someone on this tick, anywhere on its way since the last one, and what comes of it.
@@ -212,7 +253,8 @@ func _meet_person(s: Soldier, d: Soldier, now: Transform3D, delta: float) -> voi
 	var out_way := (now.basis * way * Vector3(1, 0, 1)).normalized()
 	var h := Impact.new()
 	h.car = id
-	h.into = maxf(0.0, (there - s.velocity * Vector3(1, 0, 1)).dot(out_way))
+	# How fast the car goes, whatever they do: someone it already pushes along must not count as barely touched.
+	h.into = maxf(0.0, there.dot(out_way))
 	h.along = (there - out_way * there.dot(out_way)).length()
 	h.at = now * spot
 	h.normal = -out_way
