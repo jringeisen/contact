@@ -235,7 +235,7 @@ func _begin(info: Dictionary) -> void:
 	effects = Effects.new()
 	_round.add_child(effects)
 	effects.marks.use(level)
-	if level.water > -INF:
+	if level.surface() > -INF:
 		effects.wet(level)
 
 	_earned = 0
@@ -486,11 +486,14 @@ func _connect_session() -> void:
 
 func _on_fired(from: Vector3, hits: Array, s: Soldier) -> void:
 	for h: Dictionary in hits:
-		if h.point.y < level.water and from.y > level.water:  # the water stops the eye, not the bullet
-			effects.splash(from.lerp(h.point, (from.y - level.water) / (from.y - h.point.y)), .5, h == hits[0])
+		var top := level.surface()
+		if h.point.y < top and from.y > top:  # the water stops the eye, not the bullet
+			effects.splash(from.lerp(h.point, (from.y - top) / (from.y - h.point.y)), .5, h == hits[0])
 			if h.kind != "body":
 				continue
 		effects.impact(h.point, h.normal, h.kind, true, h == hits[0])
+	if hits and "growth" in level:
+		effects.through_leaves(from, hits[0].point)
 	var gun := s.weapon
 	var quiet := gun.heard_from < WeaponStats.HEARD_FROM
 	if s != player:  # their own is played with the rest of the shot, in FirstPersonView
@@ -518,7 +521,7 @@ func _on_exploded(at: Vector3, size := 1.0) -> void:
 	var d := at.distance_to(player.eye())
 	Sfx.play_at("explosion", at, 4, 90 * size, 1.0 / size)
 	view.blast(d / size)
-	if at.y < level.water + .6:
+	if at.y < level.surface() + .6:
 		effects.splash(at, 5.0 * size)
 
 

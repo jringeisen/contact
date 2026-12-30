@@ -38,6 +38,7 @@ var doors: Array[BlastDoor] = []  ## those that open and shut during a round
 var routes := 0  ## goes up whenever a way opens or closes, so that bots think again
 var lamps := []  ## [place, colour times strength, reach] of those that are only in the baked light, and cost nothing
 
+var sea := -INF  ## height of water at the edge, which is only seen and heard: it slows nobody
 var eye_reach := 400.0  ## metres a player's eye reaches
 var measured := true  ## whether bots can play here, for which `LevelSurvey` measures it
 var shore: PackedVector2Array  ## the outline of the ground on the map, if it is not the whole rectangle
@@ -97,7 +98,7 @@ func _ready() -> void:
 	glass.metallic_specular = 0.8
 	glass.set_meta("made_of", "glass")
 
-	Sfx.water = water
+	Sfx.water = water  # not the sea: how loud a step in it is does not change
 	Sfx.ground = Callable(self, "ground_kind") if has_method("ground_kind") else Callable()
 	scanned = ScannedArea.make(id, half, low, light_top)
 	_surfaces()
@@ -161,6 +162,16 @@ func on_blast(_at: Vector3, _size: float) -> void:
 ## Whether someone there is pushing through leaves.
 func brushes(_at: Vector3) -> bool:
 	return false
+
+
+## The top of whatever water there is.
+func surface() -> float:
+	return maxf(water, sea)
+
+
+## What comes back after one's own shot: [sound, how much louder, how high]. `over` is how many metres it is to a roof, or INF.
+func echo(_at: Vector3, over: float) -> Array:
+	return ["echo_out" if over == INF else "echo_in", 0.0, 1.0]
 
 
 func hush(_tick: float) -> float:

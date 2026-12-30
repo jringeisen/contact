@@ -15,6 +15,8 @@ var masts: Array[Vector3] = []  ## flagpoles, whose ropes knock
 var bells: Array[Vector3] = []  ## buoys
 var creaks: Array[Vector3] = []  ## signs and swings
 var boats: Array[Vector3] = []
+var shutters: Array[Vector3] = []
+var cranes: Array[Vector3] = [Vector3(-20, 18, 296), Vector3(22, 18, 296), Vector3(-306, 9, -20)]
 
 var _level: GannetIsland
 var _afloat := []  ## [node, where, turn, how far it leans]

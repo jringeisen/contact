@@ -94,8 +94,10 @@ func kind_at(place: Vector3) -> String:
 		return "gravel"
 	if at(p, BARE) > .5 or at(p, SOIL) > .5:
 		return "mud"
+	if place.y < .02:
+		return "shallows"
 	if place.y < 1.7:
-		return "dirt"
+		return "sand"
 	for id: String in IslandGround.PLACES:
 		var about: Array = IslandGround.PLACES[id]
 		if about[3] > .4 and IslandGround.out_of(about, p) < .95:

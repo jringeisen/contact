@@ -319,7 +319,8 @@ func _on_fired(_from: Vector3, hits: Array) -> void:
 ## can come a frame or two before the tick that fires, so that a click never waits.
 func _show_shot() -> void:
 	var up := PhysicsRayQueryParameters3D.create(camera.global_position, camera.global_position + Vector3.UP * 9, Soldier.LAYER_WORLD)
-	Sfx.own_shot(_shown, not get_world_3d().direct_space_state.intersect_ray(up).is_empty())
+	var roof := get_world_3d().direct_space_state.intersect_ray(up)
+	Sfx.own_shot(_shown, soldier.game.level.echo(camera.global_position, roof.position.y - camera.global_position.y if roof else INF))
 	var strength := sqrt(_shown.recoil_up / .42)
 	_kick_v += 1.35 * strength * Tuning.gunplay().view_kick
 	_twist = randf_range(-1, 1)

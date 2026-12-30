@@ -120,7 +120,7 @@ func underfoot(feet: Vector3, world: World3D) -> String:
 	return earth(hit.collider.get_meta("surface", "hard"), hit.position) if hit else "hard"
 
 
-## Dirt can be more than that where the level knows better: grass, leaves, gravel, mud, or a road, which is hard.
+## Dirt can be more than that where the level knows better: grass, leaves, gravel, mud, sand, shallows, or a road, which is hard.
 func earth(kind: String, at: Vector3) -> String:
 	if kind != "dirt" or not ground.is_valid():
 		return kind
@@ -129,11 +129,11 @@ func earth(kind: String, at: Vector3) -> String:
 
 
 func step_on(kind: String) -> String:
-	return "step" if kind == "hard" else "step_" + kind
+	return "step" if kind == "hard" else "step_water" if kind == "shallows" else "step_" + kind
 
 
-## The player's own gun, in layers: the shot, the action, a thump and the echo.
-func own_shot(gun: WeaponStats, indoors: bool) -> void:
+## The player's own gun, in layers: the shot, the action, a thump and the echo, which is as `Level.echo` says.
+func own_shot(gun: WeaponStats, back: Array) -> void:
 	var t := Tuning.feedback()
 	var quiet := gun.heard_from < WeaponStats.HEARD_FROM
 	var heavy := gun.recoil_up > 1.5
@@ -141,13 +141,13 @@ func own_shot(gun: WeaponStats, indoors: bool) -> void:
 	play_ui(shot_of(gun), t.shot_db, shot_pitch(gun))
 	if gun.rocket:  # nothing in it moves
 		play_ui("thump", t.thump_db + 4, .7)
-		play_ui("echo_in" if indoors else "echo_out", t.echo_db + 4, .8)
+		play_ui(back[0], t.echo_db + 4 + back[1], .8 * back[2])
 		return
 	play_ui("action_heavy" if heavy else "action", t.action_db + (4 if quiet else 0), 1.15 if small else 1.0)
 	if quiet:
 		return
 	play_ui("thump", t.thump_db + (4 if heavy else (-5 if small else 0)), .8 if heavy else (1.25 if small else 1.0))
-	play_ui("echo_in" if indoors else "echo_out", t.echo_db + (4 if heavy else 0), .85 if heavy else 1.0)
+	play_ui(back[0], t.echo_db + (4 if heavy else 0) + back[1], (.85 if heavy else 1.0) * back[2])
 
 
 func play_at(sound: String, at: Vector3, db := 0.0, reach := 60.0, pitch := 1.0) -> void:

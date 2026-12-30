@@ -15,6 +15,13 @@ const GULLS := ["gull_stand_in", -13.0, 60.0, Vector2(5, 16)]
 const RAVENS := ["raven", -12.0, 45.0, Vector2(25, 60)]
 const SMALL := ["bird_stand_in", -17.0, 22.0, Vector2(4, 13)]
 
+## What stands in the wind: [sound, which places in IslandMotion, how loud, how far it carries, seconds between two, how
+## much of it is the wind's doing]
+const THINGS := [["creak_crane", "cranes", -14.0, 45.0, Vector2(8, 20), .7], ["creak_boat", "boats", -13.0, 26.0, Vector2(3, 9), .2], ["buoy_bell", "bells", -10.0, 75.0, Vector2(4, 11), .2],
+	["halyard", "masts", -17.0, 24.0, Vector2(.8, 4), .8], ["flap", "masts", -18.0, 22.0, Vector2(2, 7), .8], ["creak_sign", "creaks", -17.0, 16.0, Vector2(4, 11), .8], ["shutter", "shutters", -15.0, 28.0, Vector2(9, 26), 1.0]]
+## What goes on all the time at the nearest of some places: [sound, places, how loud, how far it carries]
+const STEADY := [["hum", "hums", -19.0, 12.0], ["lapping", "boats", -14.0, 22.0]]
+
 var land: IslandGround
 var cover: IslandCover
 var growth: Growth
@@ -22,6 +29,9 @@ var roofed := 0.0  ## 0 under the sky, 1 deep inside
 var _loops := {}
 var _birds: Array[AudioStreamPlayer3D] = []
 var _wait := [3.0, 20.0, 5.0]
+var _due: Array[float] = []  ## seconds until each of THINGS is heard again
+var _steady: Array[AudioStreamPlayer3D] = []
+var _motion: IslandMotion
 var _look := 0.0
 var _under := 0.0  ## what `roofed` is on its way to
 var _rng := RandomNumberGenerator.new()  ## only for what is heard, so it may differ from one computer to the next
@@ -32,6 +42,7 @@ func _init(level: GannetIsland) -> void:
 	land = level.land
 	growth = level.growth
 	cover = level.cover
+	_motion = level.life.motion
 
 
 func _ready() -> void:
@@ -43,22 +54,40 @@ func _ready() -> void:
 			p.panning_strength = 1.1
 		else:
 			p = AudioStreamPlayer.new()
-		var loop: AudioStreamWAV = load("res://audio/air_%s.wav" % key).duplicate()
-		loop.loop_mode = AudioStreamWAV.LOOP_FORWARD
-		loop.loop_end = int(loop.get_length() * loop.mix_rate)
+		var loop := _round("air_" + key)
 		p.stream = loop
 		p.bus = OUTSIDE
 		p.volume_db = DEAF
 		add_child(p)
 		p.play(_rng.randf() * loop.get_length())
 		_loops[key] = p
-	for i in 4:
+	for about: Array in STEADY:
+		var p := AudioStreamPlayer3D.new()
+		p.stream = _round(about[0])
+		p.bus = OUTSIDE
+		p.panning_strength = 1.6
+		p.volume_db = about[2]
+		p.unit_size = about[3] / 5.0
+		p.max_distance = about[3] * 2.5
+		p.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		add_child(p)
+		_steady.append(p)
+	for about: Array in THINGS:
+		_due.append(_rng.randf() * about[4].y)
+	for i in 9:
 		var p := AudioStreamPlayer3D.new()
 		p.bus = OUTSIDE
 		p.panning_strength = 1.6
 		p.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 		add_child(p)
 		_birds.append(p)
+
+
+func _round(sound: String) -> AudioStreamWAV:
+	var loop: AudioStreamWAV = load("res://audio/%s.wav" % sound).duplicate()
+	loop.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	loop.loop_end = int(loop.get_length() * loop.mix_rate)
+	return loop
 
 
 ## Birds fall silent after a blast.
@@ -109,6 +138,39 @@ func _process(delta: float) -> void:
 		for key: String in ["surf", "breakers"]:
 			_loops[key].global_position = at + Vector3(sea.x, 0, sea.y)
 	_call(delta, at, now)
+	_stir(delta, at)
+
+
+## Creaks, bells and knocks, each from where the thing stands and at no fixed time.
+func _stir(delta: float, at: Vector3) -> void:
+	for i in STEADY.size():
+		var near := _nearest(_motion.get(STEADY[i][1]), at)
+		var heard: bool = near.distance_to(at) < STEADY[i][3] * 2.5
+		if heard:
+			_steady[i].global_position = near
+		if heard != _steady[i].playing:
+			_steady[i].playing = heard
+	for i in THINGS.size():
+		_due[i] -= delta
+		if _due[i] > 0.0:
+			continue
+		var about: Array = THINGS[i]
+		var here := (_motion.get(about[1]) as Array).filter(func(p: Vector3) -> bool: return p.distance_to(at) < about[3] * 2.0)
+		if here.is_empty():
+			_due[i] = _rng.randf_range(.5, 2.0)
+			continue
+		var from: Vector3 = here[_rng.randi() % here.size()]
+		var blows := growth.gust(Vector2(from.x, from.z))
+		_due[i] = _rng.randf_range(about[4].x, about[4].y) * lerpf(1.0, 1.5 - blows, about[5])
+		_sound(about[0], from, about[2] + lerpf(0.0, linear_to_db(clampf(blows * 1.6, .2, 1.0)), about[5]), about[3])
+
+
+func _nearest(all: Array, at: Vector3) -> Vector3:
+	var best := Vector3.INF
+	for p: Vector3 in all:
+		if p.distance_squared_to(at) < best.distance_squared_to(at):
+			best = p
+	return best
 
 
 ## How far a place is shut in: rays up and to the sides that meet something close by.
@@ -131,20 +193,21 @@ func _call(delta: float, at: Vector3, now: Dictionary) -> void:
 		var here := [now.surf * 1.3, .7, now.woods * 1.6][i] as float  # how likely one is here at all
 		if _rng.randf() > here:
 			continue
-		var bird: AudioStreamPlayer3D = null
-		for p in _birds:
-			if not p.playing:
-				bird = p
-		if bird == null:
-			return
 		var way := Vector2.from_angle(_rng.randf() * TAU)
 		var from := at + Vector3(way.x, 0, way.y) * _rng.randf_range(8, 22) + Vector3.UP * _rng.randf_range(3, 7)
 		if i < 2:
 			from = at + Vector3(way.x, 0, way.y) * _rng.randf_range(25, 70) + Vector3.UP * _rng.randf_range(12, 30)
-		bird.stream = load("res://audio/%s.wav" % Sfx.take(about[0]))
-		bird.global_position = from
-		bird.volume_db = about[1]
-		bird.unit_size = about[2] / 5.0
-		bird.max_distance = about[2] * 3.0
-		bird.pitch_scale = _rng.randf_range(.93, 1.08)
-		bird.play()
+		_sound(about[0], from, about[1], about[2])
+
+
+func _sound(name_: String, from: Vector3, db: float, reach: float) -> void:
+	for p in _birds:
+		if not p.playing:
+			p.stream = load("res://audio/%s.wav" % Sfx.take(name_))
+			p.global_position = from
+			p.volume_db = db
+			p.unit_size = reach / 5.0
+			p.max_distance = reach * 3.0
+			p.pitch_scale = _rng.randf_range(.93, 1.08)
+			p.play()
+			return

@@ -65,6 +65,8 @@ func build() -> void:
 	_lighthouse()
 	_camp()
 	_parked()
+	for h: Array in level.houses:
+		motion.shutters.append(h[0] * Vector3(h[1] * .32, 1.7, h[2] / 2))
 	level.add_child(motion)
 
 

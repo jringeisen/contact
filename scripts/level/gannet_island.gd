@@ -53,6 +53,7 @@ func _init() -> void:
 	circle = Vector3(120, 60, 90)
 	haze = .002
 	eye_reach = 1200.0
+	sea = 0.0
 	measured = false
 	worn = .9  # only what has its new look is told to Wear
 
@@ -139,6 +140,19 @@ func _build() -> void:
 ## What the bare ground there is: "" where it is just dirt, and for whatever lies on top of it.
 func ground_kind(at: Vector3) -> String:
 	return "" if at.y > land.height(Vector2(at.x, at.z)) + .25 else cover.kind_at(at)
+
+
+## Houses ring short, sheds long and deep. Trees swallow a shot, walls in the town throw it back, open land lets it roll away.
+func echo(at: Vector3, over: float) -> Array:
+	if over < INF:
+		return ["echo_in", 0.0, 1.0] if over < 3.2 else ["echo_in", 2.0, .72]
+	var p := Vector2(at.x, at.z)
+	var trees := cover.among_trees(p)
+	if trees > .4:
+		return ["echo_out", -5.0, 1.12]
+	if IslandGround.out_of(IslandGround.PLACES.Town, p) < 1.0 or IslandGround.out_of(IslandGround.PLACES.Quarry, p) < 1.0:
+		return ["echo_out", 2.0, 1.14]
+	return ["echo_out", -1.0, .88]
 
 
 func brushes(at: Vector3) -> bool:

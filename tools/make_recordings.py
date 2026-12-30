@@ -5,7 +5,7 @@
   RED  The Red Library, from the USC Cinema and Sunset Editorial collections
        https://archive.org/details/Red_Library_Explosions and its sister pages
   SSE  The SSE Library, from the same collections, for the crashes, wind and birds
-       https://archive.org/details/SSE_Library_METAL and its pages VEHICLES, DESTRUCTION, GLASS, WIND and BIRDS
+       https://archive.org/details/SSE_Library_METAL and its pages VEHICLES, DESTRUCTION, GLASS, WIND, BIRDS and CHAINS
 
 They are too large to keep here. Download the files named below into one folder, in any
 subfolders, then run: python3 tools/make_recordings.py <folder>   (needs numpy and scipy)
@@ -439,9 +439,6 @@ def island():
         save(f"step_grass_{i}", mix((soft[i], 1, 0), (dry[i], .35, 0), (brush, .22, .01)), -20.0, .2, .003)
         crisp = rustle(long, 260, 900, 7500) * swell(long, .03, .08)
         save(f"step_leaves_{i}", mix((soft[i], .8, 0), (crisp, .75, .004), (dry[i], .3, 0)), -20.0, .2, .003)
-    for i in range(4):  # someone pushing through a bush
-        long = (.7, .55, .8, .6)[i]
-        save(f"bush_{i}", rustle(long, 900, 700, 8000) * swell(long, .12, .2), -20.0, .3, .02)
     for i, hard in enumerate(typical("R11-01", 3, 250, None, .4)):  # small stones thrown about
         x = mix((hard, 1, 0), (rustle(.4, 180, 1200, 8000) * swell(.4, .01, .09), .5, .01))
         save(f"impact_gravel_{i}", dense(x, .2), -15.5, .25)
@@ -467,6 +464,43 @@ def island():
         save(f"bird_stand_in_{i}", band(cut(rec, at, long), 2600), -20.0, .1, .02)
 
 
+def coast():
+    """What stands in the wind on Gannet Island, and its beaches."""
+    for i, (at, long) in enumerate(((3.0, 2.4), (17.5, 2.0), (33.0, 2.6), (52.0, 2.2))):
+        save(f"creak_boat_{i}", dense(band(cut("R28-03", loudest("R28-03", at, 3.0) - .2, long), 90, 4500), .15), -20.0, .6, .15)
+    steel = named("Steel girders wrench")
+    for i, (at, long) in enumerate(((4.0, 1.9), (16.0, 2.2), (30.4, 1.5))):
+        save(f"creak_crane_{i}", band(cut(steel, loudest(steel, at, 2.5) - .15, long, None, .62), 110, 2600), -20.0, .8, .15)
+    for i, (at, long) in enumerate(((3.76, .5), (5.95, .9), (7.30, .95))):
+        save(f"creak_sign_{i}", band(cut("R18-51", at, long), 350, 6000), -20.0, .15, .02)
+    for i, at in enumerate((.65, 2.90, 3.75, 6.25)):
+        save(f"shutter_{i}", band(cut("R09-14", onset("R09-14", at), .45), 90, 5000), -20.0, .2)
+    for i, at in enumerate((13.75, 19.20, 21.55, 24.75)):  # deeper than it was, as a buoy's is a large one
+        bell = band(cut("R25-20", onset("R25-20", at), 1.0, None, .52), 180, 5000)
+        save(f"buoy_bell_{i}", bell * np.exp(-np.arange(len(bell)) / SR * 1.6), -20.0, .7)
+    links = named("high metal clinks")
+    for i, at in enumerate((5.10, 11.50, 18.40, 28.10)):  # a rope's shackle against a hollow pole
+        x = band(cut(links, onset(links, at), .3), 1100)
+        t = np.arange(int(.5 * SR)) / SR
+        ring = sum(np.sin(2 * np.pi * f * t) * np.exp(-t * d) for f, d in ((905 + 9 * i, 11), (2210, 16), (3890, 24)))
+        save(f"halyard_{i}", mix((x, .5, 0), (ring, 1, .001)), -20.0, .15)
+    for i, at in enumerate((4.90, 6.05, 25.75, 29.75)):
+        save(f"flap_{i}", band(cut("R26-10", onset("R26-10", at, .03), .5), 120, 5000), -20.0, .2, .02)
+    save("lapping", loop(band(cut("R23-11", 5.8, 8.4), 90, 6000), 1.2), -20.0, 0)
+    t = np.arange(int(2.0 * SR)) / SR  # a transformer: twice the 60 beats of its current, and what they make ring
+    hum = sum(a * np.sin(2 * np.pi * f * t + f) for f, a in ((120, 1), (240, .55), (360, .35), (480, .16), (600, .12), (720, .05)))
+    save("hum", hum, -24.0, 0)
+    for i, at in enumerate((.02, 2.55, 9.65, 14.70)):  # someone pushing through a bush, or a bullet
+        save(f"bush_{i}", band(cut("R22-38", at, (.75, .8, .7, .8)[i]), 300, 9000), -20.0, .3, .03)
+    for i, x in enumerate(typical("R19-19", 6, 50, 1500, .34)):  # sand gives way, and runs back
+        grit = band(rng.normal(size=len(x)), 2200, 8500) * swell(len(x) / SR, .05, .06)
+        save(f"step_sand_{i}", mix((x, 1, 0), (grit, .22, .012)), -20.0, .2, .004)
+    for i, at in enumerate((1.31, 6.42, 10.62)):
+        x = band(cut("R28-56", onset("R28-56", at), .4), 60, 1800)
+        spray = band(rng.normal(size=int(.4 * SR)), 1800, 8000) * swell(.4, .015, .07)
+        save(f"impact_sand_{i}", mix((x, 1, 0), (spray, .4, .01)), -20.0, .2)
+
+
 def loudest(name, near, within):
     """Where the hardest blow begins within so many seconds after a moment."""
     x = band(cut(name, near, within), 60)
@@ -479,6 +513,6 @@ if __name__ == "__main__":
     for path in Path(sys.argv[1]).rglob("*.wav"):
         key = path.stem.split("__")[-1]
         _files[key[:6] if key[0] == "R" and key[3:4] == "-" else key] = path
-    part = {"guns": guns, "handling": handling, "steps": steps, "water": water, "world": world, "launcher": launcher, "train": train, "storm": storm, "crashes": crashes, "island": island}
+    part = {"guns": guns, "handling": handling, "steps": steps, "water": water, "world": world, "launcher": launcher, "train": train, "storm": storm, "crashes": crashes, "island": island, "coast": coast}
     for name in sys.argv[2:] or part:
         part[name]()

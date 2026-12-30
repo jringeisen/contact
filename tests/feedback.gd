@@ -184,7 +184,7 @@ func ears() -> void:
 	check(Sfx.behind_wall(Vector3(-11.5, 1, 6)) and not Sfx.behind_wall(p.eye() + ahead * 3), "knows which sounds come from behind a wall")
 	catch.clear_buffer()
 	for i in 12:
-		Sfx.own_shot(p.weapon, false)
+		Sfx.own_shot(p.weapon, ["echo_out", 0.0, 1.0])
 		await get_tree().create_timer(.08).timeout
 	var peak := 0.0
 	for f in catch.get_buffer(catch.get_frames_available()):
