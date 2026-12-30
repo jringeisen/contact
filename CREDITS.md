@@ -25,7 +25,7 @@ That license allows changing them and using them in a game that is shared or sol
 | RPG-7 | [Low-Poly RPG-7](https://sketchfab.com/3d-models/low-poly-rpg-7-5243ac034391491f9a47f797ea212afe) | [TastyTony](https://sketchfab.com/TastyTony) | Tubes made rounder, new painted textures | github.com/VixidDev/Heatstroke |
 | US soldier | [S.W.A.T. Operator- 4k Followers Special Remaster](https://skfb.ly/oBpzo) | [SpatialNeglect](https://sketchfab.com/jeandiz) | Refitted to the game's skeleton with fewer triangles and joined pictures, goggles swung up, gun, hands and eyelashes removed, vest and pouches recolored tan. With parts by bobeer, VassKacsoHunor, Simon Coenen, Bzovius, Albin and Shedmon | Sketchfab, by Jon, 2026-12-29 |
 | Russian soldier | [FSB Operator](https://skfb.ly/onKJv) | [SpatialNeglect](https://sketchfab.com/jeandiz) | Refitted to the game's skeleton with fewer triangles and joined pictures, goggles swung up, gun, hands and eyelashes removed. With parts by ErhanMatur, Bzovius, SrGeneroso, shedmon, Albin and Mayess | Sketchfab, by Jon, 2026-12-29 |
-| Jeep | [Willys Jeep US Army](https://skfb.ly/6WMIn) | [SpatialNeglect](https://sketchfab.com/jeandiz) | Fewer triangles, joined pictures, darker paint and canvas seats, machine gun and glass removed, wheels and steering wheel made to turn | Sketchfab, by Jon, 2026-12-29 |
+| Jeep | [Willys Jeep US Army](https://skfb.ly/6WMIn) | [SpatialNeglect](https://sketchfab.com/jeandiz) | Fewer triangles, joined pictures, darker paint and canvas seats, machine gun removed, wheels and steering wheel made to turn, cut into parts that crashes can dent or tear off | Sketchfab, by Jon, 2026-12-29 |
 | Transport helicopter | [Blackhawk helicopter](https://skfb.ly/oHnJF) | [Tankboi2468](https://sketchfab.com/3d-models/blackhawk-helicopter-172e790b08ec436da02b0816cd0a09e1) | New painted textures, second side door opened, rotors made to spin, fewer triangles in the seats | Sketchfab, by Jon, 2026-12-29 |
 
 Every gun was also reduced to its outside and moved to the game's scale and axes by `tools/make_guns.py`. The license was read from the license file or page data that came with each download on 2026-12-25 (the RPG-7 on 2026-12-26); the model pages themselves were not opened.
@@ -57,11 +57,12 @@ The explosions, fire and smoke in `textures/fire/` were simulated for this game 
 
 ## Sounds
 
-Most sounds are cut from two libraries of real recordings. Both are marked [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) (public domain) on their pages, read on 2026-12-26, so no credit is required. They are credited here and in the game anyway.
+Most sounds are cut from three libraries of real recordings. Both are marked [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) (public domain) on their pages, read on 2026-12-26, so no credit is required. They are credited here and in the game anyway.
 
 | In the game | Library | By |
 | --- | --- | --- |
 | Shots, echoes, magazines, bolts, slides, pumps | [The Free Firearm Sound Effects Library](https://archive.org/details/the-free-firearm-sound-effects-library-by-still-north-media) | Ben Jaszczak, Brian Nelson, Kevin Heras and Matthew Nanney, Still North Media |
 | Explosions, the rocket launcher, footsteps, wading, splashes, impacts, falls, jet, helicopter, fire, wind, rain, thunder, the train | The Red Library, for example [Explosions](https://archive.org/details/Red_Library_Explosions), [Footsteps 1](https://archive.org/details/Red_Library_Footsteps_1) and [Trains](https://archive.org/details/Red_Library_Trains) | USC Cinema and Sunset Editorial collections |
+| Jeep crashes, breaking glass, scraping metal, a dead engine | The SSE Library: [METAL](https://archive.org/details/SSE_Library_METAL), [VEHICLES](https://archive.org/details/SSE_Library_VEHICLES) and [DESTRUCTION](https://archive.org/details/SSE_Library_DESTRUCTION), and the Red Library | USC Cinema and Sunset Editorial collections |
 
 `tools/make_recordings.py` names the recording and the moment behind every sound. The game's own signals (hit markers, alerts, heartbeat), footsteps in snow, the hum of the cable cars, falling cases, thrusters, passing bullets and the ship's engines were generated for this game by `tools/make_audio.py`.
