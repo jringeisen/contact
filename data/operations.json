@@ -1,28 +1,56 @@
 {
- "supply": {"kill": 10, "assist": 5, "point": 20, "won": 60, "lost": 90, "cash_each": 2},
+ "supply": {"kill": 10, "assist": 5, "point": 20, "won": 60, "lost": 90, "cash_each": 2, "pack": 20},
  "stakes": {"first": [1, 0], "safe": [1, 0], "hard": [2, -1], "final": [2, -2]},
  "limits": {"kills": 40},
+ "places": [2, 1, 1],
+ "own_price": 1,
+ "steps_heard_m": 9,
+ "held_from": 2,
  "skill_at_least": 0.4,
  "far_m": 25,
  "far_from": 0.5,
  "near_to": 0.25,
+ "air_from": 0.25,
  "tools": [
   {"id": "pouch", "name": "Full pouch", "price": 100, "lasts": true, "blurb": "Every life: a smoke and a flash as well as both frags"},
+  {"id": "trade", "name": "Trade up", "price": 100, "lasts": true, "blurb": "Swap two unused kill rewards of one kind for the next one up"},
   {"id": "plates", "name": "Plates", "price": 150, "lasts": true, "blurb": "Every life: two armor plates to fit yourself. Take more from enemies you drop"},
-  {"id": "airstrike", "name": "Airstrike", "price": 150, "lasts": false, "blurb": "Next round only: one ready from the start"}
+  {"id": "airstrike", "name": "Airstrike", "price": 150, "lasts": false, "blurb": "Next round only: one ready from the start"},
+  {"id": "second", "name": "Second specialty", "price": 200, "lasts": true, "blurb": "Take another of your specialties along as well"}
+ ],
+ "specialties": [
+  {"id": "spotter", "name": "Spotter", "price": 2, "hold_s": 1.0, "marked_s": 8.0, "within_deg": 1.2, "told_m": 45, "loud": 1.6,
+   "blurb": "Keep an enemy in your sights for a second to mark them for your team", "cost": "The enemy hears your shots from farther away"},
+  {"id": "decoy", "name": "Decoy", "price": 2, "carried": 1, "frags": 1, "fuse_s": 1.6, "lasts_s": 9.0, "heard_m": 40,
+   "blurb": "Throw a device that sounds like gunfire and draws the enemy to it", "cost": "One frag in each life"},
+  {"id": "sapper", "name": "Sapper", "price": 2, "carried": 2, "frags": 2, "most": 2, "arms_s": 1.0, "trigger_m": 1.3,
+   "damage": 150, "damage_at_edge": 40, "full_damage_m": 1.8, "radius_m": 4.5,
+   "blurb": "Lay up to two mines, which stay where they are until an enemy comes near", "cost": "Both frags"},
+  {"id": "quiet", "name": "Quiet step", "price": 3,
+   "blurb": "Nobody hears you run or wade, and recon sweeps do not find you", "cost": "You earn no recon sweeps yourself"},
+  {"id": "two_rifles", "name": "Two rifles", "price": 3, "swap": 1.35, "instead_of_pistol": true,
+   "blurb": "Carry a second long gun, set up as in the armory", "cost": "Your pistol, and swapping guns takes longer"},
+  {"id": "beacon", "name": "Beacon", "price": 4, "carried": 1, "most": 1, "lay_s": 1.6, "every_s": 4, "clear_m": 9, "broken_m": 2.4, "heard_m": 22, "beep_s": 5, "instead_of_pistol": true,
+   "blurb": "Set up a place where your team comes back. The enemy can hear it and break it", "cost": "Your pistol"}
  ],
  "responses": [
   {"id": "rush", "name": "Rush", "answers": "far", "guns": ["mp5", "m1014", "mp5"], "count": 3, "flank": 0.8, "closes_to": 7,
-   "blurb": "Three come in close round the sides, with submachine guns and a shotgun", "opens": "Hold a doorway, and keep your distance"},
+   "blurb": "Some come in close round the sides, with submachine guns and a shotgun", "opens": "Hold a doorway, and keep your distance"},
   {"id": "marksmen", "name": "Marksmen", "answers": "near", "guns": ["svd"], "count": 2, "perched": true,
-   "blurb": "Two with sniper rifles hold high places", "opens": "Use smoke, go round, or climb up to them"}
+   "blurb": "Two with sniper rifles hold high places", "opens": "Use smoke, go round, or climb up to them"},
+  {"id": "heavies", "name": "Heavies", "answers": "mixed", "guns": ["m249"], "count": 2, "plates": 2, "suppress": 2.5,
+   "blurb": "Two machine gunners in armor keep firing where they last saw you", "opens": "Go round. Each one you drop leaves Supply and a plate"},
+  {"id": "air_defense", "name": "Air defense", "answers": "air", "launcher": "rpg7", "count": 2, "downs_air": true,
+   "blurb": "Two carry rocket launchers and fire at helicopters", "opens": "Drop them first, or use an airstrike"},
+  {"id": "smoke", "name": "Smoke", "answers": "held", "only": "points", "throws": "smoke", "count": 3, "smokes": true,
+   "blurb": "They cover points with smoke before they attack", "opens": "Fight up close, or go round the smoke"}
  ],
  "operations": [
   {"id": "cold_iron", "name": "Cold Iron", "known_for": "rush", "rounds": [["kestrel", "kills"], ["highline", "points"], ["silo", "points"]]},
   {"id": "high_water", "name": "High Water", "known_for": "marksmen", "rounds": [["market", "points"], ["ship", "kills"], ["crane", "points"]]},
-  {"id": "long_night", "name": "Long Night", "known_for": "rush", "rounds": [["nightjar", "kills"], ["crash", "points"], ["ship", "points"]]},
-  {"id": "broken_wing", "name": "Broken Wing", "known_for": "marksmen", "rounds": [["crash", "kills"], ["crane", "kills"], ["market", "points"]]},
+  {"id": "long_night", "name": "Long Night", "known_for": "heavies", "rounds": [["nightjar", "kills"], ["crash", "points"], ["ship", "points"]]},
+  {"id": "broken_wing", "name": "Broken Wing", "known_for": "air_defense", "rounds": [["crash", "kills"], ["crane", "kills"], ["market", "points"]]},
   {"id": "deep_winter", "name": "Deep Winter", "known_for": "rush", "rounds": [["highline", "kills"], ["silo", "kills"], ["nightjar", "points"]]},
-  {"id": "dead_load", "name": "Dead Load", "known_for": "marksmen", "rounds": [["ship", "kills"], ["kestrel", "points"], ["highline", "points"]]}
+  {"id": "dead_load", "name": "Dead Load", "known_for": "smoke", "rounds": [["ship", "kills"], ["kestrel", "points"], ["highline", "points"]]}
  ]
 }

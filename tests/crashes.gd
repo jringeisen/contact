@@ -47,6 +47,8 @@ func ticks(n: int) -> void:
 
 
 func start() -> void:
+	if has_node("Wall"):  # from _wall, in the way of whatever comes next
+		$Wall.free()
 	if game:
 		game.free()
 		await get_tree().physics_frame

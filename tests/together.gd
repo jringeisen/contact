@@ -367,7 +367,7 @@ func host() -> void:
 	her = m.soldiers[1]
 	var b := m.points[1]
 	check(m.points.size() == 3 and m.score_limit == Modes.limit("points"), "a round for three points")
-	check(her.state.health == 125 and her.state.rewards == [0, 1, 0, 0] and me.state.health == 100, "they paid for armor and an airstrike")
+	check(her.state.health == 100 and her.state.rewards == [0, 0, 0, 0], "nobody can pay to be stronger")
 	put(me, level_end(0), 0)
 	put(her, foothold(b), 0)
 	say("points")
@@ -790,11 +790,10 @@ func join(args: PackedStringArray) -> void:
 	say("returned")
 	var purse := Profile.money
 	check(await until(func() -> bool: return r.over, 10), "sees the round end")
-	check(Profile.money == purse + 250, "is paid for finishing")
+	check(Profile.money == purse + 250, "is paid for finishing (%d)" % (Profile.money - purse))
 	check(await until(func() -> bool: return game.current == null, 10) and game.menu._screen == game.menu.show_lobby, "goes back to the lobby")
 	Profile.money = 5000
-	Profile.buy_boost("armor")
-	Profile.buy_boost("airstrike")
+	Profile.buy_setup("m4")
 	game._on_armory_closed()
 	await wait(.4)
 	say("in_lobby")
@@ -803,8 +802,7 @@ func join(args: PackedStringArray) -> void:
 	check(await until(func() -> bool: return game.current != null and game.current.points.size() == 3, 10), "is in a round for three points")
 	r = game.current
 	me = game.player
-	check(await until(func() -> bool: return me.state.health == 125 and me.state.rewards == [0, 1, 0, 0], 4), "with the armor and the airstrike they paid for")
-	check(Profile.boosts.is_empty(), "which are used up")
+	check(await until(func() -> bool: return me.state.health == 100 and me.state.rewards == [0, 0, 0, 0], 4), "with nothing that makes them stronger")
 	check(s.lobby.mode == "points" and r.score_limit == Modes.limit("points"), "as the host chose")
 	var turns := []
 	r.point_changed.connect(func(p: ControlPoint, team: int, by: Array) -> void:

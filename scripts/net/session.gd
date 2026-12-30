@@ -20,7 +20,8 @@ const PATIENCE := 8.0  ## seconds to wait for an answer when joining
 const BIGGEST := 8192  ## bytes taken from someone who joins
 
 var hosting := false
-var lobby := {}  ## {people: [{name, team, card}], together, side, level, mode, playing}: what every player sees
+var lobby := {}  ## {people: [{name, team, card, ready}], together, side, level, mode, playing, operation}: what every player sees
+var operation := {}  ## host: the one they play, see Operation.shared; empty for single rounds
 var code := ""  ## invites from the same network
 var far_code := ""  ## invites from anywhere, once the router agrees
 var far_state := ""  ## what to tell the host about that
@@ -34,6 +35,7 @@ var _people := {}  ## host: peer -> {name, team, loadout, seat, brain, age, know
 var _my_team := 0
 var _host: ENetPacketPeer  ## for someone who joined
 var _hello := []
+var _sent := []  ## the last loadout sent
 var _waited := 0.0
 var _round := 0
 var _info := {}
@@ -99,12 +101,20 @@ func open_to_internet() -> void:
 	lobby_changed.emit()
 
 
+## Shows everyone how the host's operation stands, or that there is none.
+func share_operation(o: Operation) -> void:
+	operation = o.shared() if o else {}
+	for p: Dictionary in _people.values():
+		p.ready = false
+	share_lobby()
+
+
 ## Tells everyone who is here and what the host has chosen.
 func share_lobby() -> void:
-	var people := [{"name": clean_name(Settings.player_name), "team": _team(_my_team), "card": Profile.card()}]
+	var people := [{"name": clean_name(Settings.player_name), "team": _team(_my_team), "card": Profile.card(), "ready": true}]
 	for p: Dictionary in _known():
-		people.append({"name": p.name, "team": _team(p.team), "card": p.loadout[2].get("card", {})})
-	lobby = {"people": people, "together": Settings.together, "side": Settings.side, "level": Settings.level, "mode": Settings.kind(), "playing": _match != null and not _match.over}
+		people.append({"name": p.name, "team": _team(p.team), "card": p.loadout[2].get("card", {}), "ready": p.ready})
+	lobby = {"people": people, "together": Settings.together, "side": Settings.side, "level": Settings.level, "mode": Settings.kind(), "playing": _match != null and not _match.over, "operation": operation}
 	_tell_all(["lobby", lobby])
 	lobby_changed.emit()
 
@@ -127,32 +137,40 @@ func _known() -> Array:
 
 
 ## Works out who plays in the next round, and sends it to everyone.
-## {round, salt, level, mode, sides, limit, roster: [{name, team, bot, guns}], you, tuning}
-func start_round() -> void:
+## {round, salt, level, mode, sides, limit, roster: [{name, team, bot, guns}], you, tuning, operation}
+## `o` is the host's operation if this is a round of it.
+func start_round(o: Operation = null) -> void:
 	_round = (_round + 1) & 255
-	var sides := [Settings.side, Sides.other(Settings.side)]
+	operation = o.shared() if o else {}
 	var roster := [{"name": clean_name(Settings.player_name), "team": _team(_my_team), "bot": false, "guns": Profile.loadout()}]
+	if o:
+		RoundPlan.equip(roster[0].guns, Profile.brought(o))
 	for p: Dictionary in _known():
+		p.ready = false
 		var team := _team(p.team)
 		if roster.filter(func(r: Dictionary) -> bool: return r.team == team).size() >= TEAM_SIZE:
 			team = 1 - team
 		p.seat = roster.size()
 		p.brain = RemoteBrain.new()
-		roster.append({"name": p.name, "team": team, "bot": false, "guns": p.loadout})
-	var mode: String = Settings.kind()
-	if mode == "royale":
-		roster = Royale.roster(roster, Settings.together, Settings.side)
-		sides = Royale.uniforms(Settings.side)
-	for team in 0 if mode in ["royale", "walk"] else 2:
-		var here := roster.filter(func(r: Dictionary) -> bool: return r.team == team).size()
-		var bots: int = [Settings.teammates, Settings.enemies][team] if Settings.together else Settings.bots_each
-		roster.append_array(Sides.squad(sides[team], team, mini(bots, TEAM_SIZE - here)))
-	_info = {"round": _round, "salt": randi(), "level": Settings.level, "mode": mode, "sides": sides, "limit": Modes.limit(mode), "roster": roster, "you": 0, "tuning": Tuning.shared()}
+		roster.append({"name": p.name, "team": team, "bot": false, "guns": _guns_of(p)})
+	_info = RoundPlan.make(roster, Settings.together, o)
+	_info.merge({"round": _round, "tuning": Tuning.shared()})
 	for peer: ENetPacketPeer in _people:
 		if _people[peer].known:
 			_send_round(peer)
 	round_ready.emit(_info)
 	share_lobby()
+
+
+## What someone brings to the round, with the tools and specialties of the operation if there is one.
+func _guns_of(p: Dictionary) -> Array:
+	var guns: Array = p.loadout.duplicate(true)
+	if operation:
+		var b: Dictionary = p.brought.duplicate(true)
+		if b.key != operation.key:  # they have nothing yet, but what they chose to take along
+			b = {"tools": [], "specialties": b.specialties.slice(0, 1), "rifle": b.rifle}
+		RoundPlan.equip(guns, b)
+	return guns
 
 
 func _send_round(peer: ENetPacketPeer) -> void:
@@ -184,7 +202,7 @@ func carry(m: Match) -> void:
 	m.spawned.connect(func(s: Soldier) -> void:
 		_event(["spawn", s.state.id, s.life, s.global_position, s.state.yaw, s.loadout()]))
 	m.hit_landed.connect(func(by: Soldier, victim: Soldier, head: bool, lethal: bool, amount: float) -> void:
-		_event(["hit", victim.state.id, head, lethal, amount], func(p: Dictionary) -> bool: return p.seat == by.state.id))
+		_event(["hit", victim.state.id, head, lethal, amount, victim.state.armor], func(p: Dictionary) -> bool: return p.seat == by.state.id))
 	m.killed.connect(func(victim: Soldier, killer: Soldier, head: bool, how: String) -> void:
 		_event(["killed", victim.state.id, killer.state.id, head, how]))
 	m.assisted.connect(func(helper: Soldier, victim: Soldier) -> void:
@@ -192,6 +210,18 @@ func carry(m: Match) -> void:
 	m.grenade_thrown.connect(func(g: Grenade) -> void:
 		_event(["grenade", g.thrower.state.id, g.global_position, g.velocity, g.fuse, g.kind]))
 	m.smoke_began.connect(func(s: Smoke) -> void: _event(["smoke", s.at, s.began]))
+	m.devices.marking.connect(func(s: Soldier, by: Soldier) -> void: _event(["marked", s.state.id, by.state.id]))
+	m.devices.decoy_began.connect(func(d: Devices.Decoy) -> void: _event(["decoy", d.by.state.id, d.at]))
+	m.devices.mine_laid.connect(func(d: Devices.Mine) -> void: _event(_mine(d)))
+	m.devices.mine_gone.connect(func(d: Devices.Mine) -> void: _event(["mine_gone", d.at]))
+	m.devices.beacon_set.connect(func(b: Devices.Beacon) -> void: _event(_beacon(b)))
+	m.devices.beacon_gone.connect(func(b: Devices.Beacon, broken: bool) -> void: _event(["beacon_gone", b.at, broken]))
+	m.plate_dropped.connect(func(p: Array) -> void:
+		_event(["plate", p[0], p[3]], func(q: Dictionary) -> bool: return q.seat == p[2].state.id))
+	m.plate_taken.connect(func(p: Array, by: Soldier) -> void:
+		_event(["plate_taken", p[0], by != null], func(q: Dictionary) -> bool: return q.seat == p[2].state.id))
+	m.traded.connect(func(s: Soldier, kind: int) -> void:
+		_event(["traded", kind], func(p: Dictionary) -> bool: return p.seat == s.state.id))
 	m.flash_burst.connect(func(at: Vector3) -> void: _event(["flash", at]))
 	m.blinded.connect(func(s: Soldier, seconds: float) -> void:
 		_event(["blinded", seconds], func(p: Dictionary) -> bool: return p.seat == s.state.id))
@@ -237,6 +267,14 @@ func carry(m: Match) -> void:
 	m.ticked.connect(_send_state)
 
 
+func _mine(m: Devices.Mine) -> Array:
+	return ["mine", m.by.state.id, m.at, m.normal]
+
+
+func _beacon(b: Devices.Beacon) -> Array:
+	return ["beacon", b.by.state.id, b.at, b.normal]
+
+
 func _support(sup: Support) -> Array:
 	return ["support", sup.id, sup.kind, sup.owner.state.id, sup.began, sup.at, sup.along, sup.crewed]
 
@@ -279,7 +317,7 @@ func join(address: String, port: int, key: int) -> void:
 	_net = ENetConnection.new()
 	_net.create_host(1, 3)
 	_host = _net.connect_to_host(address, port, 3)
-	_hello = ["hello", version(), key, clean_name(Settings.player_name), Profile.loadout()]
+	_hello = ["hello", version(), key, clean_name(Settings.player_name), _my_loadout()]
 	_waited = 0.0
 	if _host == null:
 		_give_up("That address does not work.")
@@ -305,7 +343,23 @@ func follow(r: Replica) -> void:
 ## The guns to carry from the next spawn on.
 func send_loadout() -> void:
 	if _host:
-		_tell(_host, ["loadout", Profile.loadout()])
+		var now := _my_loadout()
+		if now != _sent:
+			_sent = now
+			_tell(_host, ["loadout", now])
+
+
+## With what the player brings to an operation, for the host to check.
+func _my_loadout() -> Array:
+	var out := Profile.loadout()
+	out[2]["brought"] = Profile.brought()
+	return out
+
+
+## Someone who joined: whether they are done at the resupply stop.
+func send_ready(on: bool) -> void:
+	if _host:
+		_tell(_host, ["ready", on])
 
 
 func leave() -> void:
@@ -330,6 +384,8 @@ func _hang_up(closing := false) -> void:
 	_match = null
 	_replica = null
 	_people.clear()
+	_sent = []
+	operation = {}
 	lobby = {}
 	hosting = false
 	code = ""
@@ -378,7 +434,7 @@ func _physics_process(delta: float) -> void:
 			ENetConnection.EVENT_CONNECT:
 				peer.set_timeout(32, 4000, 8000)
 				if hosting:
-					_people[peer] = {"name": "", "team": 1, "loadout": [], "seat": -1, "brain": null, "age": 0.0, "known": false}
+					_people[peer] = {"name": "", "team": 1, "loadout": [], "seat": -1, "brain": null, "age": 0.0, "known": false, "ready": false, "brought": Operation.allowed_brought(null)}
 				else:
 					_tell(peer, _hello)
 			ENetConnection.EVENT_DISCONNECT:
@@ -447,7 +503,7 @@ func _from_player(peer: ENetPacketPeer, channel: int, data: PackedByteArray) -> 
 			peer.peer_disconnect_later()
 			return
 		p.name = clean_name(what[3])
-		p.loadout = Armory.allowed_loadout(what[4])
+		_take_loadout(p, what[4])
 		# Balance the teams, for playing against each other.
 		var on_second := _known().filter(func(q: Dictionary) -> bool: return q.team == 1).size() + _my_team
 		p.team = 1 if on_second * 2 <= _known().size() + 1 else 0
@@ -457,11 +513,19 @@ func _from_player(peer: ENetPacketPeer, channel: int, data: PackedByteArray) -> 
 			_seat_late(peer)
 	elif what[0] == "loadout" and p.known and what.size() == 2:
 		var card: Dictionary = p.loadout[2].get("card", {})
-		p.loadout = Armory.allowed_loadout(what[1])
+		_take_loadout(p, what[1])
 		if p.loadout[2].get("card", {}) != card:
 			share_lobby()
 		if p.seat >= 0 and _match:
-			_match.soldiers[p.seat].carry_next(p.loadout)
+			_match.soldiers[p.seat].carry_next(_guns_of(p))
+	elif what[0] == "ready" and p.known and what.size() == 2 and what[1] is bool and p.ready != what[1]:
+		p.ready = what[1]
+		share_lobby()
+
+
+func _take_loadout(p: Dictionary, sent: Variant) -> void:
+	p.loadout = Armory.allowed_loadout(sent)
+	p.brought = Operation.allowed_brought(sent[2].get("brought") if sent is Array and sent.size() == 3 and sent[2] is Dictionary else null)
 
 
 ## What to tell someone whose game is not the host's version.
@@ -492,15 +556,20 @@ func _seat_late(peer: ENetPacketPeer) -> void:
 		return  # they wait in the lobby for the next round
 	_rename(best, p.name, false)
 	for i in _info.roster.size():
-		_info.roster[i].guns = p.loadout if i == best else _match.soldiers[i].loadout()
+		_info.roster[i].guns = _guns_of(p) if i == best else _match.soldiers[i].loadout()
+	_info.operation = operation
 	p.seat = best
 	p.brain = RemoteBrain.new()
 	_send_round(peer)
-	seat_taken.emit(best, p)
+	seat_taken.emit(best, {"brain": p.brain, "loadout": _info.roster[best].guns})
 	for sup in _match.supports:  # already in the air
 		_tell(peer, ["event", _round, _match.tick, _support(sup)])
 	for s in _match.smokes:
 		_tell(peer, ["event", _round, _match.tick, ["smoke", s.at, s.began]])
+	for m in _match.devices.mines:
+		_tell(peer, ["event", _round, _match.tick, _mine(m)])
+	for b in _match.devices.beacons:
+		_tell(peer, ["event", _round, _match.tick, _beacon(b)])
 
 
 ## Someone who joined: something from the host.
@@ -518,11 +587,15 @@ func _from_host(channel: int, data: PackedByteArray) -> void:
 		"lobby":
 			var first := lobby.is_empty()
 			lobby = what[1]
+			if not Operation.is_shared(lobby.get("operation")):
+				lobby["operation"] = {}
 			if first:
 				joined.emit()
 			lobby_changed.emit()
 		"round":
 			_round = what[1].round
+			if not Operation.is_shared(what[1].get("operation")):
+				what[1]["operation"] = {}
 			round_ready.emit(what[1])
 		"closed":
 			drop_round()
@@ -547,6 +620,7 @@ func _valid_event(e: Array) -> bool:
 		"support_ended": 3, "support_hit": 2, "support_hurt": 3, "support_fired": 6,
 		"incoming": 5, "point": 4, "finished": 3, "seat_named": 3,
 		"car": 6, "car_wrecked": 3, "crash": 2, "car_back": 2, "loot_taken": 3, "loot_put": 2, "armed": 5, "collected": 2, "squad_out": 3,
+		"marked": 3, "decoy": 3, "mine": 4, "mine_gone": 2, "beacon": 4, "beacon_gone": 3, "plate": 3, "plate_taken": 3, "traded": 2,
 	}
 	if not least.has(e[0]) or e.size() < least[e[0]]:
 		return false
@@ -560,8 +634,14 @@ func _valid_event(e: Array) -> bool:
 			return sid.call(1)
 		"support", "incoming":
 			return sid.call(3)
-		"killed", "assisted":
+		"killed", "assisted", "marked":
 			return sid.call(1) and sid.call(2)
+		"decoy", "mine", "beacon":
+			return sid.call(1) and e[2] is Vector3 and e[2].is_finite() and (e.size() < 4 or e[3] is Vector3 and e[3].is_normalized())
+		"mine_gone", "beacon_gone", "plate", "plate_taken":
+			return e[1] is Vector3 and e[1].is_finite() and (e.size() < 3 or e[2] is bool)
+		"traded":
+			return e[1] is int and e[1] >= 0 and e[1] < Support.KEYS.size()
 		"support_ended":
 			return e[2] is int and e[2] < ns  # a negative id means "nobody", which the handler allows
 		"point":
@@ -614,6 +694,8 @@ func _happened(tick: int, e: Array) -> void:
 		"spawn":
 			r.spawn_soldier(all[e[1]], e[2], e[3], e[4], e[5])
 		"hit":
+			if e.size() > 5 and e[5] is float:
+				all[e[1]].state.armor = e[5]
 			r.hit_landed.emit(r.me, all[e[1]], e[2], e[3], e[4])
 		"killed":
 			r.fall(all[e[1]])
@@ -624,6 +706,24 @@ func _happened(tick: int, e: Array) -> void:
 			r.at_tick(tick, r.show_grenade.bind(all[e[1]], e[2], e[3], e[4], e[5]))
 		"smoke":
 			r.at_tick(tick, r.show_smoke.bind(e[1], e[2]))
+		"marked":
+			r.at_tick(tick, func() -> void: r.devices.mark(all[e[1]], all[e[2]]))
+		"decoy":
+			r.at_tick(tick, r.show_decoy.bind(e[2], all[e[1]]))
+		"mine":
+			r.at_tick(tick, r.devices.put_mine.bind(e[2], e[3], all[e[1]]))
+		"mine_gone":
+			r.at_tick(tick, r.devices.take_mine.bind(e[1]))
+		"beacon":
+			r.at_tick(tick, r.devices.put_beacon.bind(e[2], e[3], all[e[1]]))
+		"beacon_gone":
+			r.at_tick(tick, r.devices.take_beacon.bind(e[1], e[2]))
+		"plate":
+			r.at_tick(tick, r.show_plate.bind(e[1], e[2]))
+		"plate_taken":
+			r.at_tick(tick, r.take_plate.bind(e[1], e[2]))
+		"traded":
+			r.traded.emit(r.me, e[1])
 		"flash":
 			r.at_tick(tick, r.show_flash.bind(e[1]))
 		"blinded":

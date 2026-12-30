@@ -32,7 +32,6 @@ func nothing_earned() -> void:
 	Profile.reset()
 	Profile.money = 9000
 	Profile.throws = "smoke"
-	Profile.boosts = ["armor", "airstrike"]
 	Settings.level = "kestrel"
 	Settings.mode = "range"
 	Settings.enemies = 2
@@ -46,7 +45,6 @@ func nothing_earned() -> void:
 	var me := main.player
 	check(m.practice and Settings.kind() == "range", "every ordinary level has a live range")
 	check(me.max_health() == 100 and me.special_kind() == "frag" and me.state.rewards == [0, 0, 0, 0], "nothing paid for comes along")
-	check(Profile.boosts == ["armor", "airstrike"], "and it is kept for a real round")
 	main._hand_over()  # as after a visit to the armory
 	check(me.next_kit["throw"] == "frag", "nor after a visit to the armory")
 	var before := FileAccess.get_file_as_string(Profile.path)
@@ -78,7 +76,7 @@ func nothing_earned() -> void:
 	check(kept == [Profile.money, Profile.xp, Profile.rank_xp, Profile.feats] and FileAccess.get_file_as_string(Profile.path) == before, "money, XP, rank and badges are as they were")
 	Settings.mode = "kills"
 	await main.start_round()
-	check(not main.current.practice and main.player.max_health() == 125 and main.player.state.rewards[1] == 1, "the next real round has what was paid for")
+	check(not main.current.practice and main.player.special_kind() == "smoke", "the next real round has what is paid for")
 	main.current.apply_damage(main.current.soldiers[1], main.player, 500, false)
 	check(Profile.money > kept[0] and Profile.rank_xp > kept[2], "and pays again")
 	DirAccess.remove_absolute(Profile.path)

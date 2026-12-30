@@ -4,7 +4,7 @@ extends Node
 
 signal changed
 
-const FORMAT := 2  ## of the saved file; 1 had no operations
+const FORMAT := 4  ## of the saved file; 1 had no operations, 2 no specialties, 3 no setups
 const SETTLED_KEPT := 60
 const START_GUN := "m4"
 const START_SIDEARM := "glock"
@@ -16,17 +16,23 @@ var equipped := START_GUN
 var sidearm := START_SIDEARM  ## the pistol or launcher carried
 var xp := {}  ## gun id -> total XP
 var builds := {}  ## gun id -> {"attachments": {slot: id}, "marks": {"1": id}}, and "finish": id and "stars": number if it has any
+var setups := {}  ## gun id -> {"at": the one in `builds` now, "bought": how many, "kept": [{"attachments", "marks"}]}; none for a gun with one
 var painted := {}  ## gun id -> finishes bought for it
 var gear: Array = []  ## bought
 var worn := {}  ## kind of gear -> id
 var throws := "frag"  ## what takes the place of one frag grenade
-var boosts: Array = []  ## paid for, waiting for the next round
 var rank_xp := 0  ## towards the player's own rank, not a gun's
 var feats := {}  ## badge id -> how often, or the most at once
 var shown: Array = []  ## badges others see, by id
 var commendations := 0
+var specialties: Array = []  ## owned, by id
+var second_rifle := ""  ## for the specialty of that kind; see rifle_two
+var design := {}  ## the operation the player made last, see Operation.allowed_design
+var specialty := ""  ## taken along on the next operation, or none
+var seasoned := false  ## has played an operation to its end, which brings the first specialty for free
 var offers: Array = []  ## operations to choose from, by id
 var operation: Operation  ## under way, or null
+var joined: Operation  ## the player's part in a friend's, or null
 var settled: Array = []  ## keys of what has been paid out, so that nothing is paid twice
 
 
@@ -48,17 +54,23 @@ func reset() -> void:
 	sidearm = START_SIDEARM
 	xp = start.xp.duplicate()
 	builds = {}
+	setups = {}
 	painted = {}
 	gear = []
 	worn = {}
 	throws = "frag"
-	boosts = []
 	rank_xp = 0
 	feats = {}
 	shown = []
 	commendations = 0
+	specialties = []
+	specialty = ""
+	second_rifle = ""
+	design = {}
+	seasoned = false
 	offers = Operation.offers([])
 	operation = null
+	joined = null
 	settled = []
 	for id: String in start.attachments:
 		builds[id] = {"attachments": start.attachments[id].duplicate(), "marks": {}}
@@ -95,6 +107,7 @@ func load_from_disk() -> void:
 		var stars := int(d.builds[id].get("stars", 0))
 		if stars > 0:
 			builds[id].stars = stars
+	_load_setups(d.get("setups"))
 	for id: String in d.get("painted", {}):
 		painted[id] = d.painted[id].filter(func(f: String) -> bool: return not Shop.finish(f).is_empty())
 		if id in owned and d.get("builds", {}).get(id, {}).get("finish", "") in painted[id]:
@@ -105,7 +118,9 @@ func load_from_disk() -> void:
 			worn[Shop.gear(g).kind] = g
 	if Shop.grenade(d.get("throws", "")):
 		throws = d.throws
-	boosts = d.get("boosts", []).filter(func(b: String) -> bool: return not Shop.boost(b).is_empty())
+	if d.get("boosts") is Array:  # paid for and never used, before they left the shop
+		for b: Variant in d.boosts:
+			money += int(Shop.table().refunds.get(b, 0))
 	rank_xp = maxi(0, int(d.get("rank_xp", 0)))
 	for id: String in d.get("feats", {}):
 		if Ranks.badge(id):
@@ -117,8 +132,19 @@ func load_from_disk() -> void:
 	if d.get("offers") is Array:
 		offers = Operation.offers(d.offers)
 	operation = Operation.from(d.get("operation"))
+	joined = Operation.from(d.get("joined"))
 	if d.get("settled") is Array:
 		settled = d.settled.filter(func(key: Variant) -> bool: return key is String)
+	if d.get("specialties") is Array:
+		for id: Variant in d.specialties:
+			if Operation.row("specialties", id) and id not in specialties:
+				specialties.append(id)
+	if d.get("specialty") is String and d.specialty in specialties:
+		specialty = d.specialty
+	if d.get("second_rifle") is String:
+		second_rifle = d.second_rifle
+	design = Operation.allowed_design(d.get("design"))
+	seasoned = d.get("seasoned") == true or int(d.get("format", 1)) == 2 and not settled.is_empty()
 
 
 ## Progress from before the guns had real names carries over to the gun that took each one's place.
@@ -141,9 +167,9 @@ func save() -> void:
 		push_error("Cannot save progress: %s" % error_string(FileAccess.get_open_error()))
 		return
 	f.store_string(JSON.stringify({"format": FORMAT, "money": money, "owned": owned, "equipped": equipped, "sidearm": sidearm, "xp": xp, "builds": builds,
-			"painted": painted, "gear": gear, "worn": worn, "throws": throws, "boosts": boosts,
+			"setups": setups, "painted": painted, "gear": gear, "worn": worn, "throws": throws,
 			"rank_xp": rank_xp, "feats": feats, "shown": shown,
-			"commendations": commendations, "offers": offers, "operation": operation.save() if operation else {}, "settled": settled}, " "))
+			"commendations": commendations, "specialties": specialties, "specialty": specialty, "second_rifle": second_rifle, "design": design, "seasoned": seasoned, "offers": offers, "operation": operation.save() if operation else {}, "joined": joined.save() if joined else {}, "settled": settled}, " "))
 	f.close()
 	DirAccess.rename_absolute(path + ".new", path)
 	changed.emit()
@@ -174,7 +200,7 @@ func loadout() -> Array:
 
 ## What goes with the guns, see Shop. Without the money for a smoke or flash grenade it is a frag.
 func kit() -> Dictionary:
-	return {"throw": throws if money >= Shop.throw_price(throws) else "frag", "gear": worn.duplicate(), "boosts": boosts.duplicate(), "card": card()}
+	return {"throw": throws if money >= Shop.throw_price(throws) else "frag", "gear": worn.duplicate(), "card": card()}
 
 
 func rank() -> int:
@@ -245,18 +271,90 @@ func paint(id: String, finish: String) -> bool:
 	return true
 
 
+## How many setups a gun has: one, and more by money or by its stars.
+func setup_count(id: String) -> int:
+	return mini(1 + int(setups.get(id, {}).get("bought", 0)) + stars(id), 1 + Shop.table().setups.size())
+
+
+func setup_at(id: String) -> int:
+	return int(setups.get(id, {}).get("at", 0))
+
+
+func setup_price(id: String) -> int:
+	return Shop.setup_price(setup_count(id))
+
+
+## Opens one more setup for a gun and turns to it. It starts as a copy.
+func buy_setup(id: String) -> bool:
+	var price := setup_price(id)
+	if price < 0 or not owns(id) or not _pay(price):
+		return false
+	var row := _setups_of(id)
+	row.bought = int(row.bought) + 1
+	return use_setup(id, setup_count(id) - 1)
+
+
+## Puts one setup of a gun away and takes out another.
+func use_setup(id: String, n: int) -> bool:
+	if n < 0 or n >= setup_count(id):
+		return false
+	var row := _setups_of(id)
+	var b := build(id)
+	var now := {"attachments": b.attachments.duplicate(), "marks": b.marks.duplicate()}
+	while row.kept.size() < setup_count(id):
+		row.kept.append(now.duplicate(true))
+	row.kept[int(row.at)] = now
+	row.at = n
+	b.attachments = row.kept[n].attachments.duplicate()
+	b.marks = row.kept[n].marks.duplicate()
+	save()
+	return true
+
+
+func _setups_of(id: String) -> Dictionary:
+	return setups.get_or_add(id, {"at": 0, "bought": 0, "kept": []})
+
+
+## After the builds, through the same checks.
+func _load_setups(d: Variant) -> void:
+	if not d is Dictionary:
+		return
+	for id: Variant in d:
+		if id not in owned or not d[id] is Dictionary:
+			continue
+		var row := _setups_of(id)
+		row.bought = clampi(int(d[id].get("bought", 0)), 0, Shop.table().setups.size())
+		var out := build(id).duplicate(true)
+		var rows: Variant = d[id].get("kept")
+		for one: Variant in rows if rows is Array else []:
+			if row.kept.size() >= setup_count(id) or not one is Dictionary:
+				continue
+			builds[id].attachments = {}
+			builds[id].marks = {}
+			for a: Variant in one.get("attachments", {}).values():
+				_fit(id, a)
+			for m: Variant in one.get("marks", {}).values():
+				_pick(id, m)
+			row.kept.append({"attachments": builds[id].attachments, "marks": builds[id].marks})
+		builds[id] = out
+		row.at = clampi(int(d[id].get("at", 0)), 0, setup_count(id) - 1)
+
+
 func stars(id: String) -> int:
 	return int(build(id).get("stars", 0))
 
 
 func can_start_over(id: String) -> bool:
-	return owns(id) and level(id) >= Armory.max_level() and stars(id) < Shop.MOST_STARS and money >= Shop.star_price(stars(id))
+	return owns(id) and level(id) >= Armory.max_level() and stars(id) < int(Shop.table().most_stars)
 
 
-## Takes a gun of the highest level back to level 1, with nothing fitted, for a star.
+## Takes a gun of the highest level back to level 1, with nothing fitted, for a star. That opens a setup.
 func start_over(id: String) -> bool:
-	if not can_start_over(id) or not _pay(Shop.star_price(stars(id))):
+	if not can_start_over(id):
 		return false
+	if setups.has(id):
+		setups[id].at = 0
+		setups[id].kept = []
 	var b := build(id)
 	b.stars = stars(id) + 1
 	b.attachments = {}
@@ -298,22 +396,6 @@ func pay_throw(kind: String) -> int:
 	money -= price
 	save()
 	return price
-
-
-func buy_boost(id: String) -> bool:
-	var row := Shop.boost(id)
-	if row.is_empty() or id in boosts or not _pay(int(row.price)):
-		return false
-	boosts.append(id)
-	save()
-	return true
-
-
-## A round has begun with these.
-func use_boosts(used: Array) -> void:
-	if used:
-		boosts = boosts.filter(func(b: String) -> bool: return b not in used)
-		save()
 
 
 func buy(id: String) -> bool:
@@ -397,8 +479,13 @@ func earn(id: String, cash: int, gained_xp: int) -> Array:
 
 # --- Operations ---------------------------------------------------------------
 
+## With the id Operation.OWN it is the one in `design`, which costs commendations. Null if there are too few.
 func start_operation(id: String) -> Operation:
-	operation = Operation.begin(id)
+	if id == Operation.OWN:
+		if design.is_empty() or commendations < int(Operation.table().own_price):
+			return null
+		commendations -= int(Operation.table().own_price)
+	operation = Operation.begin(id, "%08x" % randi(), specialty, design)
 	save()
 	return operation
 
@@ -414,13 +501,112 @@ func settle(key: String, cash: int, praise: int) -> bool:
 	return true
 
 
-## Saves how the operation stands, and pays once it has come to its end.
-func keep_operation() -> void:
-	if operation.stage == "report":
-		var pay := operation.payout()
-		if settle(operation.key, pay.money, pay.commendations):
-			offers = Operation.offers(offers, operation.id)
+## Saves how an operation stands, and pays once it has come to its end.
+func keep_operation(o := operation) -> void:
+	if o.stage == "report":
+		var pay := o.payout()
+		if settle(o.key, pay.money, pay.commendations):
+			if o == operation and o.id != Operation.OWN:
+				offers = Operation.offers(offers, o.id)
+			seasoned = seasoned or o.played_out()
 	save()
+
+
+## Takes part in a friend's operation, as far as it has come; see Operation.follow. Null if it is over for this player.
+func follow_operation(d: Dictionary) -> Operation:
+	if d.is_empty():
+		return null
+	if joined == null or joined.key != d.key:
+		if d.key in settled or d.stage == "report":
+			return null
+		joined = Operation.begin(d.id, d.key, specialty, Operation.allowed_design(d.get("design")))
+	joined.follow(d)
+	keep_operation(joined)
+	return joined
+
+
+## The friend who hosts is gone. What is held is paid at once, as going on is not in this player's hands.
+func host_gone() -> int:
+	if joined == null or joined.stage == "report":
+		return 0
+	var due := joined.held
+	joined.held = 0
+	if due and not settle("%s:%d" % [joined.key, joined.results.size()], 0, due):
+		due = 0
+	save()
+	return due
+
+
+## What the player brings to a round of an operation: {key, tools, specialties, rifle}. Without one, as before the first
+## round of a friend's, it is only the specialty.
+func brought(o := joined) -> Dictionary:
+	var out := {"key": "", "tools": [], "specialties": [specialty] if specialty else [], "rifle": []}
+	if o and o.stage != "report":
+		out.merge({"key": o.key, "tools": o.tools.duplicate(), "specialties": o.along()}, true)
+	if "two_rifles" in out.specialties and rifle_two():
+		out.rifle = [rifle_two(), build(rifle_two()).duplicate(true)]
+	return out
+
+
+## The long gun carried beside the first one with that specialty, or "" while the player owns no other.
+func rifle_two() -> String:
+	var others := _other_rifles()
+	return second_rifle if second_rifle in others else others[0] if others else ""
+
+
+func _other_rifles() -> Array:
+	return owned.filter(func(id: String) -> bool: return not Armory.sidearm(id) and id != equipped)
+
+
+func next_rifle_two() -> void:
+	var others := _other_rifles()
+	if others:
+		second_rifle = others[(others.find(rifle_two()) + 1) % others.size()]
+		save()
+
+
+## Pays commendations for a high place in Closing Ground. Returns how many.
+func pay_place(round_key: String, place: int) -> int:
+	var table: Array = Operation.table().places
+	var due := int(table[place - 1]) if place >= 1 and place <= table.size() else 0
+	if due == 0 or not settle("place:" + round_key, 0, due):
+		return 0
+	save()
+	return due
+
+
+## What a specialty costs now: the first one is free after a whole operation.
+func specialty_price(id: String) -> int:
+	return 0 if seasoned and specialties.is_empty() else int(Operation.row("specialties", id).price)
+
+
+func can_get_specialty(id: String) -> bool:
+	return Operation.row("specialties", id) and id not in specialties and commendations >= specialty_price(id)
+
+
+## Buys a specialty and takes it along from the next operation on.
+func get_specialty(id: String) -> bool:
+	if not can_get_specialty(id):
+		return false
+	commendations -= specialty_price(id)
+	specialties.append(id)
+	return take_specialty(id)
+
+
+## Takes along one that is owned, or none with "".
+func take_specialty(id: String) -> bool:
+	if id and id not in specialties:
+		return false
+	specialty = id
+	save()
+	return true
+
+
+## The one to save for: the cheapest not owned, or "" once all are.
+func next_specialty() -> String:
+	var left: Array = Operation.table().specialties.filter(func(r: Dictionary) -> bool: return r.id not in specialties)
+	left.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.price < b.price)
+	return left[0].id if left else ""
 
 
 ## A round that was still going when the game was last closed is lost. Returns whether there was one.
@@ -436,4 +622,6 @@ func pick_up_operation() -> bool:
 func close_operation() -> void:
 	if operation and operation.stage == "report":
 		operation = null
-		save()
+	if joined and joined.stage == "report":
+		joined = null
+	save()

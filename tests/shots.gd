@@ -54,7 +54,7 @@ func _ready() -> void:
 			await save(shot[0])
 			game.armory.hide()
 	var pages := {"shop_finish": ["guns", "finish", "tiger"], "shop_prestige": ["guns", "prestige", ""], "shop_helmet": ["soldier", "helmet", "cover_woodland"], "shop_face": ["soldier", "face", "mask_skull"],
-			"shop_gloves": ["soldier", "gloves", "gloves_red"], "shop_patch": ["soldier", "patch", "patch_star"], "shop_throw": ["supplies", "throw", ""], "shop_boosts": ["supplies", "boosts", ""]}
+			"shop_gloves": ["soldier", "gloves", "gloves_red"], "shop_patch": ["soldier", "patch", "patch_star"], "shop_throw": ["supplies", "throw", ""]}
 	for page: String in pages:
 		if page in only:
 			Profile.money = 60000
