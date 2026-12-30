@@ -272,7 +272,10 @@ def _local(parts, c, frame, h, w, t):
 def far(name, near, sheets, slot, tall, middle, reach):
     """The far kind of a plant, drawn from its near kind. `sheets` are the pictures of its wood and leaves."""
     wood, leaves = near
-    parts = [wood.part(sheets[0]), leaves.part(sheets[1])]
+    parts = [wood.part(sheets[0])] + ([leaves.part(sheets[1])] if leaves else [])
+    if leaves:  # clumps stand out from each other, bright on top, as no light will fall on them one by one
+        own = np.random.default_rng(len(name)).uniform(.5, 1.35, len(parts[1]["S"]) // 4 + 1).repeat(4)[:len(parts[1]["S"])]
+        parts[1]["S"] = (parts[1]["S"] * own * np.clip(.62 + .62 * parts[1]["N"][:, 1], .35, 1.2)).astype(np.float32)
     P = np.concatenate([p["P"] for p in parts])
     r = float(np.abs(P[:, [0, 2]]).max() * 1.02)
     top = float(P[:, 1].max() * 1.01)
@@ -281,7 +284,7 @@ def far(name, near, sheets, slot, tall, middle, reach):
         a = i * np.pi / 3
         right = np.array([np.cos(a), 0, np.sin(a)], np.float32)
         cell = (slot * 4 + i) % 12 * 170, 1024 + (slot * 4 + i) // 12 * 512, 170, 512
-        colour, cover = cards.draw(parts, [right, UP, np.cross(right, UP)], (-r, r, 0, top), 162, 504, 4, .25)
+        colour, cover = cards.draw(parts, [right, UP, np.cross(right, UP)], (-r, r, 0, top), 162, 504, 4, .5)
         cells.append(((cell[0] + 4, cell[1] + 4), colour, cover))
         inner = (cell[0] + 4, cell[1] + 4, 162, 504)
         q = np.array([[-r, 0], [r, 0], [r, top / 2], [-r, top / 2], [r, top], [-r, top]], np.float32)
@@ -312,7 +315,7 @@ def finish(kind, plants, cells, bark):
     for slot, (name, wood, leaves, tall, middle, reach) in enumerate(plants):
         mesh, more = far(name, (wood, leaves), (bark, first), slot, tall, middle, reach)
         cells = cells + more
-        write(name, wood, leaves)
+        write(name, *([wood, leaves] if leaves else [wood]))
         write(name + "_far", mesh)
     picture(kind, cards.sheet(cells, (SHEET, SHEET)))
 
@@ -525,7 +528,7 @@ def leafy(kind, source, clear, trunk, names, triangles, clumps_n, tint, shapes_o
                 right = unit(np.cross(off, c["up"]) * .2 + c["off"])
                 up = unit(np.cross(np.cross(right, c["up"]), right))
                 card(l, at, right, up, size * [.8, .95], corners(first + rng.integers(len(shapes))), light * .95, grown, middle)
-            plants.append((shape_name, w, l, grown, middle, reach))
+            plants.append((shape_name, w, l if not shape_name.startswith("snag") else None, grown, middle, reach))
         first += len(got)
     bark = [p for p in parts if p["mat"] in trunk][0]["picture"]
     finish(kind, plants, cells, bark)
@@ -548,6 +551,9 @@ def rowan():
         yield "rowan_a", lambda P: P * [1.55, 1.6, 1.55]
         yield "rowan_b", lambda P: np.stack([P[:, 2] * 1.35 + (P[:, 1] * .06) ** 2 * 3, P[:, 1] * 1.8, -P[:, 0] * 1.35], 1)
         yield "rowan_c", lambda P: np.stack([-P[:, 0] * 1.75, P[:, 1] * 1.35, P[:, 2] * 1.6], 1)
+        # Dead ones, without a leaf.
+        yield "snag_a", lambda P: np.stack([P[:, 2] * 1.0, P[:, 1] * 1.55, P[:, 0] * 1.2], 1)
+        yield "snag_b", lambda P: np.stack([P[:, 0] * 1.25 + P[:, 1] * .13, P[:, 1] * 1.2, -P[:, 2] * .9], 1)
     leafy("rowan", "tree_small_02", {"leaves": "leaves_alpha"}, ["tree_small_02_trunk", "tree_small_02_branches"], [("rowan", 0)], 900, 230, (.80, .74, .70), shapes_of, .13, 1.4)
 
 

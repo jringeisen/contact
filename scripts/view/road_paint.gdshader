@@ -1,8 +1,10 @@
 shader_type spatial;
-// The line down the middle of Gannet Island's roads, mostly worn away.
+// Paint and other marks on Gannet Island's roads and runway, partly worn away.
 render_mode blend_mix, depth_draw_never, cull_disabled;
 
 uniform sampler2D wear : filter_linear_mipmap, repeat_enable;
+uniform vec3 colour = vec3(0.34, 0.33, 0.29);
+uniform float much = 0.75;
 
 #include "res://scripts/view/colours.gdshaderinc"
 
@@ -17,8 +19,8 @@ void vertex() {
 
 void fragment() {
 	float left = smoothstep(0.42, 0.62, texture(wear, place.xz / 0.9).r) * smoothstep(0.30, 0.55, texture(wear, place.xz / 13.0).g);
-	ALBEDO = from_linear(vec3(0.34, 0.33, 0.29));
+	ALBEDO = from_linear(colour);
 	ROUGHNESS = 0.9;
 	SPECULAR = 0.2;
-	ALPHA = left * 0.75;
+	ALPHA = left * much;
 }

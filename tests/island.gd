@@ -200,21 +200,24 @@ func _plants() -> void:
 	check(drawn[0] > 0 and drawn[0] == drawn[1] and drawn[1] == drawn[2], "as many plants with Low, Medium and High graphics %s" % [drawn])
 	var tall := {"grass": Growth.shape("grass_meadow").get_aabb().end.y * 1.2 * .6}  # as in grass.gdshader
 	for kind: String in Growth.KINDS:
-		if not Growth.KINDS[kind].has("crown"):
+		if not Growth.KINDS[kind].has("crown") and not Growth.KINDS[kind].get("bare", false):
 			tall[kind] = Growth.shape(kind).get_aabb().end.y
 	check(tall.values().max() < Soldier.PRONE_EYE * .75, "what bots see through is too low to hide in %s" % [tall])
+	check((load(IslandPlants.PATH) as IslandPlants).stamp == IslandPlants.stamp_of(level), "what grows was worked out for the island as it is (or run tools/plant_island.tscn)")
 	# What the ground is.
 	var found := {}
-	for x in range(-70, 86, 2):
-		for z in range(62, 176, 2):
+	for x in range(-330, 330, 5):
+		for z in range(-300, 300, 5):
+			if land.shore(Vector2(x, z)) < 1.0:
+				continue
 			var kind: String = Sfx.earth("dirt", land.on(Vector2(x, z)))
 			found[kind] = found.get(kind, 0) + 1
 	check(found.has_all(["grass", "leaves", "mud", "gravel", "hard"]), "the ground is of many kinds %s" % [found])
-	check(Sfx.earth("dirt", land.on(Vector2(-200, 200))) == "dirt" and Sfx.earth("wood", land.on(Vector2(-37, 92))) == "wood", "elsewhere it is dirt, and wood stays wood")
+	check(Sfx.earth("wood", land.on(Vector2(-37, 92))) == "wood", "wood stays wood")
 	# People along every footpath, both ways round the bends, and a jeep's width along the track.
 	var walkers := {}
-	for i in level.cover._paths.size():
-		walkers[i] = walker(level.cover._paths[i], INF, 1.2)
+	for i in level.cover.lines.size():
+		walkers[i] = walker(level.cover.lines[i], INF, 1.2)
 	for t in 60 * 60:
 		await get_tree().physics_frame
 		if walkers.values().all(func(w: Walker) -> bool: return w.i >= w.way.size()):
@@ -223,19 +226,19 @@ func _plants() -> void:
 	for i: int in walkers:
 		if walkers[i].i < walkers[i].way.size() or walkers[i].stuck:
 			bad.append([i, walkers[i].me.global_position.snappedf(.1), walkers[i].stuck])
-	check(bad.is_empty(), "every footpath and the track can be walked %s" % [bad])
+	check(bad.is_empty(), "every footpath and track can be walked %s" % [bad])
 	bad = []
-	var track: PackedVector2Array = level.cover._paths[-1]
 	var q := PhysicsShapeQueryParameters3D.new()
 	q.shape = BoxShape3D.new()
 	q.shape.size = Vector3(1.8, 1.0, 3.4)
 	q.collision_mask = Soldier.LAYER_WORLD
-	for i in track.size() - 1:
-		var way := (track[i + 1] - track[i]).normalized()
-		q.transform = Transform3D(Basis(Vector3.UP, atan2(-way.x, -way.y)), land.on(track[i]) + Vector3.UP * 1.1)
-		for hit in space.intersect_shape(q, 4):
-			bad.append([track[i], hit.collider.name, hit.collider.get_meta("surface", "")])
-	check(bad.is_empty(), "a jeep fits along the track %s" % [bad])
+	for track: PackedVector2Array in level.cover.lines.slice(IslandCover.paths()):
+		for i in track.size() - 1:
+			var way := (track[i + 1] - track[i]).normalized()
+			q.transform = Transform3D(Basis(Vector3.UP, atan2(-way.x, -way.y)), land.on(track[i]) + Vector3.UP * 1.1)
+			for hit in space.intersect_shape(q, 4):
+				bad.append([track[i], hit.collider.name, hit.collider.get_meta("surface", "")])
+	check(bad.is_empty(), "a jeep fits along every track %s" % [bad])
 
 
 func _walking() -> void:

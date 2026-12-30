@@ -1,13 +1,14 @@
 class_name Growth
 extends Node3D
-## Trees, bushes, ferns and grass (see README, "Plants"). `plant` puts one in its place and `finish` draws them all.
-## Plants stand in squares of `CELL` metres, each drawn on its own. Every plant has a kind for near by and one for further
+## Trees, bushes, ferns and grass (see README, "Plants"). `use` draws and makes solid what tools/plant_island.tscn planted.
+## Plants stand in squares of `CELL` metres, each drawn on its own, and further away in larger ones. Every plant has a kind for near by and one for further
 ## away, and the one turns into the other bit by bit.
 ##
 ## What can hide someone is there at every distance and with every setting for graphics, and stops the eyes of bots
 ## (`Soldier.LAYER_LEAVES`), though no bullets. Grass and ferns, which come and go, are too low for that.
 
 const CELL := 32.0
+const FAR_CELL := 100.0
 const PATH := "res://models/plants/%s.glb"
 const SHEETS := "res://textures/plants/%s.%s"
 ## For each kind of plant: its sheet of pictures, its bark, how far from the eye it turns into the kind for further away,
@@ -20,10 +21,12 @@ const KINDS := {
 	"fir_a": {"sheet": "fir", "bark": "bark", "near": 25.0, "give": 0.3, "trunk": 0.2, "crown": [Vector3(0, 9.8, 0), Vector3(1.8, 4.0, 1.8)]},
 	"fir_b": {"sheet": "fir", "bark": "bark", "near": 25.0, "give": 0.28, "trunk": 0.2, "crown": [Vector3(0, 8.2, 0), Vector3(1.7, 3.4, 1.7)]},
 	"fir_c": {"sheet": "fir", "bark": "bark", "near": 25.0, "give": 0.28, "trunk": 0.17, "crown": [Vector3(0, 9.2, 0), Vector3(1.5, 2.5, 1.5)]},
-	"fir_young": {"sheet": "fir", "bark": "bark", "near": 30.0, "give": .2, "trunk": 0.0, "crown": [Vector3(0, 1.7, 0), Vector3(1.0, 1.6, 1.0)]},
+	"fir_young": {"sheet": "fir", "bark": "bark", "near": 25.0, "give": .2, "trunk": 0.0, "crown": [Vector3(0, 1.7, 0), Vector3(1.0, 1.6, 1.0)]},
 	"rowan_a": {"sheet": "rowan", "bark": "rowan_bark", "near": 27.0, "give": .3, "trunk": .15, "crown": [Vector3(0, 5.6, .4), Vector3(2.0, 1.6, 2.2)]},
 	"rowan_b": {"sheet": "rowan", "bark": "rowan_bark", "near": 27.0, "give": .34, "trunk": .15, "crown": [Vector3(.8, 6.2, 0), Vector3(2.1, 1.8, 2.0)]},
 	"rowan_c": {"sheet": "rowan", "bark": "rowan_bark", "near": 27.0, "give": .26, "trunk": .17, "crown": [Vector3(0, 4.7, .4), Vector3(2.1, 1.4, 2.2)]},
+	"snag_a": {"sheet": "rowan", "bark": "rowan_bark", "bare": true, "near": 27.0, "give": .1, "trunk": .15},  # dead
+	"snag_b": {"sheet": "rowan", "bark": "rowan_bark", "bare": true, "near": 27.0, "give": .1, "trunk": .15},
 	"thorn_a": {"sheet": "thorn", "bark": "thorn_bark", "near": 30.0, "give": .12, "trunk": .26, "crown": [Vector3(.9, 2.7, 0), Vector3(1.6, .7, 1.4)]},
 	"thorn_b": {"sheet": "thorn", "bark": "thorn_bark", "near": 30.0, "give": .12, "trunk": .26, "crown": [Vector3(1.0, 2.5, 0), Vector3(1.6, .6, 1.3)]},
 	"bush_a": {"sheet": "bush", "bark": "bush_bark", "near": 24.0, "give": .1, "trunk": 0.0, "crown": [Vector3(0, .72, 0), Vector3(.62, .68, .62)]},
@@ -60,9 +63,9 @@ var strength := 1.0
 var clock := 0.0
 
 var _level: Level
-var _groups := {}  ## [kind, square] -> Array of Transform3D
 var _solid: Callable  ## makes trunks solid: (place, shape)
 var _leaves: StaticBody3D
+var _hulls := {}  ## size -> BoxShape3D
 var _mats: Array[ShaderMaterial] = []  ## those that give way to people
 var _cache := {}
 var _outlines := {}
@@ -97,66 +100,124 @@ static func shape(kind: String) -> Mesh:
 	return _meshes[kind]
 
 
-## One plant, its foot at the origin of `xf`.
-func plant(kind: String, xf: Transform3D) -> void:
-	var key := [kind, Vector2i((Vector2(xf.origin.x, xf.origin.z) / CELL).floor())]
-	if not _groups.has(key):
-		_groups[key] = []
-	_groups[key].append(xf)
+## Draws all that `plants` says grows, and makes it solid.
+func use(plants: IslandPlants) -> void:
+	for group: Array in plants.near:
+		_near_by(group[0], group[1])
+	for group: Array in plants.far:
+		_further(group[0], group[1])
+	_finish_shade()
+	add_child(_leaves)  # only now: a body in the world is made anew for every shape that it gets
+
+
+## The plants of one kind in one square, close by.
+func _near_by(kind: String, places: PackedFloat32Array) -> void:
 	var about: Dictionary = KINDS[kind]
+	var many := MultiMesh.new()
+	many.transform_format = MultiMesh.TRANSFORM_3D
+	many.mesh = _dressed(kind)
+	many.instance_count = places.size() / 12
+	many.buffer = places
+	var node := MultiMeshInstance3D.new()
+	node.multimesh = many
+	node.set_meta("prop", "plant")
+	node.name = "Plants"
+	node.lod_bias = 100.0
+	var box := many.get_aabb()
+	node.visibility_range_end = about.near * 1.22 + Vector2(box.size.x, box.size.z).length() / 2 + 4.0
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if about.trunk <= 0.0:  # no bullet marks on leaves
+		node.add_to_group("overlay")
+	add_child(node)
+	for i in many.instance_count:
+		var xf := IslandPlants.read(places, i * 12)
+		_make_solid(about, xf)
+		if not about.get("alone", false):
+			_cast(kind, xf)
+
+
+func _make_solid(about: Dictionary, xf: Transform3D) -> void:
 	var s := xf.basis.get_scale().y
 	if about.trunk > 0:
 		var trunk := CylinderShape3D.new()
 		trunk.radius = about.trunk * s
 		trunk.height = 4.0
 		_solid.call(Transform3D(Basis.IDENTITY, xf.origin + Vector3.UP * 1.9), trunk)
-	if about.trunk <= 0.0 and about.has("crown"):
+	if not about.has("crown"):
+		return
+	if about.trunk <= 0.0:
 		var r: float = about.crown[1].x * s + .25
 		for x in range(floori((xf.origin.x - r) / 2), floori((xf.origin.x + r) / 2) + 1):
 			for z in range(floori((xf.origin.z - r) / 2), floori((xf.origin.z + r) / 2) + 1):
 				_bushes.get_or_add(Vector2i(x, z), []).append([xf.origin, r])
-	if about.has("crown"):
-		var c := CollisionShape3D.new()
-		var hull := BoxShape3D.new()
-		hull.size = about.crown[1] * s * 2 * Vector3(.8, .95, .8)  # a box within the round shape
-		c.shape = hull
-		c.transform = Transform3D(xf.basis.orthonormalized(), xf * about.crown[0])
-		_leaves.add_child(c)
+	# A box within the round shape. There are many thousands, so they are not nodes, and those of about one size share theirs.
+	var size: Vector3 = (about.crown[1] * snappedf(s, .05) * 2 * Vector3(.8, .95, .8)).snappedf(.001)
+	if not _hulls.has(size):
+		_hulls[size] = BoxShape3D.new()
+		_hulls[size].size = size
+	PhysicsServer3D.body_add_shape(_leaves.get_rid(), _hulls[size].get_rid(), Transform3D(xf.basis.orthonormalized(), xf * about.crown[0]))
 
 
-## Draws them all.
-func finish() -> void:
-	for key: Array in _groups:
-		var about: Dictionary = KINDS[key[0]]
-		var all: Array = _groups[key]
-		for further: bool in [false] if about.get("alone", false) else [false, true]:
-			var many := MultiMesh.new()
-			many.transform_format = MultiMesh.TRANSFORM_3D
-			many.mesh = _dressed(key[0], further)
-			many.instance_count = all.size()
-			for i in all.size():
-				many.set_instance_transform(i, all[i])
-			var node := MultiMeshInstance3D.new()
-			node.multimesh = many
-			node.set_meta("prop", "plant")
-			node.name = "Plants"
-			node.lod_bias = 100.0
-			var box := many.get_aabb()
-			var r := Vector2(box.size.x, box.size.z).length() / 2
-			if further:
-				node.visibility_range_begin = maxf(0.0, about.near - r - 4.0)
-			else:
-				node.visibility_range_end = about.near * 1.22 + r + 4.0
-			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			if about.trunk <= 0.0 or further:  # no bullet marks on leaves
-				node.add_to_group("overlay")
-			add_child(node)
-		if not about.get("alone", false):
-			for xf: Transform3D in all:
-				_cast(key[0], xf)
-	_finish_shade()
-	add_child(_leaves)  # only now: a body in the world is made anew for every shape that it gets
-	_groups.clear()
+## All plants whose pictures are on one sheet, in one larger square, as they look from further away.
+func _further(sheet: String, places: PackedFloat32Array) -> void:
+	var many := MultiMesh.new()
+	many.transform_format = MultiMesh.TRANSFORM_3D
+	many.use_custom_data = true
+	many.mesh = _far_mesh(sheet)
+	many.instance_count = places.size() / 16
+	many.buffer = places
+	var node := MultiMeshInstance3D.new()
+	node.multimesh = many
+	node.set_meta("prop", "plants")
+	node.name = "FarPlants"
+	node.lod_bias = 100.0
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.add_to_group("overlay")
+	add_child(node)
+
+
+## The kinds on a sheet that have a look for further away, in the order that `_far_mesh` numbers them.
+static func far_kinds(sheet: String) -> Array:
+	return KINDS.keys().filter(func(k: String) -> bool: return KINDS[k].sheet == sheet and not KINDS[k].get("alone", false))
+
+
+## The four numbers that go with each place in `IslandPlants.far`: which of the kinds it is, where it begins to be
+## drawn, and how far it gives.
+static func far_numbers(kind: String) -> Color:
+	return Color(far_kinds(KINDS[kind].sheet).find(kind), KINDS[kind].near, KINDS[kind].give, 0)
+
+
+## The far looks of all kinds on a sheet in one mesh, each corner marked with the number of its kind. The shader drops
+## all but one of them, so that a wood of many kinds is drawn in one go: they are a dozen triangles each.
+func _far_mesh(sheet: String) -> Mesh:
+	var key := [sheet, "far"]
+	if _cache.has(key):
+		return _cache[key]
+	var all := []
+	all.resize(Mesh.ARRAY_MAX)
+	all[Mesh.ARRAY_VERTEX] = PackedVector3Array()
+	all[Mesh.ARRAY_NORMAL] = PackedVector3Array()
+	all[Mesh.ARRAY_TEX_UV] = PackedVector2Array()
+	all[Mesh.ARRAY_COLOR] = PackedColorArray()
+	all[Mesh.ARRAY_TEX_UV2] = PackedVector2Array()
+	all[Mesh.ARRAY_INDEX] = PackedInt32Array()
+	var kinds := far_kinds(sheet)
+	for n in kinds.size():
+		var from := shape(kinds[n] + "_far").surface_get_arrays(0)
+		var first: int = all[Mesh.ARRAY_VERTEX].size()
+		for part: int in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_TEX_UV, Mesh.ARRAY_COLOR]:
+			all[part].append_array(from[part])
+		var mark := PackedVector2Array()
+		mark.resize(from[Mesh.ARRAY_VERTEX].size())
+		mark.fill(Vector2(n, float(KINDS[kinds[n]].trunk > 0.0)))
+		all[Mesh.ARRAY_TEX_UV2].append_array(mark)
+		for i: int in from[Mesh.ARRAY_INDEX]:
+			all[Mesh.ARRAY_INDEX].append(first + i)
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, all)
+	mesh.surface_set_material(0, _leafy({"sheet": sheet, "near": 0.0, "give": 0.0, "trunk": KINDS[kinds[0]].trunk}, true))
+	_cache[key] = mesh
+	return mesh
 
 
 ## What casts the shadow of a plant: a few whole triangles in the places of its leaves, and a plain trunk. Leaves with
@@ -168,12 +229,13 @@ func _outline(kind: String) -> Array:
 	var about: Dictionary = KINDS[kind]
 	var from: Mesh = shape(kind)
 	var leaves := from.surface_get_arrays(from.get_surface_count() - 1)
+	var share := .35 if about.get("bare", false) else 1.0  # twigs give less shade
 	var at: PackedVector3Array = leaves[Mesh.ARRAY_VERTEX]
 	var bend: PackedColorArray = leaves[Mesh.ARRAY_COLOR]
 	var by: PackedInt32Array = leaves[Mesh.ARRAY_INDEX]
 	var many := by.size() / 3
 	var every := maxf(1.0, many / float(SHADE if about.trunk > 0.0 else SHADE / 2))
-	var wide := clampf(sqrt(every * .2), .5, 1.2)  # as much shade in all as the leaves give
+	var wide := clampf(sqrt(every * .2), .5, 1.2) * share  # as much shade in all as the leaves give
 	var places := PackedVector3Array()
 	var gives := PackedFloat32Array()
 	var k := 0.0
@@ -185,14 +247,17 @@ func _outline(kind: String) -> Array:
 			gives.append(about.give * bend[by[t + j]].g)
 		k += every
 	if about.trunk > 0.0:
-		var top: float = about.crown[0].y
+		var top: float = about.crown[0].y if about.has("crown") else 4.0
 		for i in 4:
 			var a: Vector3 = Vector3.RIGHT.rotated(Vector3.UP, i * PI / 2) * about.trunk * .6  # well inside the bark, or it would show on it
 			var b: Vector3 = Vector3.RIGHT.rotated(Vector3.UP, (i + 1) * PI / 2) * about.trunk * .6
 			for v: Vector3 in [a, b, Vector3.UP * top]:
 				places.append(v)
 				gives.append(about.give * v.y / top)
-	_outlines[kind] = [places, gives]
+	var moves := PackedVector2Array()
+	for i in places.size():
+		moves.append(Vector2(gives[i], places[i].y))
+	_outlines[kind] = [places, moves]
 	return _outlines[kind]
 
 
@@ -201,13 +266,12 @@ func _cast(kind: String, xf: Transform3D) -> void:
 	if not _shades.has(key):
 		_shades[key] = [PackedVector3Array(), PackedVector2Array(), PackedVector2Array()]
 	var outline := _outline(kind)
-	var root := Vector2(xf.origin.x, xf.origin.z)
-	var to: Array = _shades[key]
-	for i in outline[0].size():
-		var p: Vector3 = xf * outline[0][i]
-		to[0].append(p)
-		to[1].append(root)
-		to[2].append(Vector2(outline[1][i], p.y - xf.origin.y))
+	var roots := PackedVector2Array()
+	roots.resize(outline[0].size())
+	roots.fill(Vector2(xf.origin.x, xf.origin.z))
+	_shades[key][0].append_array(xf * outline[0])
+	_shades[key][1].append_array(roots)
+	_shades[key][2].append_array(Transform2D.IDENTITY.scaled(Vector2(1, xf.basis.y.length())) * outline[1])
 
 
 func _finish_shade() -> void:
@@ -231,17 +295,17 @@ func _finish_shade() -> void:
 	_shades.clear()
 
 
-func _dressed(kind: String, further: bool) -> Mesh:
-	var key := [kind, further]
-	if _cache.has(key):
-		return _cache[key]
+func _dressed(kind: String) -> Mesh:
+	if _cache.has(kind):
+		return _cache[kind]
 	var about: Dictionary = KINDS[kind]
-	var mesh: Mesh = shape(kind + ("_far" if further else "")).duplicate()
+	var mesh: Mesh = shape(kind).duplicate()
 	var n := mesh.get_surface_count()
-	if n > 1:
+	if n > 1 or about.get("bare", false):
 		mesh.surface_set_material(0, _bark(about))
-	mesh.surface_set_material(n - 1, _leafy(about, further))
-	_cache[key] = mesh
+	if not about.get("bare", false):
+		mesh.surface_set_material(n - 1, _leafy(about, false))
+	_cache[kind] = mesh
 	return mesh
 
 
@@ -251,10 +315,9 @@ func _leafy(about: Dictionary, further: bool) -> ShaderMaterial:
 		return _cache[key]
 	var look: Array = LOOKS[about.sheet]
 	var m := ShaderMaterial.new()
-	m.shader = preload("res://scripts/view/plant.gdshader")
+	m.shader = preload("res://scripts/view/plant_far.gdshader") if further else preload("res://scripts/view/plant.gdshader")
 	m.set_shader_parameter("sheet", load(SHEETS % [about.sheet, "png"]))
 	m.set_shader_parameter("fade", Vector2(about.near, about.near * 1.2))
-	m.set_shader_parameter("further", float(further))
 	m.set_shader_parameter("give", about.give)
 	m.set_shader_parameter("apart", .35 if about.sheet in ["pine", "fir"] else .12)
 	m.set_shader_parameter("airy", float(about.trunk > 0.0))
@@ -273,7 +336,8 @@ static func _tint(c: Color) -> Vector3:
 
 
 func _bark(about: Dictionary) -> ShaderMaterial:
-	var key := ["bark", about.bark, about.near, about.give]
+	var bare: bool = about.get("bare", false)
+	var key := ["bark", about.bark, about.near, about.give, bare]
 	if _cache.has(key):
 		return _cache[key]
 	var m := ShaderMaterial.new()
@@ -282,8 +346,8 @@ func _bark(about: Dictionary) -> ShaderMaterial:
 	m.set_shader_parameter("normal_map", load(SHEETS % [about.bark + "_normal", "jpg"]))
 	m.set_shader_parameter("fade", Vector2(about.near, about.near * 1.2))
 	m.set_shader_parameter("give", about.give)
-	m.set_shader_parameter("tint", _tint(BARKS[about.bark][0]))
-	m.set_shader_parameter("mossy", BARKS[about.bark][1])
+	m.set_shader_parameter("tint", _tint(BARKS[about.bark][0] if not bare else Color(1.25, 1.22, 1.16)))
+	m.set_shader_parameter("mossy", BARKS[about.bark][1] if not bare else .15)
 	m.set_meta("made_of", "wood")
 	_cache[key] = m
 	return m
@@ -301,7 +365,6 @@ func sow(land: IslandGround, map: Texture2D, cover: IslandCover) -> void:
 	m.set_shader_parameter("map", map)
 	m.set_shader_parameter("cover", cover.texture)
 	m.set_shader_parameter("wear", load("res://textures/scanned/wear.png"))
-	m.set_shader_parameter("area", Vector4(cover.area.position.x, cover.area.position.y, cover.area.size.x, cover.area.size.y))
 	m.set_shader_parameter("across", IslandGround.HALF * 2)
 	m.set_shader_parameter("step_", IslandGround.STEP)
 	_grass = m
@@ -352,13 +415,12 @@ func _lay_grass(at: Vector2) -> void:
 	if here != _corner:
 		_corner = here
 		var land: IslandGround = _level.land
-		var area: Rect2 = _level.cover.area
 		for i in _squares.size():
 			var k := here + Vector2i(i % n - n / 2, i / n - n / 2)
 			var from := Vector2(k) * SQUARE
 			var node := _squares[i]
 			var middle := from + Vector2.ONE * SQUARE / 2
-			node.visible = area.intersects(Rect2(from, Vector2.ONE * SQUARE)) and land.shore(middle) > 0
+			node.visible = land.shore(middle) > -4.0
 			if not node.visible:
 				continue
 			node.position = Vector3(from.x, 0, from.y)

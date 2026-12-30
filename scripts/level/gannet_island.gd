@@ -9,8 +9,6 @@ extends Level
 
 const CELL := 50.0
 const DETAIL := 150.0
-const TREE_NEAR := 70.0  ## metres to the middle of a square within which its trees have all their leaves
-const TREES := 2600
 const WADE := 14.0  ## metres off the coast where people are stopped, in water up to the hips
 
 ## Where N takes a player: [name, place, a place to look at]
@@ -18,15 +16,19 @@ const STOPS := [
 	["Town", Vector2(-5, 40), Vector2(-5, -60)], ["Woods", Vector2(4, 128), Vector2(50, 170)], ["Harbor", Vector2(-5, 235), Vector2(20, 290)], ["Farm", Vector2(-205, 205), Vector2(-240, 235)],
 	["Quarry", Vector2(-262, -20), Vector2(-310, -10)], ["Radar hill", Vector2(-112, -147), Vector2(60, 60)], ["Airfield", Vector2(35, -245), Vector2(20, -320)],
 	["Fuel depot", Vector2(182, -128), Vector2(195, -90)], ["Lighthouse", Vector2(310, -44), Vector2(340, -50)], ["Holiday camp", Vector2(140, 122), Vector2(125, 80)]]
+## Fields with a stone wall round each part of 28 m: [middle, turn, parts across, parts down]
+const FIELDS := [[Vector2(-170, 80), .2, 5, 3], [Vector2(-110, 130), -.1, 4, 3], [Vector2(85, 145), .3, 3, 2], [Vector2(70, -90), .1, 4, 3], [Vector2(-90, -70), -.3, 4, 2],
+	[Vector2(180, 20), .15, 3, 3], [Vector2(-180, -100), .4, 3, 2], [Vector2(60, 95), 0.0, 3, 2], [Vector2(130, -160), .2, 3, 1], [Vector2(-280, 120), .1, 2, 3]]
 
 const ROOMS := "res://data/light/island_rooms.res"  ## the light in the houses
 const WAYS := "res://models/island_ways.res"
 
 var land: IslandGround
-var cover: IslandCover  ## the ground of the part that has its new look
+static var bare := false  ## for tools/plant_island.gd: nothing grows, and `cover` is empty
+
+var cover: IslandCover
 var air: IslandAir
 var growth: Growth  ## and the plants there
-var _woods: IslandWoods
 var _finished: Array[IslandHouse] = []
 var _walls: IslandWalls
 var _rooms: RoomLight
@@ -36,6 +38,7 @@ var _taken: Array[Rect2] = []  ## where buildings stand, so that no tree does
 var houses := []  ## [where, width, depth, floors]
 var windows := []  ## of the houses: [the floor below the middle of it, the way out]
 var _plaster: Array[Material] = []
+var _hulls := {}
 
 
 func _init() -> void:
@@ -73,9 +76,9 @@ func _build() -> void:
 	ground.set_meta("surface", "dirt")
 	ground.name = "Ground"
 	add_child(ground)
-	cover = IslandCover.new(land)
+	var plants: IslandPlants = null if bare else load(IslandPlants.PATH)
+	cover = IslandCover.new(land, PackedByteArray() if bare else plants.cover)
 	growth = Growth.new(self, func(xf: Transform3D, trunk: Shape3D) -> void: _shell(Vector2(xf.origin.x, xf.origin.z)).shape("wood", xf, trunk))
-	_woods = IslandWoods.new(self, cover, growth)
 	_walls = IslandWalls.new(self)
 	var look := _ground_look()
 	land.build(self, ground, look)
@@ -91,19 +94,21 @@ func _build() -> void:
 	_camp()
 	_field_walls()
 	_boulders()
-	_trees()
 	if _rooms and not _rooms.use(rooms(), half.x):
 		push_warning("The light in the island's houses is out of date: run tools/bake_light.py island")
 	for h in _finished:
 		if h.middle().distance_to(Vector2(-34, 62)) < 1.0:
 			h.furnish()
 	_walls.finish()
-	_woods.build(houses)
-	growth.finish()
-	_paint_roads()
-	growth.sow(land, look.get_shader_parameter("map"), cover)
-	look.set_shader_parameter("cover", cover.texture)
-	air = IslandAir.new(self, _woods)
+	IslandStreets.new(self).build()
+	if not bare:
+		growth.use(plants)
+		for group: Array in plants.things:
+			for i in range(0, group[1].size(), 12):
+				_fallen(group[0], IslandPlants.read(group[1], i))
+		growth.sow(land, look.get_shader_parameter("map"), cover)
+		look.set_shader_parameter("cover", cover.texture)
+	air = IslandAir.new(self)
 	add_child(air)
 	for all: Dictionary in [_shells, _details]:
 		for builder: LevelBuilder in all.values():
@@ -120,43 +125,6 @@ func _build() -> void:
 		var at := Vector2(-11 + (i % 3) * 3, 60 + int(i / 3.0) * 3)
 		var spot := Transform3D(Basis.IDENTITY, land.on(at) + Vector3.UP * .05)
 		spawns[i % 2].append(spot)
-
-
-## What is left of the broken line down the middle of the wider roads.
-func _paint_roads() -> void:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_normal(Vector3.UP)
-	for r: Array in roads:
-		if r[0] < 3.0 or r[0] > 5.0:
-			continue
-		var line: PackedVector2Array = r[1]
-		var gone := 0.0
-		for i in line.size() - 1:
-			var way := (line[i + 1] - line[i]).normalized()
-			var long := line[i].distance_to(line[i + 1])
-			var on := 0.0
-			while on < long:
-				var by := minf(.5, long - on)
-				var p := line[i] + way * on
-				if fmod(gone + on, 6.0) < 2.5 and cover.area.grow(-IslandCover.SOFT).has_point(p):
-					var side := way.orthogonal() * .055
-					var end := p + way * by
-					for q: Vector2 in [p - side, p + side, end + side, p - side, end + side, end - side]:
-						st.add_vertex(land.on(q) + Vector3.UP * .012)
-				on += .5
-			gone += long
-	var node := MeshInstance3D.new()
-	node.name = "RoadPaint"
-	node.mesh = st.commit()
-	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	node.visibility_range_end = 150.0
-	node.add_to_group("overlay")
-	var m := ShaderMaterial.new()
-	m.shader = preload("res://scripts/view/road_paint.gdshader")
-	m.set_shader_parameter("wear", load("res://textures/scanned/wear.png"))
-	node.material_override = m
-	add_child(node)
 
 
 ## What the bare ground there is: "" where it is just dirt, and for whatever lies on top of it.
@@ -189,7 +157,6 @@ func _ground_look() -> ShaderMaterial:
 		m.set_shader_parameter(name + "_bumps", load(Materials.SCANS % [name, "normal"]))
 	m.set_shader_parameter("damage", load("res://textures/wear/wear.png"))
 	m.set_shader_parameter("asphalt_bumps", load(Materials.SCANS % ["asphalt", "normal"]))
-	m.set_shader_parameter("area", Vector4(cover.area.position.x, cover.area.position.y, cover.area.size.x, cover.area.size.y))
 	m.set_meta("average", Color(.115, .115, .055))  # for tools/bake_light.py
 	m.set_meta("made_of", "sand")
 	return m
@@ -258,7 +225,7 @@ func _house(x: float, z: float, yaw: float, w: float, d: float, floors: int, mat
 	var shell := _shell(here)
 	var inside := _detail(here)
 	var finished: IslandHouse = null  # where the island has its new look
-	if IslandCover.AREA.has_point(here):
+	if Rect2(-78, 54, 170, 128).has_point(here):
 		finished = IslandHouse.new(self, at, w, d, floors, _finished.size())
 		_finished.append(finished)
 		mat = finished.wall
@@ -627,8 +594,7 @@ func _camp() -> void:
 
 ## Low stone walls round fields: something to run to on open ground.
 func _field_walls() -> void:
-	for f: Array in [[Vector2(-170, 80), .2, 5, 3], [Vector2(-110, 130), -.1, 4, 3], [Vector2(85, 145), .3, 3, 2], [Vector2(70, -90), .1, 4, 3], [Vector2(-90, -70), -.3, 4, 2],
-			[Vector2(180, 20), .15, 3, 3], [Vector2(-180, -100), .4, 3, 2], [Vector2(60, 95), 0, 3, 2], [Vector2(130, -160), .2, 3, 1], [Vector2(-280, 120), .1, 2, 3]]:
+	for f: Array in FIELDS:
 		var right := Vector2.from_angle(f[1])
 		var down := right.orthogonal() * -1
 		for i in f[2] + 1:
@@ -642,18 +608,15 @@ func _field_walls() -> void:
 func _field_wall(from: Vector2, along: Vector2) -> void:
 	var to := from + along * 4.0
 	var middle := (from + to) / 2
-	if _rng.randf() < .16 or IslandGround.from_places(middle) < 1.25 or land.shore(middle) < 25 or not _free(middle, 3.5):
+	if _rng.randf() < .16 or IslandGround.from_places(middle) < 1.25 or land.shore(middle) < 25 or cover.path(middle) < 3.4 or not _free(middle, 3.5):
 		return
 	var a := land.on(from)
 	var c := land.on(to)
 	var way := (c - a).normalized()
 	var side := way.cross(Vector3.UP).normalized()
 	var on := Transform3D(Basis(way, side.cross(way), side), (a + c) / 2 + Vector3.UP * .4)
-	if IslandCover.AREA.has_point(middle):
-		_walls.stones(on)
-		_shell(middle).solid("hard", on, Vector3(4.05, 1.3, .5))
-	else:
-		_shell(middle).box(rock, on, Vector3(4.05, 1.3, .5))
+	_walls.stones(on)
+	_shell(middle).solid("hard", on, Vector3(4.05, 1.3, .5))
 
 
 func _boulders() -> void:
@@ -665,118 +628,26 @@ func _boulders() -> void:
 			_boulder(p, _rng.randf_range(.8, 2.4))
 
 
-## A ball pushed out of shape.
 func _boulder(at: Vector2, r: float) -> void:
-	var ball := SphereMesh.new()
-	ball.radius = 1.0
-	ball.height = 2.0
-	ball.radial_segments = 9
-	ball.rings = 5
-	var shape_ := Vector3(_rng.randf_range(.8, 1.3), _rng.randf_range(.6, .95), _rng.randf_range(.8, 1.2)) * r
-	var xf := Transform3D(Basis(Vector3.UP, _rng.randf() * TAU) * Basis(Vector3.RIGHT, _rng.randf_range(-.3, .3)) * Basis.from_scale(shape_), land.on(at) + Vector3.UP * r * .25)
-	_take(at, Vector2.ONE * r)
-	if IslandCover.AREA.has_point(at):
-		_walls.rock(at, r, xf)
+	var by := [_rng.randf_range(.8, 1.3), _rng.randf_range(.6, .95), _rng.randf_range(.8, 1.2), _rng.randf() * TAU, _rng.randf_range(-.3, .3)]
+	if cover.path(at) > minf(3.9, r + 1.2):
+		_take(at, Vector2.ONE * r)
+		_walls.rock(at, r, by[3])
+
+
+## A dead trunk, a stump or a stick. Sticks are too small to stop a foot.
+func _fallen(kind: String, xf: Transform3D) -> void:
+	props.put(kind, xf)
+	if kind.begins_with("stick"):
 		return
-	_shell(at).mesh(rock, ball, xf)
-	var points := PackedVector3Array()
-	for p: Vector3 in ball.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
-		points.append(xf.basis * p)
-	var hull := ConvexPolygonShape3D.new()
-	hull.points = points
-	_shell(at).shape("dirt", Transform3D(Basis.IDENTITY, xf.origin), hull)
+	_shell(Vector2(xf.origin.x, xf.origin.z)).shape("wood", xf, hull(kind))
 
 
-func _trees() -> void:
-	var woods := FastNoiseLite.new()
-	woods.seed = 21
-	woods.frequency = 1.0 / 70
-	var squares := {}
-	var tries := 0
-	var count := 0
-	while count < TREES and tries < TREES * 12:
-		tries += 1
-		var p := Vector2(_rng.randf_range(-half.x, half.x), _rng.randf_range(-half.y, half.y))
-		if woods.get_noise_2dv(p) * 1.6 + .30 < _rng.randf() or land.shore(p) < 16 or land.normal(p).y < .82 or IslandGround.from_places(p) < 1.02 or not _free(p, 3.0):
-			continue
-		var key := _square(p)
-		var s := _rng.randf_range(.75, 1.35)
-		var xf := Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s * _rng.randf_range(.9, 1.15), s)), land.on(p) - Vector3.UP * .15)
-		count += 1
-		if IslandWoods.has(p):
-			_woods.keep(xf)
-			continue
-		if not squares.has(key):
-			squares[key] = []
-		squares[key].append(xf)
-		var trunk := CylinderShape3D.new()
-		trunk.radius = .2 * s
-		trunk.height = 4.0
-		_shell(p).shape("wood", Transform3D(Basis.IDENTITY, land.on(p) + Vector3.UP * 1.9), trunk)
-	var near := _tree(70, 1.5, 6)
-	var far := _tree(12, 3.1, 3)
-	for key: Vector2i in squares:
-		for kind: Array in [[near, 0.0, TREE_NEAR, true], [far, TREE_NEAR, 0.0, false]]:
-			var many := MultiMesh.new()
-			many.transform_format = MultiMesh.TRANSFORM_3D
-			many.mesh = kind[0]
-			many.instance_count = squares[key].size()
-			for i in squares[key].size():
-				many.set_instance_transform(i, squares[key][i])
-			var node := MultiMeshInstance3D.new()
-			node.multimesh = many
-			node.visibility_range_begin = kind[1]
-			node.visibility_range_end = kind[2]
-			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if kind[3] else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			node.set_meta("prop", "tree")
-			node.name = "Trees"
-			add_child(node)
-
-
-## A tree about 7 m tall: a trunk, and `cards` flat sprays of leaves spread over a round crown.
-func _tree(cards: int, wide: float, sides: int) -> ArrayMesh:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 3
-	var bark := StandardMaterial3D.new()
-	bark.albedo_color = Color(.24, .19, .15)
-	bark.roughness = 1.0
-	var stem := CylinderMesh.new()
-	stem.top_radius = .07
-	stem.bottom_radius = .24
-	stem.height = 5.2
-	stem.radial_segments = sides
-	stem.rings = 1
-	stem.cap_top = false
-	stem.cap_bottom = false
-	var st := SurfaceTool.new()
-	st.append_from(stem, 0, Transform3D(Basis.IDENTITY, Vector3.UP * 2.6))
-	st.set_material(bark)
-	var mesh := st.commit()
-	st = SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var middle := Vector3(0, 4.7, 0)
-	for i in cards:
-		# Evenly over a ball, some of them further in.
-		var y := 1.0 - 2.0 * (i + .5) / cards
-		var a := i * 2.39996
-		var out := Vector3(cos(a) * sqrt(1 - y * y), y, sin(a) * sqrt(1 - y * y))
-		var at := middle + out * Vector3(1.75, 2.0, 1.75) * rng.randf_range(.55, 1.0)
-		var turn := Basis.looking_at(out + Vector3(rng.randf_range(-.6, .6), rng.randf_range(-.6, .6), rng.randf_range(-.6, .6)), Vector3(.13, 1, .07).normalized())
-		turn = turn * Basis(Vector3.BACK, rng.randf() * TAU)
-		var shade := remap(y, -1, 1, .5, 1.1) * lerpf(.7, 1.0, (at - middle).length() / 2.0)
-		for c: Array in [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]:
-			var p := at + turn * Vector3((c[0] - .5) * wide, (c[1] - .5) * wide, 0)
-			st.set_normal(((p - middle) + Vector3.UP * .6).normalized())
-			st.set_color(Color(shade, shade, shade))
-			st.set_uv(Vector2(c[0], c[1]))
-			st.add_vertex(p)
-	st.index()
-	var leaves := ShaderMaterial.new()
-	leaves.shader = preload("res://scripts/view/leaves.gdshader")
-	leaves.set_shader_parameter("spray", load("res://textures/island/leaves.png"))
-	leaves.set_shader_parameter("sway", 1.0 if sides > 3 else 0.0)
-	st.set_material(leaves)
-	return st.commit(mesh)
+## The solid shape of one of `Props`. It takes a moment to work out, so each is only made once.
+func hull(kind: String) -> Shape3D:
+	if not _hulls.has(kind):
+		_hulls[kind] = Props.shape(kind).create_convex_shape(true, true)
+	return _hulls[kind]
 
 
 # --- Round it ---------------------------------------------------------------

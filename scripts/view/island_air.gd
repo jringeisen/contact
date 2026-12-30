@@ -16,7 +16,7 @@ const RAVENS := ["raven", -12.0, 45.0, Vector2(25, 60)]
 const SMALL := ["bird_stand_in", -17.0, 22.0, Vector2(4, 13)]
 
 var land: IslandGround
-var woods: IslandWoods
+var cover: IslandCover
 var growth: Growth
 var roofed := 0.0  ## 0 under the sky, 1 deep inside
 var _loops := {}
@@ -27,11 +27,11 @@ var _under := 0.0  ## what `roofed` is on its way to
 var _rng := RandomNumberGenerator.new()  ## only for what is heard, so it may differ from one computer to the next
 
 
-func _init(level: GannetIsland, p_woods: IslandWoods) -> void:
+func _init(level: GannetIsland) -> void:
 	name = "Air"
 	land = level.land
 	growth = level.growth
-	woods = p_woods
+	cover = level.cover
 
 
 func _ready() -> void:
@@ -74,7 +74,7 @@ func mix(at: Vector3) -> Dictionary:
 	var p := Vector2(at.x, at.z)
 	var high := maxf(0.0, at.y - land.height(p))
 	var low := 1.0 - smoothstep(12.0, 50.0, high)  # what stands or breaks on the ground is lost from the air
-	var trees := woods.around(p)
+	var trees := cover.among_trees(p)
 	var blows := growth.gust(p)
 	var inland := land.shore(p)
 	return {

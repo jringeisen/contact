@@ -27,7 +27,7 @@ const LOOKS := {
 	"slate": {"tile": 2.5, "bump": 1.0, "tone": .62, "hue": Color(.95, .97, 1.0)},
 	"boards": {"tile": 1.5, "bump": 1.0, "tone": 2.1, "hue": Color(1.0, .86, .70)},
 	"peeling": {"tile": 1.1, "bump": 1.0, "coat": true},
-	"stones": {"tile": 1.7, "bump": 1.0, "tone": .9, "hue": Color(.80, .92, 1.0)},
+	"stones": {"tile": 1.7, "bump": 1.0, "tone": 2.3, "hue": Color(.76, .92, 1.12)},
 	"fabric": {"tile": .45, "bump": 1.0, "coat": true, "hue": Color(.88, .88, .86)},
 }
 

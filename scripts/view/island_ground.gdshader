@@ -11,9 +11,8 @@ uniform sampler2D gravel : source_color, filter_linear_mipmap_anisotropic, repea
 uniform sampler2D asphalt : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D wear : filter_linear_mipmap, repeat_enable;
 uniform float across = 800.0;
-// Where the new look holds. See scripts/level/island_cover.gd.
-uniform sampler2D cover : hint_default_transparent, filter_linear, repeat_disable;  // red: needles, green: bare earth, blue: the kind of grass, alpha: how far all this holds
-uniform vec4 area = vec4(0.0, 0.0, 1.0, 1.0);
+uniform sampler2D cover : hint_default_transparent, filter_linear, repeat_disable;  // red: needles, green: bare earth, blue: the kind of grass, alpha: ploughed soil. See scripts/level/island_cover.gd
+uniform float furrows = 0.15;  // the way they run
 uniform sampler2D needles : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D needles_bumps : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform sampler2D mud : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -73,27 +72,22 @@ void fragment() {
 	vec2 dx = dFdx(at);
 	vec2 dy = dFdy(at);
 	bool close = VERTEX.z > -45.0;  // further away nobody sees the bumps
-	vec2 on = (at - area.xy) / area.zw;
-	vec4 covered = vec4(0.0);
-	if (on.x > 0.0 && on.y > 0.0 && on.x < 1.0 && on.y < 1.0) {
-		covered = textureLod(cover, on, 0.0);
-	}
+	vec4 covered = textureLod(cover, at / across + 0.5, 0.0);
 	vec2 known = textureLod(map, at / across + 0.5, 0.0).rg;
-	vec3 patches = texture(wear, at / 61.0).rgb;
+	vec3 patches = textureLod(wear, at / 61.0, 0.0).rgb;
 	float edge = (known.r - 0.5) * 8.0 + (patches.g - 0.5) * 0.5;
-	vec3 fine = vec3(0.5);
-	if (covered.a > 0.01) {
-		fine = texture(wear, at / 9.0).rgb;
-		covered.a = smoothstep(0.35, 0.65, covered.a + (patches.b - 0.5) * 0.5);
-		if (abs(edge) < 1.2) {  // the road crumbles at its sides
-			edge += covered.a * ((fine.r - 0.5) * 1.1 + (close ? textureLod(wear, at / 2.3, 1.0).b - 0.5 : 0.0) * 0.35);
-		}
+	vec3 fine = patches.brg;
+	if (VERTEX.z > -130.0) {
+		fine = textureGrad(wear, at / 9.0, dx / 9.0, dy / 9.0).rgb;
+	}
+	if (abs(edge) < 1.2) {  // the road crumbles at its sides
+		edge += (fine.r - 0.5) * 1.1 + (close ? textureLod(wear, at / 2.3, 1.0).b - 0.5 : 0.0) * 0.35;
 	}
 	float road = 1.0 - smoothstep(-0.12, 0.12, edge);
 	float yard = smoothstep(0.35, 0.6, known.g + (patches.r - 0.5) * 0.6);
 	yard = max(yard, 0.8 * (1.0 - smoothstep(0.1, 1.1, edge)));  // the verge
 	float beach = 1.0 - smoothstep(1.3, 2.1, place.y + (patches.r - 0.5));
-	float steep = 1.0 - smoothstep(0.80, 0.90, normalize(facing).y + (patches.g - 0.5) * 0.06);
+	float steep = 1.0 - smoothstep(0.78, 0.86, normalize(facing).y + (patches.g - 0.5) * 0.10 + (fine.r - 0.5) * 0.08);
 
 	vec3 c = vec3(0.0);
 	vec3 bumps = vec3(0.5, 0.5, 1.0);
@@ -102,25 +96,29 @@ void fragment() {
 	float rough = 0.95;
 	if (road > 0.01) {
 		vec3 tar = to_linear(textureGrad(asphalt, at / 4.0, dx / 4.0, dy / 4.0).rgb) * 0.42;
-		if (covered.a > 0.01) {
-			// Grit gathers at its sides and between the wheels, and rain stands where it has sunk.
-			float worn = smoothstep(-1.3, 0.0, edge) * 0.6 + smoothstep(0.52, 0.75, fine.r) * 0.35;
-			tar = mix(tar, vec3(0.105, 0.092, 0.075) * (0.6 + 0.8 * fine.b), worn * covered.a);
-			tar *= mix(1.0, 0.72 + 0.5 * patches.r, covered.a);
-			if (VERTEX.z > -90.0) {
-				vec4 hurt = broken(at, dx, dy);
-				tar *= mix(vec3(1.0), hurt.rgb * 2.0, hurt.a * covered.a * 0.85);
-			}
-			pool = covered.a * road * smoothstep(0.66, 0.72, textureLod(wear, at / 23.0 + 0.37, 0.0).b) * smoothstep(0.0, 1.0, -edge);
-			if (close) bumps = mix(bumps, textureGrad(asphalt_bumps, at / 4.0, dx / 4.0, dy / 4.0).rgb, road * covered.a);
+		// Grit gathers at its sides and between the wheels, and rain stands where it has sunk.
+		float worn = smoothstep(-1.3, 0.0, edge) * 0.6 + smoothstep(0.52, 0.75, fine.r) * 0.35;
+		tar = mix(tar, vec3(0.105, 0.092, 0.075) * (0.6 + 0.8 * fine.b), worn) * (0.72 + 0.5 * patches.r);
+		if (VERTEX.z > -90.0) {
+			vec4 hurt = broken(at, dx, dy);
+			tar *= mix(vec3(1.0), hurt.rgb * 2.0, hurt.a * 0.85);
 		}
+		pool = road * smoothstep(0.70, 0.75, textureLod(wear, at / 23.0 + 0.37, 0.0).b) * smoothstep(0.0, 1.0, -edge);
+		if (close) bumps = mix(bumps, textureGrad(asphalt_bumps, at / 4.0, dx / 4.0, dy / 4.0).rgb, road);
 		c += tar * road;
 		left -= road;
 	}
 	float share = steep * left;
 	if (share > 0.01) {
-		vec2 uv = vec2(at.x + at.y, place.y * 1.3 + at.y * 0.4) / 6.0;
-		c += to_linear(textureGrad(rock, uv, dx / 6.0, dy / 6.0).rgb) * share;
+		// Laid on from the side that it faces most, dark and lichened, with ledges where turf holds on.
+		vec3 way = normalize(facing);
+		vec2 uv = (abs(way.x) > abs(way.z) ? vec2(at.y, -place.y) : vec2(at.x, -place.y)) / 5.0 + vec2(patches.g, 0.0) * 0.1;
+		vec3 stone = to_linear(textureGrad(rock, uv, (dx + dy).yx / 5.0, vec2(0.0, 0.2) * length(dy) ).rgb);
+		stone = mix(vec3(dot(stone, vec3(0.3, 0.55, 0.15))), stone, 0.6) * vec3(0.30, 0.30, 0.29);
+		float lie = textureLod(wear, vec2(at.x + at.y, place.y * 4.0) / 19.0, 0.0).r;
+		stone *= 0.55 + 0.9 * lie;
+		stone = mix(stone, vec3(0.085, 0.10, 0.04), 0.75 * smoothstep(0.52, 0.66, fine.g) * smoothstep(0.35, 0.6, way.y));
+		c += stone * share;
 		left -= share;
 	}
 	share = beach * left;
@@ -130,11 +128,28 @@ void fragment() {
 	}
 	share = yard * left;
 	if (share > 0.01) {
-		c += to_linear(textureGrad(gravel, at / 2.0, dx / 2.0, dy / 2.0).rgb) * 0.46 * share * mix(1.0, 0.55, covered.a * (1.0 - known.g));
+		c += to_linear(textureGrad(gravel, at / 2.0, dx / 2.0, dy / 2.0).rgb) * mix(vec3(0.34, 0.33, 0.31), vec3(0.24, 0.22, 0.18), patches.g) * share * mix(1.0, 0.55, 1.0 - known.g);
+		left -= share;
+	}
+	share = left * smoothstep(0.3, 0.7, covered.a + (fine.b - 0.5) * 0.3);
+	if (share > 0.01) {
+		// Turned over in rows, long enough ago for weeds and for the rain to have softened them.
+		float over = dot(at, vec2(-sin(furrows), cos(furrows))) / 0.72 + (fine.r - 0.5) * 0.25;
+		float ridge = 0.5 + 0.5 * cos(over * 6.2832);
+		float seen = clamp(1.6 - (length(dx) + length(dy)) * 4.2, 0.0, 1.0);
+		vec3 earth = to_linear(textureGrad(mud, at / 1.9, dx / 1.9, dy / 1.9).rgb) * vec3(0.60, 0.46, 0.34);
+		earth *= mix(1.0, 0.55 + 0.75 * ridge, seen);
+		earth = mix(earth, vec3(0.075, 0.095, 0.035), 0.55 * smoothstep(0.55, 0.7, fine.g) * smoothstep(0.4, 0.8, ridge));
+		c += earth * share;
+		if (close) {
+			vec3 rough_ = textureGrad(mud_bumps, at / 1.9, dx / 1.9, dy / 1.9).rgb;
+			rough_.xy += vec2(-sin(furrows), -cos(furrows)) * sin(over * 6.2832) * 0.22 * seen;
+			bumps = mix(bumps, rough_, share);
+		}
 		left -= share;
 	}
 	// Under the trees, and where people and wheels go. Each breaks up into the grass by how high its own bits lie.
-	share = covered.a * left * smoothstep(0.35, 0.65, covered.g + (fine.g - 0.5) * 0.35 + (patches.b - 0.5) * 0.2);
+	share = left * smoothstep(0.35, 0.65, covered.g + (fine.g - 0.5) * 0.35 + (patches.b - 0.5) * 0.2);
 	if (share > 0.01) {
 		vec3 earth = to_linear(textureGrad(mud, at / 2.2, dx / 2.2, dy / 2.2).rgb) * vec3(0.72, 0.60, 0.46);
 		pool = max(pool, share * smoothstep(0.90, 0.97, covered.g) * smoothstep(0.50, 0.60, textureLod(wear, at / 17.0, 0.0).b));
@@ -142,13 +157,13 @@ void fragment() {
 		if (close) bumps = mix(bumps, textureGrad(mud_bumps, at / 2.2, dx / 2.2, dy / 2.2).rgb, share);
 		left -= share;
 	}
-	share = covered.a * left * smoothstep(0.30, 0.62, covered.r + (fine.r - 0.5) * 0.5 + (patches.g - 0.5) * 0.3);
+	share = left * smoothstep(0.12, 0.80, covered.r + (fine.r - 0.5) * 0.75 + (patches.g - 0.5) * 0.4);
 	if (share > 0.01) {
-		// The same photograph twice, at two sizes and turned, so that it does not show that it repeats.
-		vec3 one = to_linear(textureGrad(needles, at / 2.7, dx / 2.7, dy / 2.7).rgb);
-		vec2 round_ = vec2(at.y, -at.x) / 4.1;
-		vec3 two = to_linear(textureGrad(needles, round_, dx / 4.1, dy / 4.1).rgb);
-		vec3 fallen = mix(one, two, smoothstep(0.4, 0.6, fine.b)) * vec3(0.30, 0.33, 0.31);
+		float other = VERTEX.z > -60.0 ? smoothstep(0.44, 0.56, fine.b) : 0.0;
+		vec3 fallen = vec3(0.0);
+		if (other < 1.0) fallen = to_linear(textureGrad(needles, at / 2.7, dx / 2.7, dy / 2.7).rgb) * (1.0 - other);
+		if (other > 0.0) fallen += to_linear(textureGrad(needles, vec2(at.y, -at.x) / 4.1, dx / 4.1, dy / 4.1).rgb) * other;
+		fallen *= vec3(0.30, 0.33, 0.31);
 		fallen = mix(vec3(dot(fallen, vec3(0.3, 0.55, 0.15))), fallen, 0.72);
 		float moss = smoothstep(0.55, 0.70, fine.r) * smoothstep(0.45, 0.6, patches.b);
 		fallen = mix(fallen, vec3(0.075, 0.095, 0.028) * (0.5 + 3.0 * fallen.g), moss * 0.85);
@@ -158,12 +173,16 @@ void fragment() {
 	}
 	if (left > 0.01) {
 		// Large patches of dry and fresh grass hide that the photograph repeats.
-		vec3 tone = mix(vec3(0.72, 0.78, 0.46), vec3(0.42, 0.62, 0.36), smoothstep(0.35, 0.65, patches.r));
-		vec3 turf = to_linear(textureGrad(grass, at / 3.0, dx / 3.0, dy / 3.0).rgb);
-		if (covered.a > 0.01) {
-			vec3 turned = to_linear(textureGrad(grass, vec2(-at.y, at.x) / 4.7, dx / 4.7, dy / 4.7).rgb);
-			turf = mix(turf, mix(turf, turned, smoothstep(0.42, 0.58, fine.b)) * mix(0.95, 0.74, covered.b), covered.a);
-		}
+		vec3 tone = mix(vec3(0.60, 0.66, 0.38), vec3(0.34, 0.52, 0.28), smoothstep(0.35, 0.65, patches.r));
+		vec3 wide = textureLod(wear, at / 190.0 + 0.2, 0.0).rgb;  // and larger ones still, for the view from the air
+		tone *= mix(vec3(0.78, 0.86, 0.80), vec3(1.16, 1.08, 0.92), smoothstep(0.35, 0.65, wide.g));
+		tone = mix(tone, tone * vec3(0.72, 0.60, 0.62), 0.6 * smoothstep(0.55, 0.72, wide.b) * smoothstep(0.4, 0.7, covered.b));  // heather
+		// The photograph twice, at two sizes and turned; most places need to read only one.
+		float other = VERTEX.z > -130.0 ? smoothstep(0.46, 0.54, fine.b) : 0.0;
+		vec3 turf = vec3(0.0);
+		if (other < 1.0) turf = to_linear(textureGrad(grass, at / 3.0, dx / 3.0, dy / 3.0).rgb) * (1.0 - other);
+		if (other > 0.0) turf += to_linear(textureGrad(grass, vec2(-at.y, at.x) / 4.7, dx / 4.7, dy / 4.7).rgb) * other;
+		turf *= mix(0.95, 0.74, covered.b);
 		c += turf * tone * left;
 		if (close) bumps = mix(bumps, textureGrad(grass_bumps, at / 3.0, dx / 3.0, dy / 3.0).rgb, left);
 	}

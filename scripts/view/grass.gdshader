@@ -8,7 +8,6 @@ uniform sampler2D heights : filter_nearest, repeat_disable;  // as IslandGround.
 uniform sampler2D map : filter_linear, repeat_disable;  // roads and yards, as the ground has it
 uniform sampler2D cover : filter_linear, repeat_disable;  // what covers the ground, as the ground has it
 uniform sampler2D wear : filter_linear_mipmap, repeat_enable;
-uniform vec4 area;  // the corner of the cover, and its size
 uniform float across = 800.0;
 uniform float step_ = 2.0;
 uniform float reach = 44.0;  // metres to the last of it
@@ -43,23 +42,27 @@ void vertex() {
 	vec2 root = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xz;
 	float luck = chance(root);
 	float other = fract(luck * 57.3);
-	vec4 covered = textureLod(cover, (root - area.xy) / area.zw, 0.0);
+	vec4 covered = textureLod(cover, root / across + 0.5, 0.0);
 	vec2 known = textureLod(map, root / across + 0.5, 0.0).rg;
 	vec3 patches = textureLod(wear, root / 61.0, 0.0).rgb;
 	float edge = (known.r - 0.5) * 8.0;
 	// None on roads, little on gravel, needles and trodden earth.
-	float grows = smoothstep(0.05, 1.1, edge) * smoothstep(0.7, 0.95, covered.a);
+	float grows = smoothstep(0.05, 1.1, edge) * (1.0 - smoothstep(0.1, 0.5, covered.a));
 	grows *= 1.0 - 0.93 * smoothstep(0.25, 0.65, covered.r);
 	grows *= 1.0 - smoothstep(0.2, 0.6, covered.g);
 	grows *= 1.0 - smoothstep(0.25, 0.6, known.g);
+	if (grows > 0.02 && grows < 0.95) {  // where little grows it grows in patches, not evenly thinner
+		grows = smoothstep(0.30, 0.75, grows + (textureLod(wear, root / 9.0, 0.0).g - 0.5) * 1.1);
+	}
 	float far = distance(eye.xz, root);
 	gone = smoothstep(reach * 0.6, reach, far);
+	vec3 ground;
+	float y = height_at(root, ground);
+	grows *= smoothstep(1.5, 2.6, y + (patches.g - 0.5) * 1.6);  // bare sand near the water
 	if (grows < 0.04 + luck * 0.9 || gone >= 1.0) {
 		VERTEX = vec3(0.0, -100.0, 0.0);
 		tone = vec3(0.0);
 	} else {
-		vec3 ground;
-		float y = height_at(root, ground);
 		// Which strip of the sheet: short turf on lawns, tall where nobody mows, dry on the dunes; now and then a weed.
 		float kind = covered.b + (patches.r - 0.5) * 0.5 + (other - 0.5) * 0.25;
 		float size = mix(0.55, 1.0, smoothstep(0.15, 0.6, covered.b)) * mix(0.75, 1.2, fract(luck * 91.7));

@@ -30,15 +30,15 @@ func stones(on: Transform3D) -> void:
 		_ends.append(on * Vector3(s * 2.0, -.65, 0))
 
 
-## A rock where a round one lay: `r` is how large that was, and `like` how it was turned.
-func rock(at: Vector2, r: float, like: Transform3D) -> void:
+## A rock where a round one lay: `r` is how large that was, turned by `yaw`.
+func rock(at: Vector2, r: float, yaw: float) -> void:
 	var kind: String = ["rock_long", "rock_flat", "rock_tall"][_rng.randi() % 3]
 	var own := Props.size(kind)
 	var s := r * 2.0 / maxf(own.x, own.z)
 	var tall := clampf(r * 1.05 / (own.y * s), .8, 1.5)
-	var xf := Transform3D(Basis(Vector3.UP, like.basis.get_euler().y).scaled_local(Vector3(s, s * tall, s)), _level.land.on(at) - Vector3.UP * r * .16)
+	var xf := Transform3D(Basis(Vector3.UP, yaw).scaled_local(Vector3(s, s * tall, s)), _level.land.on(at) - Vector3.UP * r * .16)
 	_level.props.put(kind, xf)
-	_level._shell(at).shape("hard", xf, Props.shape(kind).create_convex_shape(true, true))
+	_level._shell(at).shape("hard", xf, _level.hull(kind))
 
 
 func finish() -> void:
@@ -128,7 +128,7 @@ func _pile(kind: int) -> ArrayMesh:
 	return st.commit()
 
 
-## The same from further away: a box with an uneven top and a photograph of such a wall on it.
+## The same from further away: a box with an uneven top and a picture of such a wall on it.
 func _far() -> ArrayMesh:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
@@ -148,7 +148,12 @@ func _far() -> ArrayMesh:
 		var x := side * SIZE.x / 2
 		_quad(st, [Vector3(x, -.8, .25), Vector3(x, -.8, -.25), Vector3(x, tops[0], -.2), Vector3(x, tops[0], .2)], Vector3(side, 0, 0))
 	st.index()
-	st.set_material(_level.scanned.swap(Materials.get_material("stones")))
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = load("res://textures/island/wall_far.jpg")  # a picture of the near kind: see tools/picture_wall.gd
+	m.roughness = 1.0
+	m.metallic_specular = .2
+	m.set_meta("made_of", "stone")
+	st.set_material(m)
 	return st.commit()
 
 
@@ -158,7 +163,7 @@ func _quad(st: SurfaceTool, q: Array, n: Vector3) -> void:
 		var p: Vector3 = q[i]
 		st.set_normal(n)
 		st.set_tangent(Plane(1, 0, 0, 1) if absf(n.x) < .5 else Plane(0, 0, 1, 1))
-		st.set_uv(Vector2(p.x if absf(n.x) < .5 else p.z, -p.y if absf(n.y) < .5 else p.z))
+		st.set_uv(Vector2((p.x if absf(n.x) < .5 else p.z) / SIZE.x + .5, .5 - (p.y / SIZE.y if absf(n.y) < .5 else .4)))
 		st.add_vertex(p)
 
 

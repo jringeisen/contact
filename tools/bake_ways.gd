@@ -46,12 +46,15 @@ func _ready() -> void:
 func _only_joined(all: Array[NavigationMesh], level: Level) -> int:
 	var map := get_viewport().world_3d.navigation_map
 	NavigationServer3D.map_set_cell_size(map, .1)
+	for old in level.find_children("*", "NavigationRegion3D", true, false):
+		old.free()  # the ways as they were
 	for m in all:
 		var r := NavigationRegion3D.new()
 		r.navigation_mesh = m
 		add_child(r)
 	for i in 400:
 		await get_tree().physics_frame
+	print("%d regions" % NavigationServer3D.map_get_regions(map).size())
 	var town: Vector3 = level.names()[0][1]
 	var ask := NavigationPathQueryParameters3D.new()
 	ask.map = map
