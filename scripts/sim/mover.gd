@@ -5,6 +5,7 @@ extends RefCounted
 ## again. All numbers are in data/tuning.json.
 
 const EPS := .0005  ## less time than this left on a clock is none
+const KNOCKED_DRAG := 9.0  ## m/s each second, for someone thrown along the ground
 const PUSH := 1.0  ## m/s into the wall while running along it
 
 
@@ -119,7 +120,7 @@ static func _run(s: Soldier, cmd: PlayerCommand, move: Vector2, wish: Vector3, s
 	var onward := flat.dot(wish) > 0.0
 	if st.on_floor:
 		if move == Vector2.ZERO:
-			flat = flat.move_toward(Vector3.ZERO, t.brake * delta)
+			flat = flat.move_toward(Vector3.ZERO, (t.brake if st.down == 0.0 else KNOCKED_DRAG) * delta)
 		else:
 			# Speed from a slide or a jump wears off rather than stopping dead.
 			var target := speed

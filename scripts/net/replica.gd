@@ -31,6 +31,18 @@ func go_off(_kind: String, _at: Vector3, _by: Soldier) -> void: pass
 func explode(_at: Vector3, _by: Soldier, _rule := {}, _how := "grenade", _spare := false) -> void: pass
 func use_reward(_s: Soldier, _kind: int) -> void: pass
 func use(_s: Soldier) -> void: pass
+## The driver's own computer shows a crash at once. What it does is for the host to say.
+func car_crash(hit: Impact) -> void:
+	if royale and not over and not royale.cars[hit.car].heeded(hit):
+		show_impact(hit)
+
+
+func show_impact(hit: Impact) -> void:
+	if hit.broke >= 0:
+		level.breakables[hit.broke].smash()
+	impact.emit(hit)
+
+
 func hurt_car(_c: Car, _amount: float, _by: Soldier) -> void: pass
 func hurt_support(_sup: Support, _amount: float, _by: Soldier) -> void: pass
 func apply_damage(_victim: Soldier, _attacker: Soldier, _amount: float, _headshot: bool, _how := "shot", _from := Vector3.INF) -> void: pass

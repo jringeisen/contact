@@ -6,7 +6,8 @@ extends Node3D
 ## and it falls the way it was moving and was pushed. Only for show: it touches the level and other fallen
 ## bodies, never anyone alive, and each computer works out its own.
 
-const LAYER := 8
+const LAYER := 16
+const PUSHER := 32  ## what a car pushes bodies with, see CarView
 
 ## Part -> [mass in kg, shape, its size, its middle, its turn], in the terms of SoldierBody.
 const PARTS := {
@@ -107,7 +108,7 @@ func stood(there: Transform3D, crouched: bool, lay := false) -> void:
 
 static func _set_up(b: RigidBody3D) -> void:
 	b.collision_layer = LAYER
-	b.collision_mask = Soldier.LAYER_WORLD | Soldier.LAYER_BOUNDS | LAYER
+	b.collision_mask = Soldier.LAYER_WORLD | Soldier.LAYER_BOUNDS | LAYER | PUSHER
 	b.continuous_cd = true
 	b.linear_damp = .1
 	b.angular_damp = .9

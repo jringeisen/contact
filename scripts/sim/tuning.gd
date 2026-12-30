@@ -6,6 +6,7 @@ extends RefCounted
 
 const BUILT_IN := "res://data/tuning.json"
 const OWN := "user://tuning.json"
+const CRASH := "res://data/crash.tres"  ## opens in the inspector
 ## What may be changed about a gun. The rest of its row says what it is.
 const GUN_KEYS := ["rpm", "head_mult", "limb_mult", "burst_gap_s", "reload_tactical_s", "reload_empty_s", "ads_ms", "sprint_to_fire_ms",
 	"move_mps", "ads_move_mps", "recoil_vertical_deg", "recoil_horizontal_deg", "hip_spread_deg", "ads_spread_deg", "bloom_per_shot_deg", "pellet_spread_deg"]
@@ -18,6 +19,7 @@ static var _match := {}
 static var _streaks := {}
 static var _points := {}
 static var _royale := {}
+static var _crash: CrashTuning
 static var _stamp := -1  ## when the files were last changed
 
 
@@ -62,6 +64,13 @@ static func royale() -> Dictionary:
 	return _royale
 
 
+## Vehicles hitting people, walls and each other, and what that does to them.
+static func crash() -> CrashTuning:
+	if _crash == null:
+		reload()
+	return _crash
+
+
 ## How shots, hits and movement look and sound. Each player keeps their own.
 static func feedback() -> Dictionary:
 	if _feedback.is_empty():
@@ -79,6 +88,7 @@ static func reload() -> void:
 	_streaks = base.get("streaks", {}).duplicate()
 	_points = base.get("points", {}).duplicate()
 	_royale = base.get("royale", {}).duplicate()
+	_crash = load(CRASH).duplicate()
 	guns = {}
 	# A copy kept from another version would hide new numbers.
 	if own.get("version", "") == _version():
@@ -97,7 +107,7 @@ static func poll() -> bool:
 
 ## Everything another computer needs to play by the same numbers.
 static func shared() -> Dictionary:
-	return {"movement": movement(), "gunplay": gunplay(), "match": rounds(), "streaks": streaks(), "points": points(), "royale": royale(), "guns": guns}
+	return {"movement": movement(), "gunplay": gunplay(), "match": rounds(), "streaks": streaks(), "points": points(), "royale": royale(), "crash": crash().to_dict(), "guns": guns}
 
 
 ## Takes numbers from another computer. Only known ones of the right kind count.
@@ -112,6 +122,7 @@ static func adopt(from: Variant) -> void:
 		_streaks = base.streaks.duplicate()
 		_points = base.points.duplicate()
 		_royale = base.royale.duplicate()
+		_crash = load(CRASH).duplicate()
 		guns = {}
 	_apply_all(from)
 
@@ -142,7 +153,7 @@ static func write_copy() -> String:
 				if row.has(key):
 					mine[key] = row[key]
 			all[row.id] = mine
-		f.store_string(JSON.stringify({"version": _version(), "movement": movement(), "gunplay": gunplay(), "match": rounds(), "streaks": streaks(), "points": points(), "royale": royale(), "feedback": feedback(), "guns": all}, " ", false))
+		f.store_string(JSON.stringify({"version": _version(), "movement": movement(), "gunplay": gunplay(), "match": rounds(), "streaks": streaks(), "points": points(), "royale": royale(), "crash": crash().to_dict(), "feedback": feedback(), "guns": all}, " ", false))
 		f.close()
 		_stamp = _changed()
 	return ProjectSettings.globalize_path(OWN)
@@ -165,6 +176,7 @@ static func _apply_all(from: Variant) -> void:
 	_apply(_streaks, from.get("streaks"))
 	_apply(_points, from.get("points"))
 	_apply(_royale, from.get("royale"))
+	_crash.adopt(from.get("crash"))
 	var theirs: Variant = from.get("guns")
 	if not theirs is Dictionary:
 		return
