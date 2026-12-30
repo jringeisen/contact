@@ -216,7 +216,12 @@ func carry(m: Match) -> void:
 		_event(["incoming", f.at, f.lands, f.by.state.id, f.kind]))
 	m.point_changed.connect(func(p: ControlPoint, team: int, by: Array) -> void:
 		_event(["point", p.id, team, by.map(func(s: Soldier) -> int: return s.state.id)]))
-	m.car_moved.connect(func(c: Car) -> void: _event(["car", c.id, c.at, c.yaw, c.health]))
+	m.car_moved.connect(func(c: Car) -> void: _event(["car", c.id, c.at, c.yaw, c.health, c.zones]))
+	m.impact.connect(func(h: Impact) -> void:
+		var d: Soldier = m.royale.cars[h.car].driver()
+		# Whoever drives has seen it hit something already, though not someone: that is only known here.
+		_event(["crash", h.pack()], func(p: Dictionary) -> bool: return h.victim >= 0 or d == null or p.seat != d.state.id))
+	m.car_back.connect(func(c: Car) -> void: _event(["car_back", c.id]))
 	m.car_wrecked.connect(func(c: Car) -> void: _event(["car_wrecked", c.id, c.at]))
 	if m.royale:
 		m.royale.loot_taken.connect(func(l: Royale.Loot, by: Soldier) -> void: _event(["loot_taken", l.id, by.state.id]))
@@ -541,14 +546,14 @@ func _valid_event(e: Array) -> bool:
 		"exploded": 3, "rocket": 5, "rocket_ended": 6, "earned": 2, "support": 8,
 		"support_ended": 3, "support_hit": 2, "support_hurt": 3, "support_fired": 6,
 		"incoming": 5, "point": 4, "finished": 3, "seat_named": 3,
-		"car": 5, "car_wrecked": 3, "loot_taken": 3, "loot_put": 2, "armed": 5, "collected": 2, "squad_out": 3,
+		"car": 6, "car_wrecked": 3, "crash": 2, "car_back": 2, "loot_taken": 3, "loot_put": 2, "armed": 5, "collected": 2, "squad_out": 3,
 	}
 	if not least.has(e[0]) or e.size() < least[e[0]]:
 		return false
 	var ns: int = _replica.soldiers.size()
 	var np: int = _replica.points.size()
 	var sid := func(i: int) -> bool: return e[i] is int and e[i] >= 0 and e[i] < ns
-	if e[0] in ["car", "car_wrecked", "loot_taken", "loot_put", "armed", "collected", "squad_out"]:
+	if e[0] in ["car", "car_wrecked", "crash", "car_back", "loot_taken", "loot_put", "armed", "collected", "squad_out"]:
 		return _replica.royale != null and _valid_royale(e, ns)
 	match e[0]:
 		"fired", "struck", "flinched", "spawn", "hit", "grenade", "rocket", "rocket_ended", "seat_named":
@@ -569,7 +574,12 @@ func _valid_royale(e: Array, ns: int) -> bool:
 	var known := func(id: Variant) -> bool: return id is String and (id == "" or not Armory.weapon(id).is_empty())
 	match e[0]:
 		"car":
-			return e[1] is int and e[1] >= 0 and e[1] < _replica.royale.cars.size() and e[2] is Vector3 and e[2].is_finite() and e[3] is float and e[4] is float
+			return e[1] is int and e[1] >= 0 and e[1] < _replica.royale.cars.size() and e[2] is Vector3 and e[2].is_finite() and e[3] is float and is_finite(e[3]) and e[4] is float and is_finite(e[4]) \
+					and e[5] is Array and e[5].size() == 4 and e[5].all(func(z: Variant) -> bool: return z is float and is_finite(z))
+		"crash":
+			return Impact.unpack(e[1], _replica) != null
+		"car_back":
+			return e[1] is int and e[1] >= 0 and e[1] < _replica.royale.cars.size()
 		"car_wrecked":
 			return e[1] is int and e[1] >= 0 and e[1] < _replica.royale.cars.size() and e[2] is Vector3 and e[2].is_finite()
 		"loot_taken":
@@ -667,7 +677,24 @@ func _happened(tick: int, e: Array) -> void:
 			c.at = e[2]
 			c.yaw = e[3]
 			c.health = e[4]
+			var worn := func() -> void: c.zones.assign(e[5])
+			if r.me.state.car == c.id + 1:
+				worn.call()
+			else:
+				r.at_tick(tick, worn)
 			r.car_moved.emit(c)
+		"crash":
+			var h := Impact.unpack(e[1], r)
+			if h.victim >= 0:
+				r.last_ram = h  # word of the death comes right after
+			if h.victim == r.me.state.id or r.me.state.car == h.car + 1:
+				r.show_impact(h)
+			else:
+				r.at_tick(tick, r.show_impact.bind(h))
+		"car_back":
+			r.at_tick(tick, func() -> void:
+				r.royale.cars[e[1]].renew()
+				r.car_back.emit(r.royale.cars[e[1]]))
 		"car_wrecked":
 			r.at_tick(tick, func() -> void:
 				r.royale.cars[e[1]].at = e[2]

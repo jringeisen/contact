@@ -90,6 +90,27 @@ func host() -> void:
 	say("car_at", c.at)
 	await hear("saw_car")
 
+	# They drive into someone, and then into a crate.
+	var hits := []
+	m.impact.connect(func(h: Impact) -> void: hits.append(h))
+	var back := Vector3(-60, 0, 26)
+	back.y = game.level.floor_at(back) + .05
+	c.at = back
+	c.yaw = 0.0
+	c.settle()
+	m.car_moved.emit(c)
+	place(her, c.place() * Vector3(-2, .3, 0), 0)
+	var victim := m.soldiers[8]
+	place(victim, Vector3(-60, game.level.floor_at(Vector3(-60, 0, -6)) + .05, -6), 0)
+	place(me, Vector3(-80, game.level.floor_at(Vector3(-80, 0, 20)) + .05, 20), 0)
+	say("run_over", [c.id, victim.state.id])
+	check(await until(func() -> bool: return not victim.state.alive, 12), "they run someone over")
+	var ram: Array = hits.filter(func(h: Impact) -> bool: return h.victim == victim.state.id)
+	await wait(1.0)
+	say("rammed", [ram[0].into if ram else 0.0, c.health, c.zones])
+	await hear("saw_ram")
+	place(her, her.global_position + Vector3(3, .3, 0), 0)
+
 	# Outside the area, and then the end.
 	m.tick = r.areas[0][1] - 60
 	var far := Vector3.ZERO
@@ -198,6 +219,29 @@ func join(args: PackedStringArray) -> void:
 	await wait(.5)
 	check(me.state.move == PlayerState.Move.NORMAL and c.at.distance_to(at) < .2, "gets out, and the car stays (%.2f m apart)" % c.at.distance_to(at))
 	say("saw_car")
+
+	var road: Array = await hear("run_over")
+	var seen := []
+	r.impact.connect(func(h: Impact) -> void: seen.append([h.victim, h.into]))
+	var fell := []
+	r.killed.connect(func(v: Soldier, k: Soldier, _h: bool, why: String) -> void: fell.append([v.state.id, k, why, Ragdoll.blow(v, k, false, why)[1]]))
+	c = ro.cars[road[0]]
+	await until(func() -> bool: return me.global_position.distance_to(c.at) < 3.0)
+	await wait(.5)
+	tap(KEY_F)
+	check(await until(func() -> bool: return me.state.move == PlayerState.Move.DRIVE, 3), "gets in again")
+	before = r.corrections
+	key(KEY_W, true)
+	check(await until(func() -> bool: return not fell.is_empty(), 10), "hears of the death")
+	key(KEY_W, false)
+	key(KEY_SPACE, true)
+	var ram: Array = await hear("rammed")
+	key(KEY_SPACE, false)
+	check(fell[0] == [road[1], me, "car", "car"], "by their own car, and the body goes with it: %s" % [fell[0].slice(2)])
+	check(seen.any(func(h: Array) -> bool: return h[0] == road[1] and absf(h[1] - ram[0]) < .01), "and sees the same blow, %.1f m/s" % ram[0])
+	check(absf(c.health - ram[1]) < .01 and c.zones == ram[2], "the car is as damaged here as there: %.0f left, %s" % [c.health, c.zones])
+	check(r.corrections - before <= 4, "the host corrected %d times" % (r.corrections - before))
+	say("saw_ram")
 
 	await hear("outside")
 	check(await until(func() -> bool: return me.state.health < 99.0 and me.state.alive, 12), "hurt outside the area")

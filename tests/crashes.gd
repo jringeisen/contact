@@ -323,11 +323,15 @@ func _rest() -> void:
 
 func _bodies() -> void:
 	# Someone knocked down is passed over, and gets up again.
+	var push := Tuning.crash().knock_push
+	Tuning.crash().knock_push = .4  # so that they lie in its way
 	var foe := game.soldiers[3]
 	drive(field + Vector3(0, 0, 9), Vector3.FORWARD, 11)
 	foe.spawn(on(field + Vector3(0, 0, 3)), 0)
 	await ticks(200)
 	check(foe.state.alive and foe.state.down == 0.0 and hits.size() == 1 and foe.state.prone_amount < .1, "someone knocked down is hit once and gets up again: %d hits, health %.0f" % [hits.size(), foe.state.health])
+	Tuning.crash().knock_push = push
+	foe.spawn(on(Vector3(-40, 0, 90)), 0)
 	# A body on the ground, in the way of a slow car.
 	var doll := Ragdoll.new()
 	add_child(doll)
