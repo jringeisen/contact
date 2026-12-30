@@ -1,6 +1,7 @@
 extends Node3D
 ## The tools of an operation in a round: a full pouch, plates and an airstrike; and what the enemy does
-## differently. With `-- far` and the changes, it plays three minutes between bots and prints how they went.
+## differently. With `-- far` and the changes, it plays three minutes between bots and prints how they went;
+## with `points` among them, for points.
 ## Run: godot --headless --fixed-fps 60 --path . res://tests/tools.tscn
 
 class Hand:
@@ -150,6 +151,7 @@ func airstrike() -> void:
 func orders() -> void:
 	await bots(["marksmen", "rush"], 40)
 	await bots(["heavies", "air_defense"], 20)
+	await bots(["smoke", "points"], 60)
 
 
 func trade() -> void:
@@ -267,6 +269,13 @@ func bots(change: Array, seconds: int) -> void:
 	game.score_limit = 9999
 	add_child(game)
 	level.begin(game)
+	if "points" in change:
+		change.erase("points")
+		game.set_mode("points")
+	game.steps_heard = Operation.table().steps_heard_m
+	var smokes := []
+	game.smoke_began.connect(func(c: Smoke) -> void:
+		smokes.append(game.points.map(func(p: ControlPoint) -> float: return p.at.distance_to(c.at)).min() if game.points else 99.0))
 	var foes := Sides.squad("russia", 1, 6)
 	Responses.arm(foes, change)
 	for r: Dictionary in Sides.squad("us", 0, 6) + foes:
@@ -299,5 +308,9 @@ func bots(change: Array, seconds: int) -> void:
 	var text := ", ".join(by.keys().map(func(g: String) -> String: return "%s %d at %.0f m" % [g, by[g][0], by[g][1] / by[g][0]]))
 	print("      helicopters of the first team: %d called, %d shot down" % birds)
 	print("%s in %d s: %d to %d. Enemy kills: %s. Marksmen in place %d%% of the time. Rescued %d" % [change, seconds, game.score[0], game.score[1], text, 100 * high / maxi(1, looks), game.rescues])
+	if smokes:
+		print("      %d smokes, %.0f m from the nearest point on average" % [smokes.size(), smokes.reduce(func(a: float, b: float) -> float: return a + b) / smokes.size()])
+	if "smoke" in change:
+		check(smokes.size() > 0 and smokes.reduce(func(a: float, b: float) -> float: return a + b) / smokes.size() < 14.0, "they throw smoke, mostly near the points")
 	if "marksmen" in change:
 		check(high > 0, "marksmen get to their places")

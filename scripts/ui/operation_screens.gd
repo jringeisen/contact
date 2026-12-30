@@ -71,8 +71,73 @@ func show_offers() -> void:
 		Settings.save()
 		show_offers(), false, last)
 	specialty_button(last, show_offers)
+	_m._button("Design your own", show_design, false, last).name = "design"
 	_m._armory_button(last)
 	_m._button("Back", closed.emit, false, last)
+	_m.show()
+
+
+## An operation of the player's own making: levels, modes and what the enemy does in all of it. It pays money only.
+func show_design() -> void:
+	_m._screen = show_design
+	_m._clear()
+	_m._darken(.76, .76)
+	if Profile.design.is_empty():
+		Profile.design = {"rounds": [["kestrel", "kills"], ["crash", "points"], ["market", "points"]], "responses": ["rush"]}
+	var d := Profile.design
+	var levels: Array = Levels.ALL.keys().filter(func(id: String) -> bool: return not Operation.modes_for(id).is_empty())
+	_m._title("Design your own", "Three rounds as you like them, with Supply and tools as always. It pays money, and no commendations.")
+	var row := _m._row()
+	row.add_theme_constant_override("separation", 22)
+	for i in 3:
+		var r: Array = d.rounds[i]
+		var box := VBoxContainer.new()
+		box.add_theme_constant_override("separation", 10)
+		box.custom_minimum_size.x = 400
+		row.add_child(box)
+		box.add_child(_round_line(r, ORDINALS[i]))
+		_m._button("Level: %s" % Levels.ALL[r[0]].name, func() -> void:
+			r[0] = levels[(levels.find(r[0]) + 1) % levels.size()]
+			if r[1] not in Operation.modes_for(r[0]):
+				r[1] = Operation.modes_for(r[0])[0]
+			show_design(), false, box).name = "level_%d" % i
+		_m._button("Mode: %s" % Modes.ALL[r[1]].name, func() -> void:
+			var modes := Operation.modes_for(r[0])
+			r[1] = modes[(modes.find(r[1]) + 1) % modes.size()]
+			show_design(), false, box).name = "mode_%d" % i
+	_m._gap(8)
+	_m._box.add_child(_m._label("What the enemy does, in every round", 22, GOLD))
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 22)
+	grid.add_theme_constant_override("v_separation", 10)
+	_m._box.add_child(grid)
+	for r: Dictionary in Operation.table().responses:
+		var on: bool = r.id in d.responses
+		var box := VBoxContainer.new()
+		box.custom_minimum_size.x = 400
+		grid.add_child(box)
+		var b := _m._button("%s: %s" % [r.name, "yes" if on else "no"], func() -> void:
+			if on:
+				d.responses.erase(r.id)
+			else:
+				d.responses.append(r.id)
+			show_design(), false, box)
+		b.name = "with_" + r.id
+		if on:
+			b.add_theme_color_override("font_color", GOOD)
+		box.add_child(_words(r.blurb, 15, DIM, 400))
+	_m._gap(8)
+	var price := int(Operation.table().own_price)
+	var foot := _m._row()
+	var go := _m._button("Play it for %s" % praise(price), chosen.emit.bind(Operation.OWN), true, foot)
+	go.name = "own"
+	go.disabled = Profile.commendations < price
+	_m._button("Back", func() -> void:
+		Profile.save()
+		show_offers(), false, foot)
+	if go.disabled:
+		_m._note("You have no commendations to spend yet.", GOLD)
 	_m.show()
 
 
@@ -95,10 +160,13 @@ func show_specialties(back: Callable) -> void:
 	var free := Profile.seasoned and Profile.specialties.is_empty()
 	_m._title("Specialties", "Your first operation is done, so the first one is free. Pick any." if free else
 			"You take one along for a whole operation, and it always costs you something. You choose before the first round.")
-	var row := _m._row()
-	row.add_theme_constant_override("separation", 22)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 22)
+	grid.add_theme_constant_override("v_separation", 18)
+	_m._box.add_child(grid)
 	for r: Dictionary in Operation.table().specialties:
-		_specialty(r, row, back)
+		_specialty(r, grid, back)
 	_m._gap(6)
 	var note := "You have %s." % praise(Profile.commendations)
 	if not Profile.seasoned and Profile.specialties.is_empty():
@@ -138,6 +206,19 @@ func _specialty(r: Dictionary, into: Container, back: Callable) -> void:
 		show_specialties(back), not mine and Profile.can_get_specialty(r.id), box, false)
 	b.name = r.id
 	b.disabled = not mine and not Profile.can_get_specialty(r.id)
+	if taken and r.id == "two_rifles":
+		_rifle_button(box, show_specialties.bind(back))
+
+
+## Which gun the specialty of two rifles brings beside the first.
+func _rifle_button(into: Container, back: Callable) -> void:
+	var gun := Profile.rifle_two()
+	var b := _m._button("Second gun: %s" % Armory.weapon(gun).name if gun else "Second gun: buy one in the armory", func() -> void:
+		Profile.next_rifle_two()
+		handed.emit()
+		back.call(), false, into)
+	b.name = "rifle_two"
+	b.disabled = gun == ""
 
 
 ## What there is to look forward to, for the report.
@@ -230,7 +311,7 @@ func show_stop(o: Operation, lost := false) -> void:
 	var right := halves[1]
 	right.add_child(_m._label("%s next" % ORDINALS[o.number()], 30))
 	right.add_child(_round_line(o.plan(), Modes.goal(o.plan()[1]) if o.plan()[1] == "points" else "First team to %d kills wins." % Operation.table().limits.kills))
-	right.add_child(_m._label("You hold %s" % praise(o.held), 22, GOLD))
+	right.add_child(_m._label("Your own design: it pays money only" if o.id == Operation.OWN else "You hold %s" % praise(o.held), 22, GOLD))
 	for road: String in o.roads():
 		_road(o, road, right)
 	if _guest():
@@ -238,7 +319,7 @@ func show_stop(o: Operation, lost := false) -> void:
 	elif _m.session.active():
 		_who_is_ready(right)
 	if o.stage == "resupply_2" and not _guest():
-		_m._button("Withdraw and keep %s" % praise(o.held), func() -> void:
+		_m._button("Withdraw and keep %s" % praise(o.held) if o.held else "End it here", func() -> void:
 			if o.withdraw():
 				Profile.keep_operation(o)
 				show_report(o), false, right)
@@ -253,6 +334,8 @@ func show_stop(o: Operation, lost := false) -> void:
 				handed.emit()
 				Sfx.play_ui("mag_in", -10)
 				show_stop(o, lost), false, foot).name = "setup"
+	if "two_rifles" in o.along():
+		_rifle_button(foot, show_stop.bind(o, lost))
 	if _guest():
 		_m._button("Leave the game", _m.session.leave, false, foot)
 		_m.show()
@@ -280,11 +363,11 @@ func _tool(o: Operation, t: Dictionary, into: Container) -> void:
 	words.add_theme_constant_override("separation", 0)
 	row.add_child(words)
 	words.add_child(_m._label(t.name, 22, GOOD if have else Color(.94, .95, .93)))
-	var others := Profile.specialties.filter(func(s: String) -> bool: return s not in o.along())
+	var others := Profile.specialties.filter(func(s: String) -> bool: return s not in o.along() and Operation.goes_with(s, o.specialty))
 	var none_left: bool = t.id == "second" and not have and others.is_empty()
 	var more: String = t.blurb + _keys(t.id)
 	if t.id == "second" and (have or none_left):
-		more = "%s goes along as well" % Operation.row("specialties", o.second).name if have else "For when you own another one. Commendations buy them"
+		more = "%s goes along as well" % Operation.row("specialties", o.second).name if have else "For when you own another one that can go with it. Commendations buy them"
 	words.add_child(_words(more, 16, DIM, 400))
 	var b := _m._button("Yours" if have else "%d Supply" % t.price, func() -> void:
 		if t.id == "second":
@@ -311,7 +394,7 @@ func show_second(o: Operation) -> void:
 	var row := _m._row()
 	row.add_theme_constant_override("separation", 22)
 	for r: Dictionary in Operation.table().specialties:
-		if r.id not in Profile.specialties or r.id in o.along():
+		if r.id not in Profile.specialties or not Operation.goes_with(r.id, o.specialty):
 			continue
 		var box := _specialty_box(r, row, "device_2" if _has_device(o.specialty) else "device")
 		_m._button("Take it along", func() -> void:
@@ -336,6 +419,8 @@ func _keys(tool: String, device := "device") -> String:
 		"decoy": return ". Hold and let go %s to throw it" % KeyBindings.key(device)
 		"trade": return ". %s does it" % KeyBindings.key("trade")
 		"second": return ""
+		"beacon": return ". %s sets it up in front of you" % KeyBindings.key(device)
+		"quiet", "two_rifles": return ""
 		"sapper": return ". %s lays one in front of you" % KeyBindings.key(device)
 		"spotter": return ". It happens by itself while you aim"
 	return ". Hold %s to aim it" % KeyBindings.key("airstrike")
@@ -360,7 +445,7 @@ func _who_is_ready(into: Container) -> void:
 
 ## One way on: what it can bring and cost, and what the enemy will do.
 func _road(o: Operation, road: String, into: Container) -> void:
-	var stake := Operation.stake(road)
+	var stake := o.risk(road)
 	var b := _m._button("", went.emit.bind(road), road != "hard", into, road != "hard" and not _guest())
 	b.name = road
 	b.disabled = _guest()
@@ -370,21 +455,22 @@ func _road(o: Operation, road: String, into: Container) -> void:
 	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 12)
 	box.add_theme_constant_override("separation", 1)
 	b.add_child(box)
-	box.add_child(_m._label({"safe": "Safe road", "hard": "Hard road", "final": "Play the final"}[road], 23, ink))
+	box.add_child(_m._label({"safe": "Safe road" if o.id != Operation.OWN else "Play round 2", "hard": "Hard road", "final": "Play the final"}[road], 23, ink))
 	var risk := mini(o.held, -stake[1])
-	box.add_child(_m._label("Win and gain %s.  Lose and %s" % [praise(stake[0]), "give back %d" % risk if risk else "it costs nothing"], 17, soft))
+	if o.id != Operation.OWN:
+		box.add_child(_m._label("Win and gain %s.  Lose and %s" % [praise(stake[0]), "give back %d" % risk if risk else "it costs nothing"], 17, soft))
 	var new := o.answers(road)
 	var lines := []
 	for id: String in new:
 		var r := Operation.row("responses", id)
 		lines.append("%s: %s. %s" % [r.name, r.blurb, r.opens])
-	if new.is_empty():
+	if new.is_empty() and o.id != Operation.OWN:
 		lines.append("The enemy changes nothing%s" % ("" if o.way() or road == "hard" else ", as they won"))
 	if o.responses:
 		lines.append("Still: %s" % " and ".join(o.responses.map(func(id: String) -> String: return Operation.row("responses", id).name)))
 	for l: String in lines:
 		box.add_child(_words(l, 15, soft, 540))
-	b.custom_minimum_size.y = 84 + 42 * new.size() + (22 if new.is_empty() else 0) + (22 if o.responses else 0)
+	b.custom_minimum_size.y = (84 if o.id != Operation.OWN else 60) + 42 * new.size() + (22 if new.is_empty() and o.id != Operation.OWN else 0) + (22 if o.responses else 0)
 	_let_through(box)
 
 
@@ -396,7 +482,7 @@ func show_report(o: Operation) -> void:
 	_m._title("%s: report" % o.title(), "Your specialt%s: %s." % ["ies" if o.second else "y", _names("specialties", o.along())] if o.along() else "")
 	for i in o.results.size():
 		var r: Dictionary = o.results[i]
-		var plan: Array = Operation.row("operations", o.id).rounds[i]
+		var plan: Array = o.about().rounds[i]
 		var line := _m._row()
 		line.add_theme_constant_override("separation", 26)
 		var outcome := _m._label("Missed" if r.missed else "Left" if r.quit else "Won" if r.won else "Lost", 24, GOOD if r.won else BAD)
@@ -414,7 +500,10 @@ func show_report(o: Operation) -> void:
 		if parts:
 			words.add_child(_m._label("  ".join(parts), 16, DIM))
 	_m._gap(8)
-	_m._box.add_child(_m._label("+%s%s" % [praise(pay.commendations), ",  %s for %d Supply left" % [Money.text(pay.money), o.supply] if pay.money else ""], 28, GOLD))
+	var got := [] if o.id == Operation.OWN else [praise(pay.commendations)]
+	if pay.money or got.is_empty():
+		got.append("%s for %d Supply left" % [Money.text(pay.money), o.supply])
+	_m._box.add_child(_m._label("+" + ",  ".join(got), 28, GOLD))
 	_m._box.add_child(_m._label("You have %s in all.  %s" % [praise(Profile.commendations), _next_unlock()], 20))
 	_m._box.add_child(_m._label("On the table next: %s." % ",  ".join(Profile.offers.map(func(id: String) -> String:
 		var next := Operation.row("operations", id)

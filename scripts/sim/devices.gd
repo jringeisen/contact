@@ -9,6 +9,8 @@ signal decoy_began(d: Decoy)
 signal decoy_shot(d: Decoy)
 signal decoy_ended(d: Decoy)
 signal mine_laid(m: Mine)
+signal beacon_set(b: Beacon)
+signal beacon_gone(b: Beacon, broken: bool)  ## by an enemy, or given up for a new one
 signal mine_gone(m: Mine)  ## it went off, or an older one was given up for a new one
 
 const TICKS := 60
@@ -30,7 +32,18 @@ class Mine:
 	var hit := false  ## by another blast, so it goes off too
 
 
+## A place where the team of whoever set it up comes back.
+class Beacon:
+	var at := Vector3.ZERO
+	var normal := Vector3.UP
+	var by: Soldier
+	var next := 0  ## the tick from which someone can come back at it again
+	var beep := 0
+	var hit := false
+
+
 var decoys: Array[Decoy] = []
+var beacons: Array[Beacon] = []
 var mines: Array[Mine] = []  ## oldest first
 var marks := {}  ## enemy -> [the tick it wears off, the team that sees it]
 var aims := {}  ## spotter -> [the enemy they have in the sights or null, for how long]
@@ -64,6 +77,8 @@ func step(delta: float) -> void:
 			_game.explode(m.at + m.normal * .15, m.by, rule("sapper"), "mine")
 			if _game.over:
 				return
+	for b: Beacon in beacons.duplicate():
+		_stand(b)
 
 
 # --- Spotter ------------------------------------------------------------------
@@ -180,6 +195,9 @@ func lay(s: Soldier) -> bool:
 		return false
 	if following:
 		return true
+	if s.state.laying == "beacon":
+		put_beacon(spot[0], spot[1], s)
+		return true
 	var own := mines.filter(func(m: Mine) -> bool: return m.by == s)
 	if own.size() >= int(rule("sapper").most):
 		mines.erase(own[0])
@@ -216,8 +234,11 @@ func _stepped_on(m: Mine) -> bool:
 	return false
 
 
-## A blast sets off mines near it.
+## A blast sets off mines near it, and breaks beacons.
 func shake(at: Vector3, reach: float) -> void:
+	for b in beacons:
+		if b.at.distance_to(at) < reach * .6 and _game.clear(at + Vector3.UP * .1, b.at + b.normal * .3):
+			b.hit = true
 	for m in mines:
 		if m.at.distance_to(at) < reach * .6 and _game.clear(at + Vector3.UP * .1, m.at + m.normal * .15):
 			m.hit = true
@@ -226,3 +247,63 @@ func shake(at: Vector3, reach: float) -> void:
 ## Whether someone of this team who comes back here would soon tread on one.
 func mined(at: Vector3, team: int) -> bool:
 	return mines.any(func(m: Mine) -> bool: return m.by.state.team != team and m.at.distance_to(at) < 5.0)
+
+
+# --- Beacon -------------------------------------------------------------------
+
+func put_beacon(at: Vector3, normal: Vector3, by: Soldier) -> void:
+	for old: Beacon in beacons.duplicate():
+		if old.by == by:
+			_remove(old, false)
+	var b := Beacon.new()
+	b.at = at
+	b.normal = normal
+	b.by = by
+	b.beep = _game.tick + TICKS
+	beacons.append(b)
+	beacon_set.emit(b)
+
+
+func _remove(b: Beacon, broken: bool) -> void:
+	beacons.erase(b)
+	beacon_gone.emit(b, broken)
+
+
+func take_beacon(at: Vector3, broken: bool) -> void:
+	for b: Beacon in beacons.duplicate():
+		if b.at.distance_to(at) < .05:
+			_remove(b, broken)
+
+
+## Enemies hear it and come to look. One who gets to it breaks it.
+func _stand(b: Beacon) -> void:
+	if following:
+		return
+	if b.hit or _game.soldiers.any(func(s: Soldier) -> bool: return s.state.team != b.by.state.team and s.state.on_foot() \
+			and s.feet().distance_to(b.at) < rule("beacon").broken_m and _game.clear(b.at + b.normal * .3, s.heart(.5))):
+		_remove(b, true)
+	elif _game.tick >= b.beep:
+		b.beep = _game.tick + int(rule("beacon").beep_s * TICKS)
+		for other: Soldier in _game.brains:
+			if _game.brains[other] is BotBrain and other.state.alive:
+				_game.brains[other].hear(b.at, b.by.state.team, rule("beacon").heard_m)
+
+
+## Where someone could come back at a beacon of their team: [[place, beacon], ...]. None with an enemy near it.
+func returns(s: Soldier) -> Array:
+	var out := []
+	for b in beacons:
+		if b.by.state.team != s.state.team or _game.tick < b.next or _game.soldiers.any(func(o: Soldier) -> bool:
+				return o.state.team != s.state.team and o.state.on_foot() and o.feet().distance_to(b.at) < rule("beacon").clear_m):
+			continue
+		for i in 6:
+			var way := Vector3.FORWARD.rotated(Vector3.UP, i * TAU / 6)
+			var at := b.at + way * 1.2 + Vector3.UP * .08
+			if _game.clear(b.at + Vector3.UP * .9, at + Vector3.UP * .9) and not _game.clear(at + Vector3.UP * .5, at + Vector3.DOWN * .4) and s.fits(at, Soldier.STAND_HEIGHT, Soldier.LAYER_WORLD):
+				out.append([Transform3D(Basis(Vector3.UP, atan2(-way.x, -way.z)), at), b])
+	return out
+
+
+## Someone comes back there now, so the next has to wait.
+func used(b: Beacon) -> void:
+	b.next = _game.tick + int(rule("beacon").every_s * TICKS)

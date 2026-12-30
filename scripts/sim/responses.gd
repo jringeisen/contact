@@ -20,7 +20,9 @@ static func arm(squad: Array, ids: Array) -> void:
 				one.guns[1] = [r.launcher, {}]
 			if r.has("plates"):
 				one.guns.append({"throw": "frag", "gear": {}, "fitted": int(r.plates)})
+			if r.has("throws"):
+				one.guns.append({"throw": r.throws, "gear": {}})
 			one.orders = {}
-			for order: String in ["flank", "closes_to", "perched", "suppress", "downs_air"]:
+			for order: String in ["flank", "closes_to", "perched", "suppress", "downs_air", "smokes"]:
 				if r.has(order):
 					one.orders[order] = r[order]

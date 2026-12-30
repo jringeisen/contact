@@ -237,7 +237,9 @@ func _ready() -> void:
 	await press(Profile.offers[0])
 	await round_up()
 	var foe: Soldier = game.current.soldiers[7]
-	game.current.brains.erase(foe)
+	for s: Soldier in game.current.soldiers:
+		if s != game.player:
+			game.current.brains.erase(s)  # nobody else may shoot at them
 	foe.spawn(game.player.global_position - Basis(Vector3.UP, game.player.state.yaw).z * 9.0, 0)
 	game.input._aim_toggle = true
 	Settings.toggle_aim = true
@@ -264,6 +266,51 @@ func _ready() -> void:
 	await press("Choose the next operation")
 	await press("Back")
 	check(button("Operation") != null and game.operation == null, "back at the menu")
+	await press("Operation")
+	await press("design")
+	check(says("What the enemy does") and button("own") != null, "one can design an operation")
+	await press("level_1")
+	await press("with_heavies")
+	await picture("design")
+	var had := Profile.commendations
+	await press("own")
+	await round_up()
+	check(Profile.commendations == had - 1 and game.operation.id == "own" and "heavies" in game.operation.responses, "and play it")
+	Profile.specialties = ["two_rifles", "beacon"]
+	Profile.owned = ["m4", "glock", "ak47"]
+	game.operation.specialty = "two_rifles"
+	game._hand_over()
+	game.current.respawn(game.player)
+	check(game.player.guns[1].id == "ak47", "with two rifles")
+	game.input.want_slot(1)
+	await ticks(90)
+	await picture("second_rifle")
+	await play(true, 5)
+	await press("Go to resupply")
+	check(says("Your own design") and button("hard") == null, "the stop of it has one road")
+	await picture("own_stop")
+	game.operation.specialty = "beacon"
+	await press("safe")
+	await round_up()
+	check(game.player.guns[1].unarmed() and game.player.state.devices == {"beacon": 1}, "a beacon takes the pistol's place")
+	key(KEY_B, true)
+	await ticks(110)
+	key(KEY_B, false)
+	check(game.current.devices.beacons.size() == 1, "B sets it up")
+	game.player.global_position -= Basis(Vector3.UP, game.player.state.yaw) * Vector3(.5, 0, -2.0)
+	game.input.pitch = -.35
+	await ticks(20)
+	await picture("beacon")
+	game.set_paused(true)
+	await ticks(3)
+	await press("Leave round, which loses it")
+	await press("End it here")
+	await picture("own_report")
+	await press("specialties")
+	await picture("specialties_6")
+	await press("Back")
+	await press("Choose the next operation")
+	await press("Back")
 	Settings.mode = "kills"
 	game.start_round()
 	await round_up()

@@ -144,7 +144,7 @@ func start_round(o: Operation = null) -> void:
 	operation = o.shared() if o else {}
 	var roster := [{"name": clean_name(Settings.player_name), "team": _team(_my_team), "bot": false, "guns": Profile.loadout()}]
 	if o:
-		RoundPlan.equip(roster[0].guns, o.brought())
+		RoundPlan.equip(roster[0].guns, Profile.brought(o))
 	for p: Dictionary in _known():
 		p.ready = false
 		var team := _team(p.team)
@@ -168,7 +168,7 @@ func _guns_of(p: Dictionary) -> Array:
 	if operation:
 		var b: Dictionary = p.brought.duplicate(true)
 		if b.key != operation.key:  # they have nothing yet, but what they chose to take along
-			b = {"tools": [], "specialties": b.specialties.slice(0, 1)}
+			b = {"tools": [], "specialties": b.specialties.slice(0, 1), "rifle": b.rifle}
 		RoundPlan.equip(guns, b)
 	return guns
 
@@ -214,6 +214,8 @@ func carry(m: Match) -> void:
 	m.devices.decoy_began.connect(func(d: Devices.Decoy) -> void: _event(["decoy", d.by.state.id, d.at]))
 	m.devices.mine_laid.connect(func(d: Devices.Mine) -> void: _event(_mine(d)))
 	m.devices.mine_gone.connect(func(d: Devices.Mine) -> void: _event(["mine_gone", d.at]))
+	m.devices.beacon_set.connect(func(b: Devices.Beacon) -> void: _event(_beacon(b)))
+	m.devices.beacon_gone.connect(func(b: Devices.Beacon, broken: bool) -> void: _event(["beacon_gone", b.at, broken]))
 	m.plate_dropped.connect(func(p: Array) -> void:
 		_event(["plate", p[0], p[3]], func(q: Dictionary) -> bool: return q.seat == p[2].state.id))
 	m.plate_taken.connect(func(p: Array, by: Soldier) -> void:
@@ -262,6 +264,10 @@ func carry(m: Match) -> void:
 
 func _mine(m: Devices.Mine) -> Array:
 	return ["mine", m.by.state.id, m.at, m.normal]
+
+
+func _beacon(b: Devices.Beacon) -> Array:
+	return ["beacon", b.by.state.id, b.at, b.normal]
 
 
 func _support(sup: Support) -> Array:
@@ -506,7 +512,7 @@ func _from_player(peer: ENetPacketPeer, channel: int, data: PackedByteArray) -> 
 		if p.loadout[2].get("card", {}) != card:
 			share_lobby()
 		if p.seat >= 0 and _match:
-			_match.soldiers[p.seat].carry_next(p.loadout)
+			_match.soldiers[p.seat].carry_next(_guns_of(p))
 	elif what[0] == "ready" and p.known and what.size() == 2 and what[1] is bool and p.ready != what[1]:
 		p.ready = what[1]
 		share_lobby()
@@ -557,6 +563,8 @@ func _seat_late(peer: ENetPacketPeer) -> void:
 		_tell(peer, ["event", _round, _match.tick, ["smoke", s.at, s.began]])
 	for m in _match.devices.mines:
 		_tell(peer, ["event", _round, _match.tick, _mine(m)])
+	for b in _match.devices.beacons:
+		_tell(peer, ["event", _round, _match.tick, _beacon(b)])
 
 
 ## Someone who joined: something from the host.
@@ -607,7 +615,7 @@ func _valid_event(e: Array) -> bool:
 		"support_ended": 3, "support_hit": 2, "support_hurt": 3, "support_fired": 6,
 		"incoming": 5, "point": 4, "finished": 3, "seat_named": 3,
 		"car": 5, "car_wrecked": 3, "loot_taken": 3, "loot_put": 2, "armed": 5, "collected": 2, "squad_out": 3,
-		"marked": 3, "decoy": 3, "mine": 4, "mine_gone": 2, "plate": 3, "plate_taken": 3, "traded": 2,
+		"marked": 3, "decoy": 3, "mine": 4, "mine_gone": 2, "beacon": 4, "beacon_gone": 3, "plate": 3, "plate_taken": 3, "traded": 2,
 	}
 	if not least.has(e[0]) or e.size() < least[e[0]]:
 		return false
@@ -623,9 +631,9 @@ func _valid_event(e: Array) -> bool:
 			return sid.call(3)
 		"killed", "assisted", "marked":
 			return sid.call(1) and sid.call(2)
-		"decoy", "mine":
+		"decoy", "mine", "beacon":
 			return sid.call(1) and e[2] is Vector3 and e[2].is_finite() and (e.size() < 4 or e[3] is Vector3 and e[3].is_normalized())
-		"mine_gone", "plate", "plate_taken":
+		"mine_gone", "beacon_gone", "plate", "plate_taken":
 			return e[1] is Vector3 and e[1].is_finite() and (e.size() < 3 or e[2] is bool)
 		"traded":
 			return e[1] is int and e[1] >= 0 and e[1] < Support.KEYS.size()
@@ -696,6 +704,10 @@ func _happened(tick: int, e: Array) -> void:
 			r.at_tick(tick, r.devices.put_mine.bind(e[2], e[3], all[e[1]]))
 		"mine_gone":
 			r.at_tick(tick, r.devices.take_mine.bind(e[1]))
+		"beacon":
+			r.at_tick(tick, r.devices.put_beacon.bind(e[2], e[3], all[e[1]]))
+		"beacon_gone":
+			r.at_tick(tick, r.devices.take_beacon.bind(e[1], e[2]))
 		"plate":
 			r.at_tick(tick, r.show_plate.bind(e[1], e[2]))
 		"plate_taken":

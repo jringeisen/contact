@@ -26,6 +26,8 @@ var feats := {}  ## badge id -> how often, or the most at once
 var shown: Array = []  ## badges others see, by id
 var commendations := 0
 var specialties: Array = []  ## owned, by id
+var second_rifle := ""  ## for the specialty of that kind; see rifle_two
+var design := {}  ## the operation the player made last, see Operation.allowed_design
 var specialty := ""  ## taken along on the next operation, or none
 var seasoned := false  ## has played an operation to its end, which brings the first specialty for free
 var offers: Array = []  ## operations to choose from, by id
@@ -63,6 +65,8 @@ func reset() -> void:
 	commendations = 0
 	specialties = []
 	specialty = ""
+	second_rifle = ""
+	design = {}
 	seasoned = false
 	offers = Operation.offers([])
 	operation = null
@@ -137,6 +141,9 @@ func load_from_disk() -> void:
 				specialties.append(id)
 	if d.get("specialty") is String and d.specialty in specialties:
 		specialty = d.specialty
+	if d.get("second_rifle") is String:
+		second_rifle = d.second_rifle
+	design = Operation.allowed_design(d.get("design"))
 	seasoned = d.get("seasoned") == true or int(d.get("format", 1)) == 2 and not settled.is_empty()
 
 
@@ -162,7 +169,7 @@ func save() -> void:
 	f.store_string(JSON.stringify({"format": FORMAT, "money": money, "owned": owned, "equipped": equipped, "sidearm": sidearm, "xp": xp, "builds": builds,
 			"setups": setups, "painted": painted, "gear": gear, "worn": worn, "throws": throws,
 			"rank_xp": rank_xp, "feats": feats, "shown": shown,
-			"commendations": commendations, "specialties": specialties, "specialty": specialty, "seasoned": seasoned, "offers": offers, "operation": operation.save() if operation else {}, "joined": joined.save() if joined else {}, "settled": settled}, " "))
+			"commendations": commendations, "specialties": specialties, "specialty": specialty, "second_rifle": second_rifle, "design": design, "seasoned": seasoned, "offers": offers, "operation": operation.save() if operation else {}, "joined": joined.save() if joined else {}, "settled": settled}, " "))
 	f.close()
 	DirAccess.rename_absolute(path + ".new", path)
 	changed.emit()
@@ -472,8 +479,13 @@ func earn(id: String, cash: int, gained_xp: int) -> Array:
 
 # --- Operations ---------------------------------------------------------------
 
+## With the id Operation.OWN it is the one in `design`, which costs commendations. Null if there are too few.
 func start_operation(id: String) -> Operation:
-	operation = Operation.begin(id, "%08x" % randi(), specialty)
+	if id == Operation.OWN:
+		if design.is_empty() or commendations < int(Operation.table().own_price):
+			return null
+		commendations -= int(Operation.table().own_price)
+	operation = Operation.begin(id, "%08x" % randi(), specialty, design)
 	save()
 	return operation
 
@@ -494,7 +506,7 @@ func keep_operation(o := operation) -> void:
 	if o.stage == "report":
 		var pay := o.payout()
 		if settle(o.key, pay.money, pay.commendations):
-			if o == operation:
+			if o == operation and o.id != Operation.OWN:
 				offers = Operation.offers(offers, o.id)
 			seasoned = seasoned or o.played_out()
 	save()
@@ -507,7 +519,7 @@ func follow_operation(d: Dictionary) -> Operation:
 	if joined == null or joined.key != d.key:
 		if d.key in settled or d.stage == "report":
 			return null
-		joined = Operation.begin(d.id, d.key, specialty)
+		joined = Operation.begin(d.id, d.key, specialty, Operation.allowed_design(d.get("design")))
 	joined.follow(d)
 	keep_operation(joined)
 	return joined
@@ -525,9 +537,32 @@ func host_gone() -> int:
 	return due
 
 
-## What the host needs to know for a round of an operation, see Operation.allowed_brought.
-func brought() -> Dictionary:
-	return joined.brought() if joined and joined.stage != "report" else {"key": "", "tools": [], "specialties": [specialty] if specialty else []}
+## What the player brings to a round of an operation: {key, tools, specialties, rifle}. Without one, as before the first
+## round of a friend's, it is only the specialty.
+func brought(o := joined) -> Dictionary:
+	var out := {"key": "", "tools": [], "specialties": [specialty] if specialty else [], "rifle": []}
+	if o and o.stage != "report":
+		out.merge({"key": o.key, "tools": o.tools.duplicate(), "specialties": o.along()}, true)
+	if "two_rifles" in out.specialties and rifle_two():
+		out.rifle = [rifle_two(), build(rifle_two()).duplicate(true)]
+	return out
+
+
+## The long gun carried beside the first one with that specialty, or "" while the player owns no other.
+func rifle_two() -> String:
+	var others := _other_rifles()
+	return second_rifle if second_rifle in others else others[0] if others else ""
+
+
+func _other_rifles() -> Array:
+	return owned.filter(func(id: String) -> bool: return not Armory.sidearm(id) and id != equipped)
+
+
+func next_rifle_two() -> void:
+	var others := _other_rifles()
+	if others:
+		second_rifle = others[(others.find(rifle_two()) + 1) % others.size()]
+		save()
 
 
 ## Pays commendations for a high place in Closing Ground. Returns how many.

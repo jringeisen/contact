@@ -27,6 +27,7 @@ func _ready() -> void:
 	offers()
 	friends()
 	places()
+	own()
 	if "income" in OS.get_cmdline_user_args():
 		income()
 	print("%d failures" % failures)
@@ -315,7 +316,7 @@ func friends() -> void:
 	Profile.specialties = ["sapper", "decoy"]
 	Profile.specialty = "sapper"
 	var host := Operation.begin("cold_iron")
-	check(Profile.follow_operation({}) == null and Profile.brought() == {"key": "", "tools": [], "specialties": ["sapper"]}, "without one, only the specialty comes along")
+	check(Profile.follow_operation({}) == null and Profile.brought() == {"key": "", "tools": [], "specialties": ["sapper"], "rifle": []}, "without one, only the specialty comes along")
 	var o := Profile.follow_operation(host.shared())
 	check(o == Profile.joined and o.key == host.key and o.specialty == "sapper" and Profile.operation == null, "someone who joins has one of their own")
 	host.finish(true, {"kills": 20}, false, {"kills": 25, "far": 20})
@@ -348,7 +349,7 @@ func friends() -> void:
 		var d := host.shared()
 		d[bad[0]] = bad[1]
 		check(not Operation.is_shared(d), "but not with %s %s" % bad)
-	check(Operation.allowed_brought({"key": "a", "tools": ["plates", "plates", "tank", 3], "specialties": ["decoy", "sapper", "x"]}) == {"key": "a", "tools": ["plates"], "specialties": ["decoy"]}, "tools and specialties from elsewhere are checked")
+	check(Operation.allowed_brought({"key": "a", "tools": ["plates", "plates", "tank", 3], "specialties": ["decoy", "sapper", "x"]}) == {"key": "a", "tools": ["plates"], "specialties": ["decoy"], "rifle": []}, "tools and specialties from elsewhere are checked")
 
 
 func places() -> void:
@@ -356,3 +357,35 @@ func places() -> void:
 	var got := [1, 2, 3, 4, 8, 0].map(func(n: int) -> int: return Profile.pay_place("round%d" % n, n))
 	check(got == [2, 1, 1, 0, 0, 0] and Profile.commendations == 4, "the top three in Closing Ground bring 2, 1 and 1")
 	check(Profile.pay_place("round1", 1) == 0 and Profile.commendations == 4, "once for each round")
+
+
+## One that the player made.
+func own() -> void:
+	Profile.reset()
+	check(Profile.start_operation("own") == null, "there is none without a design")
+	Profile.design = {"rounds": [["silo", "kills"], ["silo", "points"], ["ship", "kills"]], "responses": ["rush", "smoke"]}
+	check(Profile.start_operation("own") == null, "nor without a commendation")
+	Profile.commendations = 3
+	var o := Profile.start_operation("own")
+	check(o and Profile.commendations == 2 and o.plan() == ["silo", "kills"] and o.responses == ["rush", "smoke"], "it costs one, and the enemy does its worst from the start")
+	o.finish(true, {"kills": 30})
+	check(o.held == 0 and o.supply == 360 and o.roads() == ["safe"] and o.answers("safe") == [], "winning brings Supply only, and there is one road")
+	Profile.save()
+	Profile.load_from_disk()
+	o = Profile.operation
+	check(o and o.id == "own" and o.go("safe") and o.plan() == ["silo", "points"], "it is saved")
+	check(Operation.is_shared(o.shared()), "friends can come along")
+	o.finish(false, {})
+	o.go("final")
+	o.finish(true, {})
+	var offers := Profile.offers.duplicate()
+	Profile.keep_operation()
+	check(Profile.commendations == 2 and Profile.money == o.supply * 2 and Profile.offers == offers, "at the end it pays money")
+	for bad: Variant in [null, {}, {"rounds": []}, {"rounds": [["silo", "kills"], ["silo", "kills"], ["moon", "kills"]]}, {"rounds": [["silo", "kills"], ["silo", "kills"], ["silo", "royale"]]}, {"rounds": [["silo", "kills"], ["island", "kills"], ["silo", "points"]]}]:
+		check(Operation.allowed_design(bad) == {}, "not %s" % [bad])
+	o = Operation.begin("dead_load")
+	o.finish(true, {"kills": 10}, false, {"kills": 30, "held": true})
+	check(o.way() == "held" and o.answers("safe") == ["smoke"], "an enemy who hardly held a point brings smoke")
+	o = Operation.begin("broken_wing")
+	o.finish(true, {"kills": 10}, false, {"kills": 30, "held": true})
+	check("smoke" not in o.answers("hard"), "but not to a round without points")

@@ -34,7 +34,7 @@ func _ready() -> void:
 	if "draw" in OS.get_cmdline_user_args():
 		await draw()
 	else:
-		for part: String in ["none", "spotter", "loud", "decoy", "with_pouch", "both", "sapper", "blasts", "drawn"]:
+		for part: String in ["none", "spotter", "loud", "decoy", "with_pouch", "both", "sapper", "blasts", "drawn", "quiet", "two_rifles", "beacon"]:
 			await call(part)
 	print("%d failures" % failures)
 	get_tree().quit(1 if failures else 0)
@@ -165,6 +165,104 @@ func both() -> void:
 	check(kinds == ["decoy"] and st.devices == {"sapper": 2, "decoy": 0}, "the second key throws the decoy")
 	await press(all[0], "device", 5, 65)
 	check(game.devices.mines.size() == 1 and st.devices == {"sapper": 1, "decoy": 0}, "and the first lays a mine")
+
+
+func quiet() -> void:
+	for own: Array in [[], ["quiet"]]:
+		var all := await stage(own)
+		game.steps_heard = 9.0
+		var bot := BotBrain.new(all[1], game, .5)  # it looks away, and only listens
+		game.brains[all[1]] = bot
+		all[1].spawn(OPEN + Vector3(0, 0, 9), PI)
+		bot.reset()
+		var cmd: PlayerCommand = game.brains[all[0]].cmd
+		cmd.move = Vector2(0, 1)
+		cmd.sprint = true
+		await ticks(25)
+		bot._visible = false
+		bot._lost_for = 99.0
+		bot._listen_for_steps()
+		check((bot._lost_for == 0.0) == own.is_empty(), "%s step: the enemy %s" % ["a quiet" if own else "a usual", "does not hear it" if own else "hears someone run"])
+		bot._lost_for = 99.0
+		var sup := Support.new()
+		sup.owner = all[1]
+		sup._tell_bots(game)
+		check((bot._lost_for == 0.0) == own.is_empty(), "and a recon sweep %s them" % ("misses" if own else "finds"))
+		for i in 5:
+			game._count_streak(all[0], "shot")
+		check(all[0].state.rewards == ([0, 1, 0, 0] if own else [1, 1, 0, 0]), "five kills in a row: %s" % [all[0].state.rewards])
+
+
+func two_rifles() -> void:
+	Profile.path = "user://test_specialties.json"
+	Profile.reset()
+	Profile.specialty = "two_rifles"
+	check(Profile.brought().rifle == [], "without another gun there is no second one")
+	Profile.owned = ["m4", "glock", "ak47", "mp5"]
+	check(Profile.brought().rifle[0] == "ak47", "with one there is")
+	Profile.next_rifle_two()
+	check(Profile.brought().rifle[0] == "mp5", "and it can be chosen")
+	var guns := Profile.loadout()
+	RoundPlan.equip(guns, Profile.brought())
+	check(guns[0][0] == "m4" and guns[1][0] == "mp5", "it takes the pistol's place")
+	var sent := Operation.allowed_brought(Profile.brought())
+	check(sent.rifle[0] == "mp5", "another computer takes it")
+	sent = Operation.allowed_brought({"specialties": ["sapper"], "rifle": ["mp5", {}]})
+	check(sent.rifle == [], "but not without the specialty")
+	check(Operation.allowed_brought({"specialties": ["two_rifles"], "rifle": ["rpg7", {}]}).rifle == [], "nor a launcher")
+	var took := []
+	for own: Array in [[], ["two_rifles"]]:
+		var all := await stage(own)
+		all[0].hold(1, WeaponStats.from_table("mp5"), 30, 60)
+		game.brains[all[0]].cmd.slot = 1
+		var n := 0
+		while all[0].state.slot == 0 or all[0].state.busy():
+			await ticks(1)
+			n += 1
+		took.append(n)
+	check(took[1] > took[0] * 1.5, "swapping takes longer (%d and %d ticks)" % took)
+
+
+func beacon() -> void:
+	var all := await stage(["beacon"])
+	var st: PlayerState = all[0].state
+	var d := game.devices
+	await press(all[0], "device", 60, 60)
+	check(d.beacons.size() == 1 and st.devices.beacon == 0, "a beacon is set up")
+	if d.beacons.is_empty():
+		return
+	var b: Devices.Beacon = d.beacons[0]
+	all[1].spawn(OPEN + Vector3(60, 0, 40), 0)
+	await ticks(2)
+	check(d.returns(all[0]).size() >= 3 and d.returns(all[1]).is_empty(), "with room for their own side beside it (%d places)" % d.returns(all[0]).size())
+	var back := game._pick_spawn(all[0])
+	check(back.origin.distance_to(b.at) < 2.0, "that is where they come back")
+	check(d.returns(all[0]).is_empty(), "the next one has to wait")
+	await ticks(245)
+	check(d.returns(all[0]).size() >= 3, "a few seconds")
+	all[1].spawn(b.at + Vector3(0, .05, 7), 0)
+	await ticks(2)
+	check(d.returns(all[0]).is_empty() and d.beacons.size() == 1, "nobody comes back beside an enemy")
+	var news := []
+	d.beacon_gone.connect(func(_b: Devices.Beacon, broken: bool) -> void: news.append(broken))
+	var bot := BotBrain.new(all[1], game, .5)
+	bot._lost_for = 99.0
+	game.brains[all[1]] = bot
+	b.beep = game.tick
+	await ticks(1)
+	check(bot._last_known.distance_to(b.at) < 1.0, "the enemy hears it")
+	all[1].global_position = b.at + Vector3(0, .05, 2.0)
+	await ticks(2)
+	check(d.beacons.is_empty() and news == [true], "one who reaches it breaks it")
+	all[1].spawn(OPEN + Vector3(60, 0, 40), 0)
+	for i in 2:
+		all[0].spawn(OPEN + Vector3(0, 0, i * 4), PI)
+		await press(all[0], "device", 60, 60)
+	check(d.beacons.size() == 1 and news == [true, false], "a new one takes the place of the old")
+	game.explode(d.beacons[0].at + Vector3(0, .3, 1.0), all[0], {}, "grenade", true)
+	await ticks(2)
+	check(d.beacons.is_empty(), "a blast breaks it too")
+	check(not Operation.goes_with("beacon", "two_rifles") and Operation.goes_with("beacon", "sapper"), "only one specialty can take the place of the pistol")
 
 
 func sapper() -> void:

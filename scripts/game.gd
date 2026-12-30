@@ -79,7 +79,8 @@ func _ready() -> void:
 	menu.operations.chosen.connect(func(id: String) -> void:
 		if not is_instance_valid(_building):
 			operation = Profile.start_operation(id)
-			start_round())
+			if operation:
+				start_round())
 	menu.operations.went.connect(func(road: String) -> void:
 		if not is_instance_valid(_building) and operation.go(road):
 			Profile.keep_operation(operation)  # before the round, so that closing the game does not take it back
@@ -199,7 +200,7 @@ func start_round() -> void:
 		return
 	var guns := Profile.loadout()
 	if operation:
-		RoundPlan.equip(guns, operation.brought())
+		RoundPlan.equip(guns, Profile.brought(operation))
 	_begin(RoundPlan.make([{"name": "You", "team": 0, "bot": false, "guns": guns}], true, operation))
 
 
@@ -333,6 +334,7 @@ func _begin(info: Dictionary) -> void:
 		if helper == player:
 			_earn("Assist", "assist", "", true, false, "assists"))
 	if info.operation:
+		current.steps_heard = Operation.table().steps_heard_m
 		var plates := PlatesView.new()
 		plates.setup(current, player)
 		_round.add_child(plates)
@@ -558,6 +560,7 @@ func _earn(what: String, event: String, bonus := "", gun_did_it := true, by_rock
 
 func _on_finished(winner: int) -> void:
 	input.enabled = false
+	_squad["held"] = not current.points.is_empty() and current.score[0] >= current.score[1] * Operation.table().held_from
 	if operation and operation.finish(winner == player.state.team, _did, false, _squad):
 		Profile.keep_operation(operation)
 		if session.hosting:
@@ -619,7 +622,10 @@ func _hand_over() -> void:
 	if session.active() and not session.hosting:
 		session.send_loadout()  # the host hands it over
 	elif current and not current.over:
-		player.carry_next(Profile.loadout())
+		var guns := Profile.loadout()
+		if operation:
+			RoundPlan.equip(guns, Profile.brought(operation))
+		player.carry_next(guns)
 
 
 func leave_round() -> void:

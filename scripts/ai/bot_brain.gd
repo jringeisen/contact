@@ -68,6 +68,8 @@ var _pinning := 0.0  ## time left firing at where an enemy went out of sight
 var _bird: Support  ## a helicopter it means to bring down
 var _bird_seen := 0.0  ## for how long it has had that in view
 var _bird_look := 0.0
+var _throw_at := Vector3.ZERO
+var _throw_smoke := false
 var _guard := 0.0  ## time it stays on one that is already safe
 var _lure: Devices.Decoy  ## taken for an enemy, and being looked for
 var _seen_through: Devices.Decoy  ## found to be nobody
@@ -338,22 +340,37 @@ func _use_grenade(c: PlayerCommand, delta: float) -> void:
 		_considered = false
 		_throwing = 0.0
 		return
+	if _throwing <= 0.0 and orders.has("smokes") and me.state.specials > 0:
+		_cover_with_smoke()
 	if not _considered and _lost_for > .8:
 		_considered = true
 		var d := me.global_position.distance_to(_last_known)
-		if me.state.grenades > 0 and d > 10.0 and d < 24.0 and _rng.randf() < lerpf(.25, .6, skill) and _clear_throw(d):
+		if me.state.grenades > 0 and d > 10.0 and d < 24.0 and _rng.randf() < lerpf(.25, .6, skill) and _clear_throw(_last_known):
+			_throw_smoke = false
+			_throw_at = _last_known
 			_throwing = .7
 	if _throwing <= 0.0:
 		return
 	_throwing -= delta
-	c.grenade = _throwing > 0.0
+	c.set("special" if _throw_smoke else "grenade", _throwing > 0.0)
 	c.move = Vector2.ZERO
 	c.sprint = false
-	var to := _last_known - me.eye()
+	var to := _throw_at - me.eye()
 	_yaw = lerp_angle(_yaw, atan2(-to.x, -to.z), minf(1.0, 9.0 * delta))
 	_pitch = lerpf(_pitch, _throw_angle(Vector2(to.x, to.z).length()) - Soldier.THROW_LOFT, minf(1.0, 9.0 * delta))
 	c.yaw = _yaw
 	c.pitch = _pitch
+
+
+## On its way to a point that is not theirs, it hides the way in first.
+func _cover_with_smoke() -> void:
+	if _post == null or _post.team == me.state.team and _post.here[1 - me.state.team] == 0:
+		return
+	var d := me.global_position.distance_to(_post.at)
+	if d > 11.0 and d < 23.0 and absf(_post.at.y - me.global_position.y) < 4.0 and not game.smoky(me.eye(), _post.at + Vector3.UP) and _clear_throw(_post.at):
+		_throw_smoke = true
+		_throw_at = _post.at
+		_throwing = .7
 
 
 ## Angle above level that lands a throw short of `distance`, leaving room to roll.
@@ -365,9 +382,9 @@ func _throw_angle(distance: float) -> float:
 	return atan((v2 - sqrt(maxf(0.0, v2 * v2 - g * (g * d * d - 2 * drop * v2)))) / (g * d))
 
 
-func _clear_throw(distance: float) -> bool:
-	var to := _last_known - me.eye()
-	var dir := Vector3(to.x, 0, to.z).normalized() + Vector3.UP * tan(_throw_angle(distance))
+func _clear_throw(goal: Vector3) -> bool:
+	var to := goal - me.eye()
+	var dir := Vector3(to.x, 0, to.z).normalized() + Vector3.UP * tan(_throw_angle(me.global_position.distance_to(goal)))
 	var q := PhysicsRayQueryParameters3D.create(me.eye(), me.eye() + dir * 6.0, Soldier.LAYER_WORLD)
 	return me.get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 
@@ -479,15 +496,15 @@ func _look_for_enemies() -> void:
 	elif _visible and orders.has("suppress") and me.global_position.distance_to(_last_known) > 6.0:
 		_pinning = orders.suppress * _rng.randf_range(.7, 1.2)
 	_visible = best != null
-	if not _visible and game.level.step_reach > 0.0:
+	if not _visible and maxf(game.level.step_reach, game.steps_heard) > 0.0:
 		_listen_for_steps()
 
 
-## Where a level says so, it hears enemies run close by, if nothing drowns them.
+## Where a level says so, and in operations, it hears enemies run close by, if nothing drowns them.
 func _listen_for_steps() -> void:
 	for s in game.soldiers:
-		if s.state.team != me.state.team and s.state.on_foot() and s.state.on_floor and s.state.velocity.length() > 3.5 and s.state.crouch_amount < .5:
-			hear(s.global_position, s.state.team, game.level.step_reach * (1.0 if s.state.sprinting else .6))
+		if s.state.team != me.state.team and s.state.on_foot() and s.state.on_floor and s.state.velocity.length() > 3.5 and s.state.crouch_amount < .5 and not s.has_specialty("quiet"):
+			hear(s.global_position, s.state.team, maxf(game.level.step_reach, game.steps_heard) * (1.0 if s.state.sprinting else .6))
 
 
 ## Whether it leaves someone alone for now.

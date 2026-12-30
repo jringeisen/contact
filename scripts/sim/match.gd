@@ -47,6 +47,7 @@ var brains := {}  ## Soldier -> object with command(delta) -> PlayerCommand
 var grenades: Array[Grenade] = []  ## live ones
 var smokes: Array[Smoke] = []
 var rockets: Array[Rocket] = []  ## in the air
+var steps_heard := 0.0  ## metres at which bots hear someone run, on levels that carry it less far (see Level.step_reach)
 var devices := Devices.new(self)  ## what specialties leave about
 var supports: Array[Support] = []  ## called in and not over yet
 var falling: Array = []  ## Support.Falling
@@ -296,7 +297,7 @@ func _step_water(delta: float) -> void:
 		if _strides[s] < STRIDE and not plunged:
 			continue
 		_strides[s] = 0.0
-		var loud := plunged or speed > WADE_QUIET and s.state.crouch_amount < .5
+		var loud := not s.has_specialty("quiet") and (plunged or speed > WADE_QUIET and s.state.crouch_amount < .5)
 		waded.emit(s, loud)
 		if loud:
 			for other: Soldier in brains:
@@ -645,7 +646,7 @@ func _count_streak(s: Soldier, how: String) -> void:
 		return
 	s.state.streak += 1
 	for kind in Support.KEYS.size():
-		if s.state.streak == Support.kills_for(kind):
+		if s.state.streak == Support.kills_for(kind) and s.earns(kind):
 			s.state.rewards[kind] += 1
 			reward_earned.emit(s, kind)
 
@@ -662,9 +663,13 @@ func _pick_spawn(s: Soldier) -> Transform3D:
 	if survey:
 		for spot: LevelSurvey.Spot in survey.spawn_spots:
 			choices.append([_spawn_value(spot.at, s) + (8.0 if spot.at.z * side > 0 else 0.0), Transform3D(Basis(Vector3.UP, spot.yaw), spot.at)])
+	for c: Array in devices.returns(s):
+		choices.append([_spawn_value(c[0].origin, s) + 150.0, c[0], c[1]])
 	choices.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
 	for c: Array in choices:
 		if not _watched(c[1].origin, team):
+			if c.size() > 2:
+				devices.used(c[2])
 			return c[1]
 	return choices[0][1]
 

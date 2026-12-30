@@ -220,6 +220,11 @@ func heard_from() -> float:
 	return weapon.heard_from * (float(Devices.rule("spotter").loud) if has_specialty("spotter") else 1.0)
 
 
+## Whether kills in a row can bring them this kind of reward.
+func earns(kind: int) -> bool:
+	return kind != Support.Kind.RECON or not has_specialty("quiet")
+
+
 ## What it carries in place of one frag: "smoke" or "flash", or "frag" if nothing.
 func special_kind() -> String:
 	return "smoke" if has_tool("pouch") else kit.get("throw", "frag")
@@ -630,11 +635,13 @@ func _step_action(cmd: PlayerCommand, delta: float) -> void:
 			_begin(PlayerState.Act.COOK, Armory.equipment("frag").pin_s + state.fuse)
 		elif lay and game.devices.place_for(self):
 			state.laying = device
-			_begin(PlayerState.Act.MINE, MINE_TIME)
+			_begin(PlayerState.Act.MINE, Devices.rule(device).get("lay_s", MINE_TIME))
 		elif cmd.plate and can_fit():
 			_begin(PlayerState.Act.PLATE, PLATE_TIME)
 		elif cmd.slot != state.slot:
 			var up := guns[cmd.slot].draw_time
+			if has_specialty("two_rifles"):
+				up = SWITCH_TIME[0] * float(Devices.rule("two_rifles").swap)
 			_begin(PlayerState.Act.SWITCH, up if up > 0.0 else SWITCH_TIME[cmd.slot])
 		return
 	var before := state.action_time()

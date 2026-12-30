@@ -95,6 +95,9 @@ func setup(p_match: Match, s: Soldier, view: FirstPersonView, p_input: LocalInpu
 	game.traded.connect(func(s: Soldier, kind: int) -> void:
 		if s == soldier:
 			_levels.append(["Traded up: %s ready" % Support.name_of(kind, game.level.indoors), "Two of the reward below it are gone", 0.0, "reward"]))
+	game.devices.beacon_gone.connect(func(b: Devices.Beacon, broken: bool) -> void:
+		if broken and b.by.state.team == soldier.state.team:
+			_alerts.push_front(["%s beacon is broken" % ("Your" if b.by == soldier else b.by.state.name + "'s"), false, 0.0]))
 	game.support_called.connect(_on_support)
 	game.support_ended.connect(func(sup: Support, by: Soldier) -> void:
 		if by:
@@ -114,6 +117,9 @@ func setup(p_match: Match, s: Soldier, view: FirstPersonView, p_input: LocalInpu
 	input.nothing_to_call.connect(func(kind: int) -> void:
 		if game.practice:
 			notice("There is no support to call in on the live range")
+			return
+		if not soldier.earns(kind):
+			notice("With a quiet step you earn no recon sweeps")
 			return
 		notice("%s: %d kills in a row earns one" % [Support.name_of(kind, game.level.indoors), Support.kills_for(kind)]))
 	var map := Minimap.new()
@@ -496,6 +502,9 @@ func _draw_marks() -> void:
 	for m in game.devices.mines:
 		if m.by == soldier and m.at.distance_to(soldier.global_position) < 25.0:
 			_diamond(m.at + Vector3.UP * .35, ALLY, 5.0)
+	for b in game.devices.beacons:
+		if b.by.state.team == soldier.state.team:
+			_diamond(b.at + Vector3.UP * 1.1, GOLD, 6.0)
 
 
 func _diamond(at: Vector3, color: Color, r: float) -> void:
@@ -582,9 +591,9 @@ func _draw_rewards(st: PlayerState) -> void:
 		draw_rect(box, Color(ink, .9 if held else .25), false, 2.0 if held else 1.0)
 		_reward_icon(kind, box.get_center() + Vector2(0, -3), ink)
 		_text(box.position + Vector2(6, 17), KeyBindings.short(KeyBindings.REWARDS[kind]), 14, ink, HORIZONTAL_ALIGNMENT_LEFT, true)
-		_text(box.end - Vector2(6, 6), "x%d" % held if held > 1 else ("" if held else str(need)), 14, ink, HORIZONTAL_ALIGNMENT_RIGHT, true)
+		_text(box.end - Vector2(6, 6), "x%d" % held if held > 1 else ("" if held or not soldier.earns(kind) else str(need)), 14, ink, HORIZONTAL_ALIGNMENT_RIGHT, true)
 		var before := Support.kills_for(kind - 1) if kind else 0
-		var full := clampf((st.streak - before) / float(maxi(1, need - before)), 0, 1)
+		var full := 0.0 if not soldier.earns(kind) else clampf((st.streak - before) / float(maxi(1, need - before)), 0, 1)
 		draw_rect(Rect2(box.position + Vector2(0, wide + 4), Vector2(wide, 4)), SHADE)
 		draw_rect(Rect2(box.position + Vector2(0, wide + 4), Vector2(wide * full, 4)), GOLD)
 	var better := Match.trade_for(soldier)
@@ -758,6 +767,9 @@ func _draw_grenade_row(st: PlayerState, p: Vector2) -> void:
 				at.x -= 24
 			if one[1] == "mine":
 				_mine_icon(at, 8, Color(INK, .9))
+			elif one[1] == "beacon":
+				_mine_icon(at, 8, GOLD)
+				draw_line(at + Vector2(4, -3), at + Vector2(4, -14), GOLD, 2.0, true)
 			else:
 				_can_icon(at, 8, GOLD if one[1] == "decoy" else Color(INK, .9), one[1] == "flash")
 		if one[0]:

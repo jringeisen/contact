@@ -137,7 +137,7 @@ func _sweep() -> void:
 			_sweeps[sup] = n
 			Sfx.play_ui("radar", -16)
 			for s in game.soldiers:
-				if s.state.team != soldier.state.team and s.state.on_foot():
+				if s.state.team != soldier.state.team and s.state.on_foot() and not s.has_specialty("quiet"):
 					pings[s] = [s.global_position, 0.0]
 
 

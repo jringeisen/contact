@@ -5,7 +5,11 @@ extends Node3D
 
 const LAMP := Color(1.0, .25, .15)
 
-var _shown := {}  ## Decoy or Mine -> its model
+const BEEP := 2.5  ## seconds between two flashes of a beacon
+
+var _shown := {}  ## Decoy, Mine or Beacon -> its model
+var _beep := 0.0
+var _was_on := false
 var _effects: Effects
 var _player: Soldier
 
@@ -41,6 +45,16 @@ func setup(m: Match, player: Soldier, effects: Effects) -> void:
 		if one.by == player:
 			Sfx.play_ui("mag_in", -6))
 	d.mine_gone.connect(_take)
+	d.beacon_set.connect(func(one: Devices.Beacon) -> void:
+		var n := _beacon()
+		_put(one, n, one.at)
+		n.quaternion = Quaternion(Vector3.UP, one.normal)
+		Sfx.play_at("radar", one.at, -8, 25))
+	d.beacon_gone.connect(func(one: Devices.Beacon, broken: bool) -> void:
+		if broken:
+			_effects.impact(one.at + Vector3.UP * .3, Vector3.UP, "metal", true)
+			Sfx.play_at("impact_metal", one.at, 0, 30)
+		_take(one))
 
 
 func _put(one: RefCounted, n: Node3D, at: Vector3) -> void:
@@ -54,6 +68,34 @@ func _take(one: RefCounted) -> void:
 	if _shown.has(one):
 		_shown[one].queue_free()
 		_shown.erase(one)
+
+
+func _process(delta: float) -> void:
+	_beep += delta
+	var on := fmod(_beep, BEEP) < .12
+	for one: RefCounted in _shown:
+		if one is Devices.Beacon:
+			_shown[one].get_node("Lamp").visible = on
+			if on and not _was_on:
+				Sfx.play_at("radar", one.at, -16, 14, 1.6)
+	_was_on = on
+
+
+## A box on the ground with a mast and a lamp that flashes.
+func _beacon() -> Node3D:
+	var n := Node3D.new()
+	var paint := Materials.get_material("paint", Color(.20, .23, .13), .3, 0, false)
+	var dark := Materials.get_material("metal", Color(.16, .17, .16), .2, .5, false)
+	Parts.add(n, Parts.block(Vector3(.26, .16, .20), .012), paint, Vector3(0, .09, 0))
+	Parts.add(n, Parts.block(Vector3(.20, .012, .14), .004), dark, Vector3(0, .176, 0))
+	Parts.add(n, Parts.block(Vector3(.014, .52, .014), .004), dark, Vector3(.09, .42, .06))
+	Parts.add(n, Parts.block(Vector3(.16, .010, .010), .003), dark, Vector3(.09, .60, .06))
+	Parts.add(n, Parts.block(Vector3(.10, .010, .010), .003), dark, Vector3(.09, .54, .06))
+	var lamp := Node3D.new()
+	lamp.name = "Lamp"
+	n.add_child(lamp)
+	Parts.add(lamp, Parts.ball(.018), Materials.glow(LAMP, 4.0), Vector3(.09, .69, .06), Vector3.ZERO, false)
+	return n
 
 
 ## A flat can with a pressure plate and a small lamp.

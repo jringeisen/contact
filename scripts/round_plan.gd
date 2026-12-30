@@ -27,7 +27,11 @@ static func make(people: Array, together: bool, o: Operation = null) -> Dictiona
 	return info
 
 
-## Adds what someone brings to an operation (see Operation.brought) to their guns.
+## Adds what someone brings to an operation (see Profile.brought) to their guns.
 static func equip(guns: Array, brought: Dictionary) -> void:
 	guns[2].tools = brought.tools
 	guns[2].specialties = brought.specialties
+	if brought.get("rifle"):
+		guns[1] = brought.rifle
+	elif "beacon" in brought.specialties:
+		guns[1] = ["", {}]
