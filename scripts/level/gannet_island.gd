@@ -40,6 +40,7 @@ var _details := {}  ## square -> LevelBuilder for small things
 var _taken: Array[Rect2] = []  ## where buildings stand, so that no tree does
 var houses := []  ## [where, width, depth, floors]
 var windows := []  ## of the houses: [the floor below the middle of it, the way out]
+var _in_sea: Array[Vector3] = []  ## rocks that the waves reach: [x, z, how large]
 var _plaster: Array[Material] = []
 var _hulls := {}
 
@@ -97,6 +98,7 @@ func _build() -> void:
 	_camp()
 	_field_walls()
 	_boulders()
+	_rocky_shore()
 	if _rooms and not _rooms.use(rooms(), half.x):
 		push_warning("The light in the island's houses is out of date: run tools/bake_light.py island")
 	_walls.finish()
@@ -108,6 +110,10 @@ func _build() -> void:
 				_fallen(group[0], IslandPlants.read(group[1], i))
 		growth.sow(land, look.get_shader_parameter("map"), cover)
 		look.set_shader_parameter("cover", cover.texture)
+		if plants.shade.size():
+			var shade := Image.new()
+			shade.load_png_from_buffer(plants.shade)
+			look.set_shader_parameter("shade", ImageTexture.create_from_image(shade))
 	air = IslandAir.new(self)
 	add_child(air)
 	for all: Dictionary in [_shells, _details, _trims, _insides]:
@@ -152,7 +158,7 @@ func _ground_look() -> ShaderMaterial:
 		m.set_shader_parameter(name, load(Materials.SCANS % [name, "colour"]))
 	m.set_shader_parameter("wear", load("res://textures/scanned/wear.png"))
 	m.set_shader_parameter("across", half.x * 2)
-	for name: String in ["needles", "mud"]:
+	for name: String in ["needles", "mud", "shingle"]:
 		m.set_shader_parameter(name, load(Materials.SCANS % [name, "colour"]))
 		m.set_shader_parameter(name + "_bumps", load(Materials.SCANS % [name, "normal"]))
 	m.set_shader_parameter("damage", load("res://textures/wear/wear.png"))
@@ -812,6 +818,52 @@ func _boulders() -> void:
 			_boulder(p, _rng.randf_range(.8, 2.4))
 
 
+## Rocks where the sea has laid them bare, in groups between the beaches.
+func _rocky_shore() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 88
+	for i in 64:
+		var a := rng.randi() % land.coast.size()
+		var middle := land.coast[a].lerp(land.coast[(a + 1) % land.coast.size()], rng.randf())
+		if IslandGround.out_of(IslandGround.PLACES.Harbor, middle) < 1.15:
+			continue
+		for k in rng.randi_range(3, 7):
+			var p := middle + Vector2(rng.randfn(0, 5.0), rng.randfn(0, 5.0))
+			var r := rng.randf_range(.5, 1.3) if k else rng.randf_range(1.6, 3.0)
+			var s := land.shore(p)
+			if s > -9 and s < 9 and cover.path(p) > minf(3.9, r + 1.5) and _free(p, 3.0):
+				_take(p, Vector2.ONE * r)
+				_walls.rock(p, r, rng.randf() * TAU)
+				if s < 3:
+					_in_sea.append(Vector3(p.x, p.y, r))
+	# And where the quarry was cut into the hill: a broken face all round it, except at its road.
+	var place: Array = IslandGround.PLACES.Quarry
+	for i in 74:
+		var a := i * TAU / 74 + rng.randf_range(-.03, .03)
+		var p: Vector2 = place[0] + Vector2(cos(a), sin(a)) * place[1] * rng.randf_range(1.04, 1.22)
+		var r := rng.randf_range(1.5, 3.4)
+		if land.shore(p) > 12 and land.normal(p).y < .93 and cover.path(p) > minf(3.9, r + 1.2) and _free(p, r + 3.5):
+			_take(p, Vector2.ONE * r * .6)
+			_walls.rock(p, r, rng.randf() * TAU)
+
+
+## Where the sea foams round something: a picture of the island, 1 at the edge of a rock or the pier and 0 some metres off.
+func _foam() -> ImageTexture:
+	var n := 800
+	var image := Image.create_empty(n, n, false, Image.FORMAT_R8)
+	var dab := func(p: Vector2, off: Callable, reach: float) -> void:
+		var at := p + half
+		for y in range(maxi(0, int(at.y - reach)), mini(n, int(at.y + reach) + 1)):
+			for x in range(maxi(0, int(at.x - reach)), mini(n, int(at.x + reach) + 1)):
+				var near: float = 1.0 - clampf(off.call(Vector2(x + .5, y + .5) - half) / 3.2, 0, 1)
+				if near > image.get_pixel(x, y).r:
+					image.set_pixel(x, y, Color(near, 0, 0))
+	for s: Vector3 in _in_sea:
+		dab.call(Vector2(s.x, s.y), func(q: Vector2) -> float: return q.distance_to(Vector2(s.x, s.y)) - s.z * .8, s.z + 4.0)
+	dab.call(Vector2(10, 322), func(q: Vector2) -> float: return ((q - Vector2(10, 322)).abs() - Vector2(2.5, 22)).max(Vector2.ZERO).length(), 27.0)
+	return ImageTexture.create_from_image(image)
+
+
 func _boulder(at: Vector2, r: float) -> void:
 	var by := [_rng.randf_range(.8, 1.3), _rng.randf_range(.6, .95), _rng.randf_range(.8, 1.2), _rng.randf() * TAU, _rng.randf_range(-.3, .3)]
 	if cover.path(at) > minf(3.9, r + 1.2):
@@ -849,6 +901,24 @@ func _backdrop() -> void:
 	var m := ShaderMaterial.new()
 	m.shader = preload("res://scripts/view/island_sea.gdshader")
 	m.set_shader_parameter("ripples", bumps)
+	var cells := FastNoiseLite.new()
+	cells.noise_type = FastNoiseLite.TYPE_CELLULAR
+	cells.cellular_return_type = FastNoiseLite.RETURN_DISTANCE2_SUB
+	cells.frequency = .045
+	cells.domain_warp_enabled = true
+	cells.domain_warp_amplitude = 14.0
+	var lace := NoiseTexture2D.new()
+	lace.noise = cells
+	lace.seamless = true
+	lace.invert = true
+	lace.generate_mipmaps = true
+	lace.width = 256
+	lace.height = 256
+	m.set_shader_parameter("lace", lace)
+	m.set_shader_parameter("heights", ImageTexture.create_from_image(Image.create_from_data(IslandGround.N, IslandGround.N, false, Image.FORMAT_RF, land.heights.to_byte_array())))
+	m.set_shader_parameter("washed", _foam())
+	m.set_shader_parameter("sand", load(Materials.SCANS % ["sand", "colour"]))
+	m.set_shader_parameter("wear", load("res://textures/scanned/wear.png"))
 	var water := PlaneMesh.new()
 	water.size = Vector2(5000, 5000)
 	water.material = m
@@ -954,6 +1024,16 @@ func _light() -> void:
 	environment.fog_sky_affect = .05
 	_photo_sky(48, 1.0, .12)
 	(environment.sky.sky_material as ShaderMaterial).set_shader_parameter("sea", 1.0)
+	for m: Array in [] if Materials.simple() else [[Vector2(-292, -14), Vector3(70, 5, 80)], [Vector2(20, 285), Vector3(120, 4, 50)], [Vector2(-30, 150), Vector3(90, 5, 70)], [Vector2(-150, 60), Vector3(110, 5, 70)]]:
+		var mist := FogVolume.new()  # a little in low ground; it only shows on High
+		mist.shape = RenderingServer.FOG_VOLUME_SHAPE_ELLIPSOID
+		mist.size = m[1]
+		var what := FogMaterial.new()
+		what.density = .012
+		what.edge_fade = .6
+		mist.material = what
+		mist.position = land.on(m[0]) + Vector3.UP * .8
+		add_child(mist)
 
 
 func menu_view(time: float) -> Transform3D:

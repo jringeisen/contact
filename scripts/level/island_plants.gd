@@ -10,6 +10,7 @@ const PATH := "res://models/island_plants.res"
 @export var far: Array = []  ## for each sheet of pictures and larger square: [sheet, places, each with four numbers: see Growth.far_mesh]
 @export var things: Array = []  ## fallen trunks, stumps and sticks: [kind in Props, places]
 @export var cover := PackedByteArray()  ## the picture that IslandCover reads
+@export var shade := PackedByteArray()  ## a picture of where buildings and trees keep the sun off the ground
 @export var stamp := 0
 
 

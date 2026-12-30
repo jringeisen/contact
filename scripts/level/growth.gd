@@ -490,7 +490,7 @@ func rehearse(at: Vector3) -> void:
 	_shown = Node3D.new()
 	add_child(_shown)
 	_shown.global_position = at
-	for key: Array in _cache:
+	for key: Variant in _cache:
 		if _cache[key] is Mesh:
 			var many := MultiMesh.new()
 			many.transform_format = MultiMesh.TRANSFORM_3D

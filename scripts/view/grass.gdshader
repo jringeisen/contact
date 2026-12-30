@@ -15,8 +15,10 @@ uniform float tall = 0.6;  // any higher and it would hide people who lie down, 
 
 #include "res://scripts/view/growth.gdshaderinc"
 #include "res://scripts/view/colours.gdshaderinc"
+#include "res://scripts/view/clouds.gdshaderinc"
 
 varying vec3 tone;
+varying float up_;  // how far up its strip of the sheet, 0 to 1
 varying flat float gone;
 
 // The height of the ground, and how it slopes there.
@@ -72,12 +74,13 @@ void vertex() {
 			size *= 0.8;
 			luck = -1.0;
 		}
+		up_ = 1.0 - UV.y * 4.0;
 		UV = (UV * vec2(8.0, 4.0) + cell) / vec2(8.0, 4.0);
 		size *= 0.55 + 0.45 * smoothstep(0.1, 0.5, grows - max(luck, 0.0) * 0.5);  // small where little grows
 		// Short grass is tall grass that stands deeper in the ground: only the tips show, not the dense foot, which looks like a star.
 		float short_ = 1.0 - min(1.0, size);
 		VERTEX.xz *= (0.60 + 0.40 * min(1.0, size)) * 0.82 * (1.0 + 0.5 * smoothstep(12.0, reach, far));
-		VERTEX.y = (VERTEX.y * max(size, 0.85) - short_ * 0.40) * tall * (1.0 - 0.5 * gone);
+		VERTEX.y = (VERTEX.y * max(size, 0.85) - short_ * 0.26 - 0.04) * tall * (1.0 - 0.5 * gone);
 		float high = max(0.0, VERTEX.y);
 		vec3 by = sway(root, high, 0.16 * COLOR.g * size, 0.012 * COLOR.b);
 		if (pushing > 0) {
@@ -86,21 +89,25 @@ void vertex() {
 		VERTEX += by * mat3(MODEL_MATRIX);
 		VERTEX.y += y;
 		NORMAL = ground * mat3(MODEL_MATRIX);
-		tone = mix(vec3(1.0, 0.98, 0.78), vec3(0.74, 0.95, 0.68), smoothstep(0.35, 0.65, patches.r)) * mix(0.8, 1.15, patches.b) * mix(0.82, 1.18, other) * mix(1.05, 1.0, COLOR.g) * (luck < 0.0 ? 1.7 : 1.22);
+		tone = mix(vec3(1.0, 0.98, 0.78), vec3(0.74, 0.95, 0.68), smoothstep(0.35, 0.65, patches.r)) * mix(0.8, 1.15, patches.b) * mix(0.82, 1.18, other) * mix(1.05, 1.0, COLOR.g) * (luck < 0.0 ? 1.7 : 1.22) * sunlit(root);
+		tone *= cell.x > 3.0 ? vec3(0.74, 0.74, 0.66) : vec3(1.0);  // dry grass is not white
 	}
 }
 
 void fragment() {
-	if (grain(FRAGCOORD.xy) >= 1.0 - gone) {
+	float share = grain(FRAGCOORD.xy);
+	if (share >= 1.0 - gone) {
 		discard;
 	}
 	vec4 c = texture(sheet, UV);
 	vec2 lod = fwidth(UV) * vec2(2048.0, 1024.0);
 	c.a *= 1.0 + 0.25 * max(0.0, log2(max(lod.x, lod.y) + 0.001));
-	if (c.a < 0.4) {
+	// The foot of a strip is one dense mass; it melts into the ground, or each strip shows as a line there.
+	float foot = 1.0 - smoothstep(0.0, 0.34, up_);
+	if (c.a < 0.4 || share < foot * 0.9) {
 		discard;
 	}
-	vec3 blade = to_linear(c.rgb) * tone;
+	vec3 blade = to_linear(c.rgb) * tone * mix(0.50, 1.08, smoothstep(0.1, 0.55, up_));  // dark at the foot, where the others shade it
 	ALBEDO = from_linear(blade);
 	if (!FRONT_FACING) {
 		NORMAL = -NORMAL;

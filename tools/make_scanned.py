@@ -21,7 +21,8 @@ SETS = {"asphalt": ("asphalt_04", 2048, 2048), "concrete": ("concrete_layers_02"
         "snow": ("snow_02", 1024, 1024), "slush": ("snow_03", 1024, 1024),
         "needles": ("forest_leaves_04", 1024, 1024), "mud": ("brown_mud_03", 1024, 1024), "slate": ("grey_roof_tiles_02", 1024, 1024),
         "boards": ("wood_planks_grey", 1024, 1024), "harl": ("worn_mossy_plasterwall", 1024, 1024), "stones": ("rock_wall_10", 1024, 1024),
-        "tiles": ("floor_tiles_06", 1024, 512)}
+        "tiles": ("floor_tiles_06", 1024, 512),
+        "shingle": ("dry_river_pebbles", 1024, 512)}
 
 
 def noise(seed, beta, lo, hi, sx=1.0, size=1024):
@@ -124,7 +125,7 @@ if __name__ == "__main__":
         save("sheet", "colour", Image.blend(a, flat, .6), 1024)
         save("sheet", "normal", fetch("corrugated_iron_02", "normal"), 1024)  # its ribs run on under the rust
     if not only or "siding" in only:  # boards laid over each other; the wood shows where the paint has gone
-        coated("siding", "weathered_plank_siding", "weathered_plank_siding", (1, 1), noise(151, 1.8, 5, 300, 4.0) * .5 + noise(152, 2.0, 4, 400) * .5, .60, .66, (1.25, 1.02, .82))
+        coated("siding", "weathered_plank_siding", "weathered_plank_siding", (1, 1), noise(151, 1.8, 5, 300, 4.0) * .5 + noise(152, 2.0, 4, 400) * .5, .68, .74, (1.25, 1.02, .82))
     if only:
         sys.exit()
     # Old paint with rust, 2 m wide; plaster fallen off to the brick, 3 m wide; and sacking.

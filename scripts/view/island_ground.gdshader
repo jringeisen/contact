@@ -20,7 +20,13 @@ uniform sampler2D mud_bumps : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform sampler2D damage : filter_linear_mipmap, repeat_disable;  // cracks, holes and patches: see scripts/level/wear.gd
 uniform sampler2D asphalt_bumps : hint_normal, filter_linear_mipmap, repeat_enable;
 
+uniform sampler2D shingle : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D shingle_bumps : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform sampler2D shade : filter_linear, repeat_disable;  // where buildings and trees keep the sun out, for the ground too far away to have real shadows
+
+global uniform vec4 gusts;
 #include "res://scripts/view/colours.gdshaderinc"
+#include "res://scripts/view/clouds.gdshaderinc"
 
 // One piece of damage or none in each square of road, turned and moved about in it.
 vec4 broken(vec2 at, vec2 dx, vec2 dy) {
@@ -58,11 +64,13 @@ vec4 broken(vec2 at, vec2 dx, vec2 dy) {
 }
 
 varying vec3 place;
+varying float sunny;
 varying vec3 facing;
 
 void vertex() {
 	place = VERTEX;
 	facing = NORMAL;
+	sunny = sunlit(VERTEX.xz);
 	TANGENT = vec3(1.0, 0.0, 0.0);
 	BINORMAL = vec3(0.0, 0.0, 1.0);
 }
@@ -71,13 +79,13 @@ void fragment() {
 	vec2 at = place.xz;
 	vec2 dx = dFdx(at);
 	vec2 dy = dFdy(at);
-	bool close = VERTEX.z > -45.0;  // further away nobody sees the bumps
+	bool close = VERTEX.z > -32.0;  // further away nobody sees the bumps
 	vec4 covered = textureLod(cover, at / across + 0.5, 0.0);
 	vec2 known = textureLod(map, at / across + 0.5, 0.0).rg;
 	vec3 patches = textureLod(wear, at / 61.0, 0.0).rgb;
 	float edge = (known.r - 0.5) * 8.0 + (patches.g - 0.5) * 0.5;
 	vec3 fine = patches.brg;
-	if (VERTEX.z > -130.0) {
+	if (VERTEX.z > -110.0) {
 		fine = textureGrad(wear, at / 9.0, dx / 9.0, dy / 9.0).rgb;
 	}
 	if (abs(edge) < 1.2) {  // the road crumbles at its sides
@@ -99,7 +107,7 @@ void fragment() {
 		// Grit gathers at its sides and between the wheels, and rain stands where it has sunk.
 		float worn = smoothstep(-1.3, 0.0, edge) * 0.6 + smoothstep(0.52, 0.75, fine.r) * 0.35;
 		tar = mix(tar, vec3(0.105, 0.092, 0.075) * (0.6 + 0.8 * fine.b), worn) * (0.72 + 0.5 * patches.r);
-		if (VERTEX.z > -90.0) {
+		if (VERTEX.z > -70.0) {
 			vec4 hurt = broken(at, dx, dy);
 			tar *= mix(vec3(1.0), hurt.rgb * 2.0, hurt.a * 0.85);
 		}
@@ -123,7 +131,24 @@ void fragment() {
 	}
 	share = beach * left;
 	if (share > 0.01) {
-		c += to_linear(textureGrad(sand, at / 2.6, dx / 2.6, dy / 2.6).rgb) * vec3(0.88, 0.80, 0.66) * share;
+		vec3 grains = to_linear(textureGrad(sand, at / 2.6, dx / 2.6, dy / 2.6).rgb) * mix(vec3(0.66, 0.60, 0.49), vec3(0.82, 0.76, 0.62), patches.r);
+		// Banks of pebbles in some bays, thrown up by storms.
+		float broad = textureLod(wear, at / 230.0 + 0.6, 0.0).r;
+		float bank = smoothstep(0.50, 0.56, broad + (fine.g - 0.5) * 0.30) * smoothstep(0.10, 0.30, place.y) * (1.0 - smoothstep(1.1, 1.6, place.y + (fine.r - 0.5) * 0.8));
+		if (bank > 0.01) {
+			vec3 round_ = to_linear(textureGrad(shingle, at / 1.7, dx / 1.7, dy / 1.7).rgb);
+			round_ = mix(vec3(dot(round_, vec3(0.3, 0.55, 0.15))), round_, 0.45) * vec3(0.62, 0.64, 0.66);
+			grains = mix(grains, round_, bank);
+			if (close) bumps = mix(bumps, textureGrad(shingle_bumps, at / 1.7, dx / 1.7, dy / 1.7).rgb, bank * share);
+		}
+		// What the last tide left: a line of seaweed, thick in one place and gone in the next.
+		float line = abs(place.y - 0.36 - (patches.b - 0.5) * 0.25 - (fine.b - 0.5) * 0.10);
+		float weed = (1.0 - smoothstep(0.015, 0.07, line)) * smoothstep(0.44, 0.60, fine.g + (patches.g - 0.5) * 0.7);
+		weed = max(weed, smoothstep(0.66, 0.72, fine.r) * smoothstep(0.7, 0.4, place.y) * 0.8);
+		grains = mix(grains, vec3(0.030, 0.026, 0.012) * (0.5 + 1.6 * fine.b), weed);
+		// Water stays behind in hollows.
+		pool = max(pool, share * smoothstep(0.60, 0.66, textureLod(wear, at / 13.0 + 0.2, 0.0).g) * smoothstep(0.05, 0.10, place.y) * (1.0 - smoothstep(0.22, 0.32, place.y)));
+		c += grains * share;
 		left -= share;
 	}
 	share = yard * left;
@@ -178,18 +203,23 @@ void fragment() {
 		tone *= mix(vec3(0.78, 0.86, 0.80), vec3(1.16, 1.08, 0.92), smoothstep(0.35, 0.65, wide.g));
 		tone = mix(tone, tone * vec3(0.72, 0.60, 0.62), 0.6 * smoothstep(0.55, 0.72, wide.b) * smoothstep(0.4, 0.7, covered.b));  // heather
 		// The photograph twice, at two sizes and turned; most places need to read only one.
-		float other = VERTEX.z > -130.0 ? smoothstep(0.46, 0.54, fine.b) : 0.0;
+		float other = VERTEX.z > -60.0 ? smoothstep(0.47, 0.53, fine.b) : 0.0;
 		vec3 turf = vec3(0.0);
-		if (other < 1.0) turf = to_linear(textureGrad(grass, at / 3.0, dx / 3.0, dy / 3.0).rgb) * (1.0 - other);
+		if (VERTEX.z < -110.0) turf = to_linear(textureLod(grass, vec2(0.5), 9.0).rgb);  // from there it is one colour
+		else if (other < 1.0) turf = to_linear(textureGrad(grass, at / 3.0, dx / 3.0, dy / 3.0).rgb) * (1.0 - other);
 		if (other > 0.0) turf += to_linear(textureGrad(grass, vec2(-at.y, at.x) / 4.7, dx / 4.7, dy / 4.7).rgb) * other;
 		turf *= mix(0.95, 0.74, covered.b);
 		c += turf * tone * left;
 		if (close) bumps = mix(bumps, textureGrad(grass_bumps, at / 3.0, dx / 3.0, dy / 3.0).rgb, left);
 	}
 	c *= mix(0.8, 1.15, patches.b);
-	float wet = 1.0 - smoothstep(0.05, 0.45, place.y);  // where the waves reach
+	float wet = 1.0 - smoothstep(0.10, 0.42, place.y + (patches.b - 0.5) * 0.2);  // where the waves reach
 	c *= 1.0 - 0.45 * wet;
 	c = mix(c, c * 0.35, pool);
+	c *= sunny;
+	if (VERTEX.z < -75.0) {
+		c *= 1.0 - 0.58 * textureLod(shade, at / across + 0.5, 0.0).r * smoothstep(75.0, 108.0, -VERTEX.z);
+	}
 	bumps = mix(bumps, vec3(0.5, 0.5, 1.0), pool);
 	wet = max(wet, pool * 1.45);
 	ALBEDO = from_linear(c);

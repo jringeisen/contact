@@ -11,8 +11,10 @@ uniform float mossy = 0.6;
 
 #include "res://scripts/view/growth.gdshaderinc"
 #include "res://scripts/view/colours.gdshaderinc"
+#include "res://scripts/view/clouds.gdshaderinc"
 
 varying flat float gone;
+varying flat float sunny;
 varying flat vec3 up;
 varying float high;
 varying vec3 facing;
@@ -21,6 +23,7 @@ void vertex() {
 	vec3 root = MODEL_MATRIX[3].xyz;
 	gone = smoothstep(fade.x, fade.y, distance(eye, root));
 	high = 0.0;
+	sunny = sunlit(root.xz);
 	facing = MODEL_NORMAL_MATRIX * NORMAL;
 	if (gone >= 1.0) {
 		VERTEX = vec3(0.0);
@@ -40,7 +43,7 @@ void fragment() {
 	// Moss on the damp side, thickest at the foot.
 	float grown = mossy * smoothstep(0.1, 0.9, dot(normalize(facing), vec3(-0.55, 0.25, 0.8)) + 0.7 * (1.0 - smoothstep(0.0, 1.1, high))) * smoothstep(0.02, 0.12, light);
 	c = mix(c * tint, moss * (0.5 + 5.0 * light), grown);
-	ALBEDO = from_linear(c * COLOR.r);
+	ALBEDO = from_linear(c * COLOR.r * sunny);
 	NORMAL_MAP = texture(normal_map, UV).rgb;
 	ROUGHNESS = 0.95;
 	SPECULAR = 0.2;

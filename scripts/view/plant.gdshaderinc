@@ -13,16 +13,19 @@ uniform float across = 2048.0;  // pixels
 
 #include "res://scripts/view/growth.gdshaderinc"
 #include "res://scripts/view/colours.gdshaderinc"
+#include "res://scripts/view/clouds.gdshaderinc"
 
 uniform float single = 40.0;  // metres from which fewer pictures of each tree are drawn
 
 varying float hue;
+varying flat float sunny;
 varying flat float gaps;
 varying flat float gone;
 
 void vertex() {
 	vec3 root = MODEL_MATRIX[3].xyz;
 	hue = chance(root.xz);
+	sunny = sunlit(root.xz);
 #ifdef FURTHER  // several kinds share a mesh: see Growth._far_mesh
 	gaps = UV2.y;
 	vec2 between = INSTANCE_CUSTOM.y * fade;  // `fade` is only a share here
@@ -95,7 +98,7 @@ void fragment() {
 	if (c.a < least) {
 		discard;
 	}
-	vec3 leaf = to_linear(c.rgb) * mix(fresh, dry, hue) * mix(0.2, 0.9, COLOR.r) * bright;
+	vec3 leaf = to_linear(c.rgb) * mix(fresh, dry, hue) * mix(0.2, 0.9, COLOR.r) * bright * sunny;
 	ALBEDO = from_linear(leaf);
 	if (!FRONT_FACING) {
 		NORMAL = -NORMAL;  // the engine turned it round for the back; the crown faces the same way on both

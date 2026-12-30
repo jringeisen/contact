@@ -53,8 +53,40 @@ func _ready() -> void:
 	out.stamp = IslandPlants.stamp_of(_level)
 	ResourceSaver.save(out, IslandPlants.PATH, ResourceSaver.FLAG_COMPRESS)
 	print(_counts)
+	await _shade(out)
 	print("%d groups near by, %d far, %d kB, %.0f s" % [out.near.size(), out.far.size(), FileAccess.get_file_as_bytes(IslandPlants.PATH).size() / 1024, (Time.get_ticks_msec() - began) / 1000.0])
 	get_tree().quit()
+
+
+## Looks from every square metre of ground towards the sun, on the island as it is with everything on it.
+func _shade(out: IslandPlants) -> void:
+	_level.queue_free()
+	await get_tree().process_frame
+	GannetIsland.bare = false
+	var level: GannetIsland = Levels.make("island")
+	add_child(level)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var space := level.get_world_3d().direct_space_state
+	var to := level.sun.global_basis.z
+	var n := int(IslandGround.HALF * 2)
+	var image := Image.create_empty(n, n, false, Image.FORMAT_L8)
+	var ray := PhysicsRayQueryParameters3D.new()
+	ray.collision_mask = Soldier.LAYER_WORLD | Soldier.LAYER_LEAVES
+	ray.hit_from_inside = true
+	for y in n:
+		for x in n:
+			var p := Vector2(x + .5, y + .5) - Vector2.ONE * IslandGround.HALF
+			if level.land.shore(p) < -4.0:
+				continue
+			ray.from = level.land.on(p) + Vector3.UP * .4
+			ray.to = ray.from + to * 45.0
+			if space.intersect_ray(ray):
+				image.set_pixel(x, y, Color.WHITE)
+	image.resize(n / 2, n / 2, Image.INTERPOLATE_BILINEAR)
+	image.resize(n, n, Image.INTERPOLATE_CUBIC)
+	out.shade = image.save_png_to_buffer()
+	ResourceSaver.save(out, IslandPlants.PATH, ResourceSaver.FLAG_COMPRESS)
 
 
 # --- What the land is like ----------------------------------------------------
@@ -223,6 +255,7 @@ func _plant() -> void:
 	_hedges()
 	_shore()
 	_litter()
+	_driftwood()
 	for h: Array in _level.houses:
 		_by_house(h)
 
@@ -325,6 +358,17 @@ func _litter() -> void:
 			_dead(kind, p)
 
 
+## Trunks and branches that the sea has thrown up, along the line of seaweed.
+func _driftwood() -> void:
+	var left := 46
+	for i in 6000:
+		var p := _some()
+		var high := _land.height(p)
+		if left > 0 and high > .25 and high < .8 and _land.shore(p) < 30 and _free(p, 6.0, 3.0):
+			left -= 1
+			_dead(["log", "stick_thick", "stick", "log_split", "stick_thick"][i % 5], p)
+
+
 func _dead(kind: String, p: Vector2) -> void:
 	var n := _land.normal(p)
 	var yaw := _rng.randf() * TAU
@@ -338,7 +382,7 @@ func _dead(kind: String, p: Vector2) -> void:
 	if kind.begins_with("stick"):
 		return
 	_note(p)
-	for i in 2:
+	for i in 2 if _land.height(p) > 1.2 else 0:
 		_put("fern_a", _stand(p + Vector2(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1)), .7))
 
 
