@@ -63,7 +63,7 @@ func start(p_salt: int, people := 1) -> void:
 	add_child(game)
 	var rows := []
 	for i in people:
-		rows.append({"name": "P%d" % i, "team": 0, "bot": false, "guns": [["m4", {"finish": "tiger"}], ["glock", {}], {"boosts": ["health"], "gear": {}}]})
+		rows.append({"name": "P%d" % i, "team": 0, "bot": false, "guns": [["m4", {"finish": "tiger"}], ["glock", {}], {"gear": {}}]})
 	for r: Dictionary in Royale.roster(rows, true, "us"):
 		var s := game.add_soldier(r.name, r.team, r.bot, WeaponStats.from_table(""), WeaponStats.from_table(""))
 		if r.guns.size() > 2:

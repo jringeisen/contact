@@ -120,6 +120,9 @@ class Plan extends Control:
 
 func _process(delta: float) -> void:
 	_sweep()
+	for s: Soldier in game.devices.marks:
+		if game.devices.marked(s, soldier.state.team):
+			pings[s] = [s.global_position, 0.0]
 	for s: Soldier in pings.keys():
 		pings[s][1] += delta
 		if pings[s][1] > PING_TIME:
@@ -137,7 +140,7 @@ func _sweep() -> void:
 			_sweeps[sup] = n
 			Sfx.play_ui("radar", -16)
 			for s in game.soldiers:
-				if s.state.team != soldier.state.team and s.state.on_foot():
+				if s.state.team != soldier.state.team and s.state.on_foot() and not s.has_specialty("quiet"):
 					pings[s] = [s.global_position, 0.0]
 
 

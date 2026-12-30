@@ -67,6 +67,9 @@ func _ready() -> void:
 		"operations": menu.operations.show_offers,
 		"resupply": menu.operations.show_stop.bind(_operation("resupply_1")),
 		"resupply before the final": menu.operations.show_stop.bind(_operation("resupply_2")),
+		"specialties": func() -> void:
+			Profile.seasoned = true
+			menu.operations.show_specialties(menu.show_start),
 		"operation report": menu.operations.show_report.bind(_operation("report")),
 		"rank and badges": menu.show_record,
 		"sides": menu.show_sides,
@@ -107,7 +110,7 @@ func _ready() -> void:
 
 ## One that has come as far as this, with as much to say as there can be.
 func _operation(stage: String) -> Operation:
-	var o := Operation.begin("long_night")
+	var o := Operation.begin("long_night", "test", "spotter")
 	while o.stage != stage:
 		if o.at_stop():
 			o.go(o.roads()[-1 if stage == "report" else 0])

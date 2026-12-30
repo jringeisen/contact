@@ -13,7 +13,7 @@ const ROLL_DRAG := 5.0
 const SINK := .35  ## share of speed kept on going into water
 
 var thrower: Soldier
-var kind := "frag"  ## or "smoke" or "flash"
+var kind := "frag"  ## or "smoke", "flash" or "decoy"
 var fuse := 4.0
 var water := -INF  ## height of the surface
 var rides := 0  ## which of the level's carriers takes it along, counted from 1

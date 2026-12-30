@@ -25,11 +25,14 @@ const ACTIONS := {
 	"grenade": {"name": "Grenade", "keys": [KEY_E, KEY_G]},
 	"special": {"name": "Smoke or flash", "keys": [KEY_Q]},
 	"plate": {"name": "Fit an armor plate", "keys": [KEY_T]},  # in an operation, once bought
+	"device": {"name": "Decoy or mine", "keys": [KEY_B]},  # in an operation, with that specialty
+	"device_2": {"name": "Second decoy or mine", "keys": [KEY_Y]},  # the same for a second specialty
 	"use": {"name": "Pick up, get in", "keys": [KEY_F]},  # only on the island; elsewhere it is one more "special", or the flash of a full pouch
 	"recon": {"name": "Recon", "keys": [KEY_3]},
 	"airstrike": {"name": "Airstrike", "keys": [KEY_4]},
 	"helicopter": {"name": "Helicopter", "keys": [KEY_5]},
 	"artillery": {"name": "Artillery", "keys": [KEY_6]},
+	"trade": {"name": "Trade up rewards", "keys": [KEY_7]},  # in an operation, once bought
 	"scores": {"name": "Scores", "keys": [KEY_TAB]},
 	"map": {"name": "Island map", "keys": [KEY_M]},
 }

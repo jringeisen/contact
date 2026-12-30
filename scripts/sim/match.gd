@@ -31,6 +31,7 @@ signal impact(hit: Impact)  ## a car ran into something, or someone
 signal car_back(c: Car)  ## whole again, where it stood at first
 signal plate_dropped(plate: Array)  ## a row of `plates`
 signal plate_taken(plate: Array, by: Soldier)  ## by nobody when its time was up
+signal traded(soldier: Soldier, kind: int)  ## two rewards for this one, see trade
 signal ticked  ## after everyone has moved
 
 const STRIDE := 1.3  ## metres waded for each splash
@@ -49,9 +50,11 @@ var brains := {}  ## Soldier -> object with command(delta) -> PlayerCommand
 var grenades: Array[Grenade] = []  ## live ones
 var smokes: Array[Smoke] = []
 var rockets: Array[Rocket] = []  ## in the air
+var steps_heard := 0.0  ## metres at which bots hear someone run, on levels that carry it less far (see Level.step_reach)
+var devices := Devices.new(self)  ## what specialties leave about
 var supports: Array[Support] = []  ## called in and not over yet
 var falling: Array = []  ## Support.Falling
-var plates: Array = []  ## of fallen enemies: [where, the tick it is gone, who may take it]
+var plates: Array = []  ## of fallen enemies: [where, the tick it is gone, who may take it, whether it is a pack of Supply]
 var score := [0, 0]
 var points: Array[ControlPoint] = []  ## to capture; none when kills score
 var royale: Royale  ## the rules of Closing Ground, in that mode
@@ -83,14 +86,10 @@ func add_soldier(p_name: String, team: int, bot: bool, weapon: WeaponStats = nul
 	return s
 
 
-## Gives someone what they brought to this round, boosts included.
+## Gives someone what they brought to this round.
 func outfit(s: Soldier, kit: Dictionary) -> void:
 	kit = fair(kit)
 	s.kit = kit
-	for id: String in kit.get("boosts", []):
-		var extra: Dictionary = Shop.boost(id).get("rewards", {})
-		for kind: String in extra:
-			s.state.rewards[int(kind)] += int(extra[kind])
 	if s.has_tool("airstrike"):
 		s.state.rewards[Support.Kind.AIRSTRIKE] += 1
 
@@ -101,7 +100,6 @@ func fair(kit: Dictionary) -> Dictionary:
 		return kit
 	kit = kit.duplicate()
 	kit["throw"] = "frag"
-	kit["boosts"] = []
 	return kit
 
 
@@ -216,6 +214,9 @@ func _step(delta: float) -> void:
 		if over:
 			return
 	_step_plates()
+	devices.step(delta)
+	if over:
+		return
 	if points:
 		_step_points(delta)
 		if over:
@@ -244,19 +245,22 @@ func _step(delta: float) -> void:
 
 
 ## An enemy they drop leaves a plate for someone who fits their own.
-func _leave_plate(victim: Soldier, by: Soldier) -> void:
+func _leave_plate(victim: Soldier, by: Soldier, pack := false) -> void:
 	var from := victim.feet() + Vector3.UP * .5
+	if pack:
+		var beside := from + Basis(Vector3.UP, victim.state.yaw) * Vector3(.6, 0, 0)
+		from = beside if clear(from, beside) else from + Vector3(.05, 0, 0)
 	var down := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * 12.0, Soldier.LAYER_WORLD))
 	if down:
-		plates.append([down.position, tick + PLATE_LIES * 60, by])
+		plates.append([down.position, tick + PLATE_LIES * 60, by, pack])
 		plate_dropped.emit(plates[-1])
 
 
 func _step_plates() -> void:
 	for p: Array in plates.duplicate():
 		var by: Soldier = p[2]
-		var near: bool = by.state.on_foot() and by.state.plates < PLATES and by.feet().distance_to(p[0]) < PLATE_REACH
-		if near:
+		var near: bool = by.state.on_foot() and (p[3] or by.state.plates < PLATES) and by.feet().distance_to(p[0]) < PLATE_REACH
+		if near and not p[3]:
 			by.state.plates += 1
 		if near or tick >= p[1]:
 			plates.erase(p)
@@ -300,7 +304,7 @@ func _step_water(delta: float) -> void:
 		if _strides[s] < STRIDE and not plunged:
 			continue
 		_strides[s] = 0.0
-		var loud := plunged or speed > WADE_QUIET and s.state.crouch_amount < .5
+		var loud := not s.has_specialty("quiet") and (plunged or speed > WADE_QUIET and s.state.crouch_amount < .5)
 		waded.emit(s, loud)
 		if loud:
 			for other: Soldier in brains:
@@ -345,6 +349,8 @@ func go_off(kind: String, at: Vector3, by: Soldier) -> void:
 			start_smoke(at + Vector3.UP * .9 if clear(at, at + Vector3.UP * 1.1) else at, tick)
 		"flash":
 			_flash(at, by)
+		"decoy":
+			devices.start_decoy(at, by)
 		_:
 			explode(at, by)
 
@@ -475,6 +481,23 @@ func use_reward(s: Soldier, kind: int) -> void:
 		s.board()
 
 
+## The kind that can be had for two unused rewards of the kind below it, or -1. The lowest first.
+static func trade_for(s: Soldier) -> int:
+	for kind in Support.KEYS.size() - 1:
+		if s.has_tool("trade") and s.state.rewards[kind] >= 2:
+			return kind + 1
+	return -1
+
+
+func trade(s: Soldier) -> void:
+	var kind := trade_for(s)
+	if over or not s.state.alive or kind < 0:
+		return
+	s.state.rewards[kind - 1] -= 2
+	s.state.rewards[kind] += 1
+	traded.emit(s, kind)
+
+
 ## The use key; see Royale.
 func use(s: Soldier) -> void:
 	if royale and not over and s.state.alive:
@@ -581,6 +604,7 @@ func explode(at: Vector3, by: Soldier, rule := {}, how := "grenade", spare := fa
 	last_blast = at
 	var frag := rule if rule else Armory.equipment("frag")
 	exploded.emit(at, frag.radius_m / Armory.equipment("frag").radius_m)
+	devices.shake(at, frag.radius_m)
 	var space := get_world_3d().direct_space_state
 	if royale:
 		for c in royale.cars:
@@ -625,8 +649,11 @@ func apply_damage(victim: Soldier, attacker: Soldier, amount: float, headshot: b
 				score[attacker.state.team] += 1
 		victim.state.streak = 0
 		killed.emit(victim, attacker, headshot, how)
-		if not own and attacker.has_tool("plates"):
+		var heavy: bool = victim.kit.get("fitted", 0) > 0 and not attacker.state.is_bot
+		if not own and (attacker.has_tool("plates") or heavy):
 			_leave_plate(victim, attacker)
+		if not own and heavy:
+			_leave_plate(victim, attacker, true)
 		if not own and royale == null and not practice:
 			_count_streak(attacker, how)
 		for id: int in hurt_by:
@@ -645,7 +672,7 @@ func _count_streak(s: Soldier, how: String) -> void:
 		return
 	s.state.streak += 1
 	for kind in Support.KEYS.size():
-		if s.state.streak == Support.kills_for(kind):
+		if s.state.streak == Support.kills_for(kind) and s.earns(kind):
 			s.state.rewards[kind] += 1
 			reward_earned.emit(s, kind)
 
@@ -662,9 +689,13 @@ func _pick_spawn(s: Soldier) -> Transform3D:
 	if survey:
 		for spot: LevelSurvey.Spot in survey.spawn_spots:
 			choices.append([_spawn_value(spot.at, s) + (8.0 if spot.at.z * side > 0 else 0.0), Transform3D(Basis(Vector3.UP, spot.yaw), spot.at)])
+	for c: Array in devices.returns(s):
+		choices.append([_spawn_value(c[0].origin, s) + 150.0, c[0], c[1]])
 	choices.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
 	for c: Array in choices:
 		if not _watched(c[1].origin, team):
+			if c.size() > 2:
+				devices.used(c[2])
 			return c[1]
 	return choices[0][1]
 
@@ -692,6 +723,8 @@ func _spawn_value(at: Vector3, s: Soldier) -> float:
 	value += at.x * (-1 if s.state.team == 0 else 1) * (.35 if points.is_empty() else Tuning.points().spawn_own_end)
 	value -= 7.0 if absf(at.z) < level.lane else 0.0  # and in an outer lane; the middle fills by itself
 	value += _point_value(at, s.state.team)
+	if devices.mined(at, s.state.team):
+		value -= 300.0
 	for g in grenades:
 		if g.global_position.distance_to(at) < 9.0:
 			value -= 300.0

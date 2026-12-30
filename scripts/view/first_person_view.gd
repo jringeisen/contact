@@ -125,6 +125,8 @@ func setup(s: Soldier, p_input: LocalInput, p_effects: Effects, side: String) ->
 			Sfx.play_ui("pin", -6)
 		elif act == PlayerState.Act.MELEE:
 			Sfx.play_ui("swing", -6)
+		elif act == PlayerState.Act.MINE:
+			Sfx.play_ui("switch", -8)
 		elif act == PlayerState.Act.PLATE:
 			Sfx.play_ui("mag_out", -8)
 			await get_tree().create_timer(Soldier.PLATE_TIME * .6).timeout
@@ -379,9 +381,9 @@ func _process(delta: float) -> void:
 	_bob += delta * (3.6 + speed * 1.05) * (1.0 if speed > .5 else 0.0)
 	_bob_amount = lerpf(_bob_amount, clampf(speed / 5.0, 0, 1.4), 1 - exp(-delta * 9))
 	if speed > 1.0 and signf(sin(_bob)) != signf(before):
-		Sfx.play_ui(Sfx.step_on("metal" if st.move == PlayerState.Move.WALL else Sfx.underfoot(feet, get_world_3d())), -23 + speed * 1.3 - st.crouch_amount * 6 - st.prone_amount * 4)
+		Sfx.play_ui(Sfx.step_on("metal" if st.move == PlayerState.Move.WALL else Sfx.underfoot(feet, get_world_3d())), -23 + speed * 1.3 - st.crouch_amount * 6 - st.prone_amount * 4 - (8 if soldier.has_specialty("quiet") else 0))
 		if soldier.game.level.brushes(feet):
-			Sfx.play_ui("bush", -25 + speed * 1.3 - st.crouch_amount * 6 - st.prone_amount * 4)
+			Sfx.play_ui("bush", -25 + speed * 1.3 - st.crouch_amount * 6 - st.prone_amount * 4 - (8 if soldier.has_specialty("quiet") else 0))
 
 	# Lean away from a wall being run along, and slightly into a slide.
 	var lean := 0.0
@@ -639,7 +641,7 @@ func _pose_gun(delta: float, view: Vector2, speed: float, aim: float) -> void:
 		var away := smoothstep(0, Soldier.SWITCH_AT, k) * (1 - smoothstep(Soldier.SWITCH_AT, 1, k))
 		pos += Vector3(.02, -.30, .06) * away
 		rot += Vector3(-.75, .1, .25) * away
-	if act == PlayerState.Act.PLATE:  # the gun drops to one side while the left hand works at the vest
+	if act in [PlayerState.Act.PLATE, PlayerState.Act.MINE]:  # the gun drops to one side while the left hand works at the vest or on the ground
 		var k := since_start / st.action_total
 		var down := smoothstep(0, .22, k) * (1 - smoothstep(.80, 1, k))
 		pos += Vector3(.05, -.20 - .02 * smoothstep(.35, .5, k) * (1 - smoothstep(.5, .65, k)), .05) * down
@@ -707,7 +709,7 @@ func _pose_gun(delta: float, view: Vector2, speed: float, aim: float) -> void:
 		var gone := knob.rotated(Vector3.BACK, rifle.bolt.rotation.z) - knob + Vector3(0, 0, rifle.bolt.position.z)
 		_right_hand.take(HandModel.between(rifle.right_hold, HandModel.moved(rifle.work_hold, gone), grasp))
 	# Reloads and blows can stop at any point; the hands then travel back rather than jump.
-	var doing := [act in [PlayerState.Act.SWITCH, PlayerState.Act.MELEE, PlayerState.Act.PLATE], st.reloading()]
+	var doing := [act in [PlayerState.Act.SWITCH, PlayerState.Act.MELEE, PlayerState.Act.PLATE, PlayerState.Act.MINE], st.reloading()]
 	var again := st.reloading() and st.reload_left > _reload_left + .05
 	_reload_left = st.reload_left
 	if _last_pose and (doing != _doing or again) and not _fresh:

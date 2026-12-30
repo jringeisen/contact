@@ -32,7 +32,7 @@ func _ready() -> void:
 	level = Levels.make(OS.get_environment("LEVEL"))
 	add_child(level)
 	await ticks(5)
-	for part: String in ["table", "finishes", "starting_over", "gear", "saving", "strangers", "boosts", "throwing", "smoke", "walls", "flash", "bots", "same_again"]:
+	for part: String in ["table", "finishes", "starting_over", "gear", "setups", "saving", "strangers", "throwing", "smoke", "walls", "flash", "bots", "same_again"]:
 		await call(part)
 	DirAccess.remove_absolute(Profile.path)
 	print("%d failures" % failures)
@@ -72,7 +72,7 @@ func face(all: Array) -> void:
 func table() -> void:
 	var ids := {}
 	var whole := true
-	for group: String in ["finishes", "gear", "boosts"]:
+	for group: String in ["finishes", "gear"]:
 		for row: Dictionary in Shop.table()[group]:
 			whole = whole and not ids.has(row.id) and row.name != "" and int(row.price) > 0
 			ids[row.id] = true
@@ -106,18 +106,51 @@ func finishes() -> void:
 func starting_over() -> void:
 	fresh(0)
 	Profile.xp["m4"] = 10_000_000
-	check(Profile.level("m4") == Armory.max_level() and not Profile.can_start_over("m4"), "the highest level alone does not buy a star")
-	Profile.money = 25_500
+	check(Profile.level("m4") == Armory.max_level() and Profile.can_start_over("m4"), "the highest level is what a star takes")
+	Profile.money = 500
 	Profile.painted["m4"] = ["tan"]
 	Profile.paint("m4", "tan")
 	for a: Dictionary in Armory.table().attachments:
 		Profile.fit("m4", a.id)
-	check(Profile.start_over("m4") and Profile.stars("m4") == 1 and Profile.money == 15_500, "the first star costs $10,000")
+	check(Profile.start_over("m4") and Profile.stars("m4") == 1 and Profile.money == 500 and Profile.setup_count("m4") == 2, "a star costs no money, and opens a setup")
 	check(Profile.level("m4") == 1 and Profile.build("m4").attachments.is_empty() and Profile.build("m4").marks.is_empty(), "and the gun is back at level 1, bare")
 	check(Profile.build("m4").finish == "tan", "but keeps its paint")
 	check(not Profile.start_over("m4"), "a second star needs the levels again")
 	Profile.xp["m4"] = 10_000_000
-	check(Profile.start_over("m4") and Profile.stars("m4") == 2 and Profile.money == 500, "and costs $15,000")
+	check(Profile.start_over("m4") and Profile.stars("m4") == 2 and Profile.setup_count("m4") == 3, "and opens the last setup")
+	Profile.xp["m4"] = 10_000_000
+	check(Profile.start_over("m4") and Profile.setup_count("m4") == 3, "the third is for show")
+	Profile.xp["m4"] = 10_000_000
+	check(not Profile.can_start_over("m4"), "and there is no fourth")
+
+
+func setups() -> void:
+	fresh(9000)
+	Profile.xp["m4"] = 10_000_000
+	Profile.fit("m4", "dot")
+	check(not Profile.buy_setup("ak47") and Profile.setup_count("m4") == 1 and not Profile.use_setup("m4", 1), "a gun begins with one setup")
+	check(Profile.buy_setup("m4") and Profile.money == 7000 and Profile.setup_at("m4") == 1 and Profile.build("m4").attachments == {"optic": "dot"}, "the second costs $2,000 and starts as a copy")
+	Profile.fit("m4", "x3")
+	Profile.choose_mark("m4", 1, "1a")
+	check(Profile.use_setup("m4", 0) and Profile.build("m4").attachments == {"optic": "dot"} and Profile.build("m4").marks.is_empty(), "each keeps its own attachments and upgrades")
+	Profile.buy_finish("m4", "tan")
+	check(Profile.buy_setup("m4") and Profile.money == 0 and Profile.setup_price("m4") == -1, "the third costs $6,000, and there is no fourth")
+	Profile.use_setup("m4", 1)
+	check(Profile.build("m4").finish == "tan", "paint is on the gun, whatever its setup")
+	Profile.reset()
+	Profile.load_from_disk()
+	check(Profile.setup_count("m4") == 3 and Profile.setup_at("m4") == 1 and Profile.build("m4").attachments == {"optic": "x3"} and Profile.build("m4").marks == {"1": "1a"}, "all of it is there after a restart")
+	Profile.use_setup("m4", 0)
+	check(Profile.build("m4").attachments == {"optic": "dot"} and Profile.build("m4").finish == "tan", "the others too")
+	Profile.start_over("m4")
+	check(Profile.setup_count("m4") == 3 and Profile.setup_at("m4") == 0 and Profile.use_setup("m4", 2) and Profile.build("m4").attachments.is_empty(), "starting over empties them all")
+	var f := FileAccess.open(Profile.path, FileAccess.WRITE)
+	f.store_string(JSON.stringify({"format": 3, "money": 100, "owned": ["m4"], "boosts": ["armor", "wings"], "builds": {"m4": {"stars": 1}},
+			"setups": {"m4": {"at": 7, "bought": "x", "kept": [3, {"attachments": {"optic": "x6"}}]}, "ak47": {}, "glock": 4}}))
+	f.close()
+	Profile.load_from_disk()
+	check(Profile.money == 1600, "a boost that was paid for and not used is paid back")
+	check(Profile.setup_count("m4") == 2 and Profile.setups.size() == 1 and Profile.build("m4").attachments.is_empty(), "a star from before opens a setup, and nonsense is left out")
 
 
 func gear() -> void:
@@ -136,19 +169,18 @@ func saving() -> void:
 	Profile.start_over("glock")
 	Profile.buy_gear("gloves_red")
 	Profile.choose_throw("flash")
-	Profile.buy_boost("armor")
 	var left := Profile.money
 	Profile.reset()
 	Profile.load_from_disk()
 	check(Profile.money == left and Profile.build("m4").finish == "tiger" and Profile.stars("glock") == 1 and Profile.worn == {"gloves": "gloves_red"}
-			and Profile.throws == "flash" and Profile.boosts == ["armor"], "all of it is there after a restart")
+			and Profile.throws == "flash", "all of it is there after a restart")
 	var f := FileAccess.open(Profile.path, FileAccess.WRITE)
 	f.store_string(JSON.stringify({"money": 5, "owned": ["m4"], "painted": {"m4": ["tan", "pink"]}, "builds": {"m4": {"attachments": {}, "marks": {}, "finish": "pink"}},
-			"gear": ["crown", "mask_tan"], "worn": {"helmet": "crown", "face": "mask_tan"}, "throws": "nuke", "boosts": ["wings"]}))
+			"gear": ["crown", "mask_tan"], "worn": {"helmet": "crown", "face": "mask_tan"}, "throws": "nuke"}))
 	f.close()
 	Profile.load_from_disk()
 	check(Profile.painted.m4 == ["tan"] and not Profile.build("m4").has("finish") and Profile.gear == ["mask_tan"] and Profile.worn == {"face": "mask_tan"}
-			and Profile.throws == "frag" and Profile.boosts.is_empty(), "what is no longer sold is left out")
+			and Profile.throws == "frag", "what is no longer sold is left out")
 	f = FileAccess.open(Profile.path, FileAccess.WRITE)
 	f.store_string(JSON.stringify({"money": 700, "owned": ["m4", "ak47"], "xp": {"m4": 900}}))
 	f.close()
@@ -160,37 +192,13 @@ func saving() -> void:
 func strangers() -> void:
 	var nothing := Shop.allowed_kit(null)
 	var safe := true
-	for bad: Variant in [7, "x", [], {"throw": 3, "gear": 4, "boosts": {}}, {"throw": "nuke", "gear": {"face": ["mask_tan"], 3: null}, "boosts": [1, "wings", null]}]:
+	for bad: Variant in [7, "x", [], {"throw": 3, "gear": 4}, {"throw": "nuke", "gear": {"face": ["mask_tan"], 3: null}}]:
 		safe = safe and Shop.allowed_kit(bad) == nothing
 	check(safe, "nonsense for a kit is a plain kit")
-	var twice := Shop.allowed_kit({"throw": "smoke", "gear": {"helmet": "mask_tan"}, "boosts": ["armor", "armor"]})
-	check(twice == {"throw": "smoke", "gear": {"face": "mask_tan"}, "boosts": ["armor"]}, "a boost counts once, and gear goes where it belongs")
+	var twice := Shop.allowed_kit({"throw": "smoke", "gear": {"helmet": "mask_tan"}, "boosts": ["armor"]})
+	check(twice == {"throw": "smoke", "gear": {"face": "mask_tan"}}, "boosts no longer count, and gear goes where it belongs")
 	var b := Armory.allowed("m4", {"attachments": {}, "marks": {}, "finish": "pink", "stars": "many"})
 	check(not b.has("finish") and int(b.get("stars", 0)) == 0, "nor can a gun be painted or starred with nonsense")
-
-
-func boosts() -> void:
-	fresh(5000)
-	check(Profile.buy_boost("armor") and Profile.buy_boost("grenades") and Profile.buy_boost("airstrike") and Profile.money == 1750, "all three are paid for")
-	check(not Profile.buy_boost("armor") and Profile.money == 1750, "each only once a round")
-	var all := await stage(Profile.kit())
-	var a: Soldier = all[0]
-	var e: Soldier = all[1]
-	check(a.state.health == 125 and e.state.health == 100, "armor gives 125 health")
-	check(a.state.grenades == 4 and e.state.grenades == 2, "four grenades instead of two")
-	check(a.state.rewards == [0, 1, 0, 0], "and an airstrike to call in")
-	Profile.use_boosts(a.kit.boosts)
-	check(Profile.boosts.is_empty() and Profile.kit().boosts.is_empty(), "they are used up when the round starts")
-	Profile.buy_boost("armor")
-	a.carry_next(Profile.loadout())
-	e.carry_next(Profile.loadout())
-	face(all)
-	check(a.state.health == 125 and a.state.grenades == 4 and a.state.rewards[1] == 1, "they last the whole round, without another airstrike")
-	check(e.state.health == 100, "one bought during a round waits for the next")
-	game.apply_damage(a, e, 110, false)
-	check(a.state.alive and a.state.health == 15, "110 damage does not kill through armor")
-	await ticks(60 * 14)
-	check(a.state.health == 125, "and it heals back to all 125 (%.0f)" % a.state.health)
 
 
 func throwing() -> void:
@@ -354,7 +362,7 @@ func bots() -> void:
 
 ## The player's own computer replays what it did; the new parts must come out the same.
 func same_again() -> void:
-	var all := await stage({"throw": "flash", "gear": {}, "boosts": ["armor"]})
+	var all := await stage({"throw": "flash", "gear": {}})
 	var a: Soldier = all[0]
 	var c: PlayerCommand = game.brains[a].cmd
 	c.special = true

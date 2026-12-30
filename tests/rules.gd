@@ -390,6 +390,7 @@ func bot_kit() -> void:
 		brain.reset()
 		await ticks(2)
 		brain._last_known = Vector3(-44, 0, -28 + d)
+		brain._throw_at = brain._last_known
 		brain._lost_for = 1.0
 		brain._throwing = .7
 		var landed := []

@@ -24,6 +24,8 @@ var paused := false
 var _round: Node3D
 var _earned := 0  ## money made this round
 var _did := {}  ## and what counts for Supply in an operation, see Operation.worth
+var _squad := {}  ## how everyone playing on this side made their kills, which the enemy of an operation answers to
+var _praise := 0  ## commendations for the place in Closing Ground
 var _menu_camera := Camera3D.new()
 var _menu_time := 0.0
 var _since_tune := 0.0
@@ -70,16 +72,18 @@ func _ready() -> void:
 	menu.play_pressed.connect(start_round)
 	menu.resume_pressed.connect(func() -> void: set_paused(false))
 	menu.quit_round_pressed.connect(leave_round)
-	menu.operation_on = func() -> bool: return operation != null
+	menu.operation_on = func() -> Operation: return operation
+	menu.operations.handed.connect(_hand_over)
 	menu.operations.opened.connect(_open_operation)
 	menu.operations.closed.connect(_close_operation)
 	menu.operations.chosen.connect(func(id: String) -> void:
 		if not is_instance_valid(_building):
 			operation = Profile.start_operation(id)
-			start_round())
+			if operation:
+				start_round())
 	menu.operations.went.connect(func(road: String) -> void:
 		if not is_instance_valid(_building) and operation.go(road):
-			Profile.keep_operation()  # before the round, so that closing the game does not take it back
+			Profile.keep_operation(operation)  # before the round, so that closing the game does not take it back
 			start_round())
 	leave_round()
 	if Updates.misplaced():
@@ -194,35 +198,12 @@ func start_round() -> void:
 		await _say_building()
 	if session.active():
 		if session.hosting:
-			session.start_round()
+			session.start_round(operation)
 		return
-	if operation:
-		_begin(_operation_round())
-		return
-	var sides := [Settings.side, Sides.other(Settings.side)]
-	var roster := [{"name": "You", "team": 0, "bot": false, "guns": Profile.loadout()}]
-	var mode: String = Settings.kind()
-	if mode == "royale":
-		roster = Royale.roster(roster, true, Settings.side)
-		sides = Royale.uniforms(Settings.side)
-	for team in 0 if mode in ["royale", "walk"] else 2:
-		roster.append_array(Sides.squad(sides[team], team, [Settings.teammates, Settings.enemies][team]))
-	_begin({"salt": randi(), "level": Settings.level, "mode": mode, "sides": sides, "limit": Modes.limit(mode), "roster": roster, "you": 0})
-
-
-## Always six against six and bots of some skill, or an easy win would be worth as much. What is
-## bought with money for one round stays for other rounds; here Supply takes its place.
-func _operation_round() -> Dictionary:
-	var sides := [Settings.side, Sides.other(Settings.side)]
 	var guns := Profile.loadout()
-	guns[2].boosts = []
-	guns[2].tools = operation.tools.duplicate()
-	var foes := Sides.squad(sides[1], 1, Session.TEAM_SIZE)
-	Responses.arm(foes, operation.responses)
-	var mode: String = operation.plan()[1]
-	return {"salt": randi(), "level": operation.plan()[0], "mode": mode, "sides": sides, "limit": int(Operation.table().limits.get(mode, Modes.limit(mode))),
-			"skill": maxf(Settings.bot_skill, Operation.table().skill_at_least), "you": 0,
-			"roster": [{"name": "You", "team": 0, "bot": false, "guns": guns}] + Sides.squad(sides[0], 0, Session.TEAM_SIZE - 1) + foes}
+	if operation:
+		RoundPlan.equip(guns, Profile.brought(operation))
+	_begin(RoundPlan.make([{"name": "You", "team": 0, "bot": false, "guns": guns}], true, operation))
 
 
 ## Sets up a round from its plan; see Session.start_round for what is in it.
@@ -240,6 +221,8 @@ func _begin(info: Dictionary) -> void:
 	_round.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(_round)
 	var following := session.active() and not session.hosting
+	if following:
+		operation = Profile.follow_operation(info.operation)
 	current = Replica.new() if following else Match.new()
 	current.level = level
 	Materials.area = level.scanned
@@ -256,7 +239,9 @@ func _begin(info: Dictionary) -> void:
 		effects.wet(level)
 
 	_earned = 0
-	_did = {"kills": 0, "assists": 0, "points": 0, "far": 0}
+	_did = {"kills": 0, "assists": 0, "points": 0, "packs": 0}
+	_squad = {"kills": 0, "far": 0, "air": 0}
+	_praise = 0
 	for r: Dictionary in info.roster:
 		current.add_soldier(r.name, r.team, r.bot, WeaponStats.from_table(r.guns[0][0], r.guns[0][1]), WeaponStats.from_table(r.guns[1][0], r.guns[1][1]))
 		if r.guns.size() > 2:
@@ -295,6 +280,9 @@ func _begin(info: Dictionary) -> void:
 		own.own = true
 		own.setup(player, effects, current.sides[player.state.team])
 		_round.add_child(own)
+		current.royale.squad_out.connect(func(squad: int, place: int) -> void:
+			if squad == player.state.team:
+				_place(place))
 		current.royale.armed.connect(func(s: Soldier, slot: int) -> void:
 			if s == player:
 				input.want_slot(slot)
@@ -347,10 +335,14 @@ func _begin(info: Dictionary) -> void:
 	current.assisted.connect(func(helper: Soldier, _victim: Soldier) -> void:
 		if helper == player:
 			_earn("Assist", "assist", "", true, false, "assists"))
-	if player.has_tool("plates"):
+	if info.operation:
+		current.steps_heard = Operation.table().steps_heard_m
 		var plates := PlatesView.new()
 		plates.setup(current, player)
 		_round.add_child(plates)
+		var things := DevicesView.new()
+		things.setup(current, player, effects)
+		_round.add_child(things)
 	air = AirView.new()
 	air.setup(current, player, input, effects)
 	_round.add_child(air)
@@ -358,6 +350,10 @@ func _begin(info: Dictionary) -> void:
 	ground.setup(current, player.state.team)
 	_round.add_child(ground)
 	current.point_changed.connect(_on_point_changed)
+	current.plate_taken.connect(func(p: Array, by: Soldier) -> void:
+		if by == player and p[3] and operation:
+			_did.packs += 1
+			hud.award("A heavy's pack", 0, int(Operation.table().supply.pack)))
 	hud = Hud.new()
 	hud.setup(current, player, view, input)
 	frame_info.watch(current, player, input, view)
@@ -380,8 +376,6 @@ func _begin(info: Dictionary) -> void:
 	if operation and operation.responses:
 		hud.alert("The enemy: %s" % " and ".join(operation.responses.map(func(id: String) -> String: return Operation.row("responses", id).name)), false)
 	_rehearse()
-	# What was paid for this round is used up, and must not be brought to the next one too.
-	Profile.use_boosts(player.kit.get("boosts", []))
 	if following:
 		session.send_loadout()
 
@@ -455,6 +449,7 @@ func _connect_session() -> void:
 	add_child(session)
 	menu.session = session
 	session.round_ready.connect(_begin)
+	session.lobby_changed.connect(_follow_host)
 	session.lobby_changed.connect(menu.refresh_lobby)
 	session.lobby_changed.connect(_prepare_level)
 	session.joined.connect(func() -> void:
@@ -462,12 +457,18 @@ func _connect_session() -> void:
 			_to_menu()
 		menu.show_lobby())
 	session.ended.connect(func(why: String) -> void:
+		if operation and why:
+			var kept := Profile.host_gone()
+			if kept:
+				why += " You keep the %s you held." % OperationScreens.praise(kept)
+		operation = null
 		_to_menu()
 		menu.show_together(why))
 	session.seat_left.connect(func(id: int) -> void:
 		_give_to_bot(current.soldiers[id])
 		current.soldiers[id].kit = current.soldiers[id].kit.duplicate()
-		current.soldiers[id].kit.erase("card")  # a bot has no rank
+		for own: String in ["card", "tools", "specialties"]:  # a bot has no rank, and would not know what to do with the rest
+			current.soldiers[id].kit.erase(own)
 		current.soldiers[id].state.is_bot = true
 		current.brains[current.soldiers[id]].reset())
 	session.seat_taken.connect(func(id: int, person: Dictionary) -> void:
@@ -502,7 +503,7 @@ func _on_fired(from: Vector3, hits: Array, s: Soldier) -> void:
 	for other: Soldier in current.brains:
 		var brain = current.brains[other]
 		if brain is BotBrain and other.state.alive:
-			brain.hear(from, s.state.team, gun.heard_from)
+			brain.hear(from, s.state.team, s.heard_from())
 
 
 func _on_struck(at: Vector3, normal: Vector3, kind: String, s: Soldier) -> void:
@@ -528,12 +529,15 @@ func _near_miss(from: Vector3, to: Vector3) -> void:
 
 
 func _on_killed(victim: Soldier, killer: Soldier, headshot: bool, how: String) -> void:
+	var far: bool = how == "shot" and victim.global_position.distance_to(killer.global_position) >= Operation.table().far_m
+	if not killer.state.is_bot and killer.state.team != victim.state.team:
+		_squad.kills += 1
+		_squad.far += int(far)
+		_squad.air += int(how in Support.HOW)
 	if killer == player and victim != player:
-		var what: String = {"grenade": "Blew up %s", "rocket": "Rocket hit %s", "melee": "Struck down %s", "airstrike": "Airstrike hit %s", "helicopter": "Helicopter hit %s", "minigun": "Gunned down %s", "shot_down": "Shot down %s", "car": "Ran over %s", "car_blast": "Blew up %s", "barrage": "Barrage hit %s"}.get(how, "Headshot on %s" if headshot else "Killed %s")
+		var what: String = {"grenade": "Blew up %s", "rocket": "Rocket hit %s", "melee": "Struck down %s", "airstrike": "Airstrike hit %s", "helicopter": "Helicopter hit %s", "minigun": "Gunned down %s", "shot_down": "Shot down %s", "car": "Ran over %s", "car_blast": "Blew up %s", "barrage": "Barrage hit %s", "mine": "Your mine got %s"}.get(how, "Headshot on %s" if headshot else "Killed %s")
 		if level.indoors and how in Support.HOW:
 			what = Support.cause(how, true).capitalize().replace(" D", " d").replace(" B", " b") + " hit %s"
-		if how == "shot" and victim.global_position.distance_to(player.global_position) >= Operation.table().far_m:
-			_did.far += 1
 		_earn(what % victim.state.name, "kill", "headshot_bonus" if headshot else "", how in ["shot", "rocket"], how == "rocket", "kills")
 
 
@@ -565,8 +569,13 @@ func _earn(what: String, event: String, bonus := "", gun_did_it := true, by_rock
 
 func _on_finished(winner: int) -> void:
 	input.enabled = false
-	if operation and operation.finish(winner == player.state.team, _did):
-		Profile.keep_operation()
+	_squad["held"] = not current.points.is_empty() and current.score[0] >= current.score[1] * Operation.table().held_from
+	if operation and operation.finish(winner == player.state.team, _did, false, _squad):
+		Profile.keep_operation(operation)
+		if session.hosting:
+			session.share_operation.call_deferred(operation)  # once they have heard that the round is over
+	if current.royale and winner == player.state.team:
+		_place(1)
 	_earn("Round finished", "match_complete", "match_won_bonus" if winner == player.state.team else "")
 	await get_tree().create_timer(1.6).timeout
 	if current == null or not current.over:
@@ -578,9 +587,14 @@ func _on_finished(winner: int) -> void:
 		menu.show_practice(player.state.kills, player.state.deaths, pace.report())
 		return
 	if current.royale:
-		menu.show_placed(current.royale.places.get(mine, 1), player.state.kills, _earned, tally.report(), Scoreboard.squads(current, player))
+		menu.show_placed(current.royale.places.get(mine, 1), player.state.kills, _earned, tally.report(), Scoreboard.squads(current, player), _praise)
 		return
 	menu.show_end(winner == mine, current.score[mine], current.score[1 - mine], player.state.kills, player.state.deaths, _earned, tally.report(), Scoreboard.rows(current, player))
+
+
+## The player's squad has finished in Closing Ground.
+func _place(place: int) -> void:
+	_praise += Profile.pay_place("%08x" % current.salt, place)
 
 
 func set_paused(on: bool) -> void:
@@ -617,15 +631,26 @@ func _hand_over() -> void:
 	if session.active() and not session.hosting:
 		session.send_loadout()  # the host hands it over
 	elif current and not current.over:
-		player.carry_next(Profile.loadout())
+		var guns := Profile.loadout()
+		if operation:
+			RoundPlan.equip(guns, Profile.brought(operation))
+		player.carry_next(guns)
 
 
 func leave_round() -> void:
 	if operation:
-		var left := operation.in_round()
-		if operation.finish(false, {}, true):
-			Profile.keep_operation()
+		var left := operation.finish(false, {}, true)
+		if left:
+			Profile.keep_operation(operation)
+		if left and session.active() and not session.hosting:
+			session.leave()
+			return
 		_to_menu()
+		if left and session.hosting:
+			session.close_round()
+		session.drop_round()
+		if session.hosting:
+			session.share_operation(operation)
 		menu.operations.show_operation(operation, left)
 		return
 	if session.hosting:
@@ -643,6 +668,8 @@ func leave_round() -> void:
 func _open_operation() -> void:
 	var lost := Profile.pick_up_operation()
 	operation = Profile.operation
+	if session.hosting:
+		session.share_operation(operation)
 	_prepare_level()
 	menu.operations.show_operation(operation, lost)
 
@@ -650,7 +677,25 @@ func _open_operation() -> void:
 func _close_operation() -> void:
 	operation = null
 	_to_menu()
-	menu.show_start()
+	if session.hosting:
+		session.share_operation(null)
+	if session.active():
+		menu.show_lobby()
+	else:
+		menu.show_start()
+
+
+## Someone who joined goes where the host's operation goes.
+func _follow_host() -> void:
+	if session.hosting or not session.in_lobby():
+		return
+	operation = Profile.follow_operation(session.lobby.operation)
+	if current or not (menu.at_lobby() or menu.operations.showing()):
+		return
+	if operation and not operation.in_round():
+		menu.operations.show_operation(operation)
+	elif operation == null and menu.operations.showing():
+		menu.show_lobby()
 
 
 func _to_menu() -> void:

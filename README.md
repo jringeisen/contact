@@ -3,7 +3,7 @@
 **To play:** download the newest zip from the Releases page of this repository, open it, and open Contact. It offers to move itself to your Applications folder, and from there it updates itself. It needs a Mac, Apple or Intel.
 
 A first-person shooter for the Mac, built with [Godot 4.7.2](https://godotengine.org) and GDScript.
-This version has nine levels (Kestrel Yard, a rail freight yard; Talon Down, a desert town with a downed helicopter; Kingpost, a building site with a tower crane to climb; Undertow, a flooded market under a highway; Nightjar Junction, a rail yard at night with a train running through; Deadweight, a cargo ship in a thunderstorm; Highline, a snowy mountain base on three terraces with cable cars to ride; Blackwell, a missile silo with moving blast doors; and Gannet Island, 800 m across, for Closing Ground), thirteen long guns, three pistols and a rocket launcher to buy and upgrade, grenades, smoke, melee, rewards for kills in a row, bots, things to spend money on after that (gun finishes, starting a gun over for a star, soldier gear and boosts), three kinds of round (team deathmatch, capturing three points, and on the island Closing Ground: parachute in with empty hands, the last squad wins), and play together over a network.
+This version has nine levels (Kestrel Yard, a rail freight yard; Talon Down, a desert town with a downed helicopter; Kingpost, a building site with a tower crane to climb; Undertow, a flooded market under a highway; Nightjar Junction, a rail yard at night with a train running through; Deadweight, a cargo ship in a thunderstorm; Highline, a snowy mountain base on three terraces with cable cars to ride; Blackwell, a missile silo with moving blast doors; and Gannet Island, 800 m across, for Closing Ground), thirteen long guns, three pistols and a rocket launcher to buy and upgrade, grenades, smoke, melee, rewards for kills in a row, bots, things to spend money on after that (more saved setups for a gun, finishes, soldier gear), three kinds of round (team deathmatch, capturing three points, and on the island Closing Ground: parachute in with empty hands, the last squad wins), and play together over a network.
 
 ## Work on it
 
@@ -24,7 +24,7 @@ and `PLACES` in `scripts/view/rifle_model.gd` says where hands, sights and attac
 | `scripts/level` | The levels, built from code. |
 | `scripts/view`, `scripts/ui` | Cameras, models, effects, sound, HUD and menus. These read the rules' state and never change it. |
 | `data/weapons.json` | Copy of the project's weapon table: stats, attachments, levels, prices and pay, plus the grenade and melee numbers under `equipment`. |
-| `data/supplies.json` | What else money buys, with every price: smoke and flash grenades, finishes, stars, soldier gear and boosts. |
+| `data/supplies.json` | What else money buys, with every price: smoke and flash grenades, finishes, saved setups and soldier gear. |
 | `data/ranks.json` | Ranks and badges: names, what gives XP and how much, and what each badge takes. |
 | `data/tuning.json` | Every movement number, how aiming, spread and recoil behave for all guns, how loud and strong the feedback is, and how respawns and bots behave (`match`), and the rewards for kills in a row (`streaks`). |
 | `data/moves.json` | How recorded people moved. Made by `tools/make_moves.py`; do not edit it. |
@@ -178,10 +178,38 @@ The large map (800 m across) for Closing Ground, below. It can also be walked ro
 
       godot --headless --path . res://tools/bake_ways.tscn
 
+- The south of the town and the woods below it (`IslandCover.AREA`) are the sample of a new look, described in the sections below. The rest is still as it was.
 - `island` runs along every road, up the stairs of every house that has them, up every ladder (`-- climb`), out of the windows, and into the sea, and `bench` knows its places:
 
       godot --headless --fixed-fps 60 --path . res://tests/island.tscn
       LEVEL=island godot --path . res://tests/bench.tscn -- 1
+
+### Plants
+
+`Growth` (`scripts/level/growth.gd`) draws trees, bushes, ferns and grass, `IslandWoods` says where they stand, and `tools/make_plants.py` makes them out of Poly Haven's plants.
+
+- Leaves are flat cards. Every tree has a kind for near by and one of four pictures for further away, and the one turns into the other bit by bit between `near` and 1.2 times `near` metres. No plant ever goes away.
+- **What can hide someone must hide them from everyone.** It is there with every setting for graphics, and its `crown` in `KINDS` stops the eyes of bots (`Soldier.LAYER_LEAVES`, asked by `Match.sees`), though not bullets. Grass comes and goes with the setting, so it must stay too low to hide in (`tall` in `grass.gdshader`). `island -- plants` checks this.
+- Leaves with holes cut out are dear in shadows: they were half of a whole picture's cost. So plants cast none. `Growth._outline` makes a few whole triangles for each that do, and the plants of a square share one mesh of them.
+- Grass is the same few squares of tufts laid round the eye again and again. In the vertex shader each tuft reads the height of the ground and what grows there.
+- One wind moves everything: the global shader values `gusts` and `eye`, and `Growth.gust` for what is heard. Whatever is in the group `pushes` (soldiers, cars) bends what is near it aside, `washes` (helicopters) does so from above, and `Growth.blow` for a blast.
+- New scattering has its own random seed, so that nothing else on the island moves.
+
+### The ground of Gannet Island
+
+`IslandCover` paints one picture of what covers the ground: needles, bare earth, and which grass grows. The ground is drawn from it, grass grows by it, and `kind_at` says what a step or a bullet there sounds like, so all three agree. `PATHS` and `TRACK` are lists of points at the top. Cracks, holes and patches in the road are in the ground's shader (`broken`), so they follow the ground.
+
+### Houses on Gannet Island
+
+`IslandHouse` dresses the plain houses near the woods: rendered walls, slates, window frames with broken glass, shutters, doors, gutters and chimneys, and `furnish` fills one of them. The solid parts and the openings are the old ones, so every window can still be climbed through. `IslandWalls` fills the boxes of the old field walls with stones, and builds the fences and the gate, which cars can break.
+
+The rooms have baked light of their own (`RoomLight`). Make it again after changing these houses:
+
+      python3 tools/bake_light.py island
+
+### The sounds of Gannet Island
+
+`IslandAir` plays surf from the side of the sea, wind over open ground and in the trees, and birds, each as loud as the place says (`mix`). Under a roof all of it is muffled, on a bus of its own. Birds fall silent after a blast. The gulls and small birds are stand-ins, named so.
 
 ## Closing Ground
 
@@ -197,6 +225,7 @@ Eight squads of three fly over the island, jump, look for guns, and fight inside
       godot --headless --fixed-fps 60 --path . res://tests/royale.tscn
       SALTS=1,2 godot --headless --fixed-fps 60 --path . res://tests/royale.tscn -- bots
       SCENE=together_royale python3 tests/together.py 40 10 0.01
+      SCENE=together_operation python3 tests/together.py 40 10 0.01
       godot --path . --fixed-fps 60 --resolution 960x540 res://tests/royale_shots.tscn -- <folder> [fly fall chute ground loot car edge watch map end]
 
 ### When a jeep hits something
@@ -338,7 +367,7 @@ A level adds a `Ladder` (foot, height of the floor above, the way out from the r
 
 ## Live range
 
-Five minutes against the usual bots with nothing to earn, to judge whether the shooting is fun by itself. It is the mode `range`, on every level but the island. `Match.practice` is true there: no score, no support for kills in a row, no money, XP, rank or badges, and `Match.fair` leaves boosts and smoke or flash grenades out of the kit, so nothing paid for is used up. Hits and kills are marked and heard as always.
+Five minutes against the usual bots with nothing to earn, to judge whether the shooting is fun by itself. It is the mode `range`, on every level but the island. `Match.practice` is true there: no score, no support for kills in a row, no money, XP, rank or badges, and `Match.fair` leaves smoke and flash grenades out of the kit, so nothing paid for is used up. Hits and kills are marked and heard as always.
 
 - `Pace` times one soldier's fights: from a spawn or a kill until they next hit someone or are hit, and from their first hit on someone to killing them. The screen at the end shows the middle value of both.
 - `range` checks that nothing is earned or used up. With `pace` a bot takes the player's place, to run after changing levels, respawns or bots:
@@ -348,15 +377,19 @@ Five minutes against the usual bots with nothing to earn, to judge whether the s
 
 ## Operations
 
-Three linked rounds, played alone. What is earned in one round buys tools for the next, winning brings commendations, and an enemy who lost does something different. All numbers and lists are in `data/operations.json`.
+Three linked rounds, alone or with friends against bots. What is earned in one round buys tools for the next, winning brings commendations, and an enemy who lost does something different. All numbers and lists are in `data/operations.json`.
 
 - `Operation` holds the rules and nothing else: `round_1 → resupply_1 → round_2 → resupply_2 → final → report`, with withdrawing from `resupply_2` straight to the report. Leaving a round, or closing the game during one, loses it and brings no Supply.
-- **Supply** lasts one operation and buys tools: a full pouch (smoke on Q and a flash on F as well as both frags), plates (T fits one, and enemies you drop leave more) and an airstrike for the next round. They are `tools` in the player's kit. `Shop.allowed_kit` drops them from other computers.
+- **Supply** lasts one operation and buys tools: a full pouch (smoke on Q and a flash on F as well as both frags), plates (T fits one, and enemies you drop leave more) an airstrike for the next round, trading up (7 swaps two unused rewards of one kind for the next one up) and a second specialty (on Y, if both have something to throw or lay). They are `tools` in the player's kit.
 - **Commendations** are held until the operation ends. The hard road and the final can take back held ones, never those from before.
-- **What the enemy changes** depends on how you won: mostly from far off brings `rush`, mostly up close `marksmen`, otherwise what that operation's enemy is known for. `Responses` turns it into guns and into `BotBrain.orders`. Aim, health and damage never change. A lost round brings one change fewer.
+- **Specialties** are what commendations buy, for good: Spotter, Decoy, Sapper, Quiet step, Two rifles and Beacon. Playing one operation to its end makes the first one free. One goes along on an operation, chosen before round 1, and each gives something up. `Devices` holds what they do in a round (marks, decoys, mines, beacons) and `DevicesView` shows it; B throws a decoy, lays a mine or sets up a beacon. Quiet step only means something because bots hear running nearby in every operation (`steps_heard_m`, `Match.steps_heard`); outside of them only the ship carries steps. Two rifles and Beacon both take the pistol's place, so they cannot go together (`Operation.goes_with`). They are `specialties` in the kit.
+- **With friends**, the host's operation leads: they choose it and the road, and `Operation.shared` goes to everyone with the lobby. Each of the others has an operation of their own with the same key in `Profile.joined`, which `follow`s it and keeps their Supply, tools, specialty and commendations. What they bring travels as `brought` beside their guns; the host checks it in `Operation.allowed_brought` and `Session._guns_of` adds it to the kit, never `Shop.allowed_kit`. The enemy answers what the whole squad did. If the host goes away, what someone holds is paid at once.
+- A place in the top three of **Closing Ground** pays commendations too: 2, 1 and 1 (`places`).
+- **What the enemy changes** depends on how you won: mostly from far off brings `rush`, mostly up close `marksmen`, some of both `heavies`, a quarter of the kills by called-in support `air_defense`, and a points round won with twice their score `smoke`, which only comes before another points round. A second change is what that operation's enemy is known for. `Responses` turns it into guns and into `BotBrain.orders`. Aim and damage never change. Heavies are the one exception on health: they wear two plates, and whoever drops one finds a plate and a pack of Supply there. A lost round brings one change fewer.
+- **Design your own** (`Operation.OWN`, `Profile.design`) costs one commendation: levels, modes and enemy changes as the player likes, for all three rounds. It pays money and never commendations.
 - `Profile` saves the operation under way. Everything it pays goes through `Profile.settle`, which counts each key once. A build with "test" in its version works on `profile-test.json`, a copy, so that it cannot spoil real progress.
 
-`operation` checks the rules, `tools` the tools and the bots, and `operation_game` plays one through the menus. With `far` and the changes, `tools` plays three minutes between bots; with `income`, `operation` prints what thousands of them bring:
+`operation` checks the rules, `tools` the tools and the bots, `specialties` the specialties (with `draw`, how far a decoy pulls bots), and `operation_game` plays one through the menus. With `far` and the changes, `tools` plays three minutes between bots; with `income`, `operation` prints what thousands of them bring:
 
       LEVEL=silo godot --headless --fixed-fps 60 --path . res://tests/tools.tscn -- far marksmen rush
       godot --headless --path . res://tests/operation.tscn -- income
@@ -402,15 +435,16 @@ The RPG-7 is carried in the pistol's place. Its numbers are in `data/weapons.jso
 - The host decides what a rocket hits. It tests soldiers and helicopters where the shooter saw them, as it does for bullets. A computer that joined shows its own rocket at once and waits for the host only for the blast.
 - How many rockets others have left is not sent; `SoldierView` works out whether the tube is empty.
 - All the smoke behind rockets is one `MultiMesh` in `Effects`.
-- Bots are never given one, and put it away when they take over from someone who left.
+- Bots only have one as air defense in an operation, and only fire it at helicopters. They put it away when they take over from someone who left.
 
 ## Things to buy
 
-`Shop` reads `data/supplies.json`. What someone carries besides guns is a kit: `{"throw", "gear", "boosts"}`. It goes with the two guns wherever they go, and `Shop.allowed_kit` drops whatever does not exist, as it may come from another computer.
+`Shop` reads `data/supplies.json`. What someone carries besides guns is a kit: `{"throw", "gear"}`. It goes with the two guns wherever they go, and `Shop.allowed_kit` drops whatever does not exist, as it may come from another computer.
 
-- **Finishes and stars** are part of a gun's build (`finish`, `stars`) and change nothing about how it shoots. `Materials.finished` paints a gun, and leaves sights and attachments as they are. A star costs more each time (`prestige`), and takes the gun back to level 1 without its fittings.
+- **Setups:** a gun has one set of attachments and upgrades, and up to three. Money opens more ($2,000, then $6,000), and so does each star. `Profile.builds` holds the one in use, `Profile.setups` the rest. Finish and stars belong to the gun and stay. The armory switches them, and so does a button at a resupply stop.
+- **Finishes and stars** are part of a gun's build (`finish`, `stars`) and change nothing about how it shoots. `Materials.finished` paints a gun, and leaves sights and attachments as they are. A star costs no money: it takes a gun of the highest level back to level 1 without its fittings, three times at most. Guns that got more stars before 0.31 keep them.
 - **Soldier gear** has no models of its own. `GearView` cuts the helmet and the lower face out of the soldier's own mesh, moves the pieces out a little and colours them. A new soldier model needs its heights there, and in `PATCH_AT` the place of a patch on the sleeve. Look at both sides with `lineup`.
-- **Boosts** last one round and are used up when it starts. They are the one thing for sale that makes someone stronger; Jon chose that knowingly.
+- Nothing for sale makes anyone stronger. Round boosts used to; tools bought with Supply took their place, and ones not used yet were paid back (`refunds`).
 - **Smoke and flash** (Q) take the place of one frag, and are paid for as they are thrown. Bots do not throw them.
 - `Smoke` is a ball cut off by the walls round it. It depends only on where and when it began, so only that is sent. `Smoke.hides` decides for bots and the helicopter, and `SmokeView` draws the same shape. Bots fire into it for a moment, then look elsewhere.
 - `PlayerState.blind` is the time left of a flash. The host decides who is blinded. A blinded bot backs off without firing.
@@ -441,7 +475,7 @@ Most sounds are cut out of three CC0 libraries by `tools/make_recordings.py`, wh
 - Each sound is saved at a set loudness, in the script. Keep steps as loud as each other: hearing an enemy is part of the game.
 - `tests/sounds.tscn` checks that every gun and surface has its sounds, and how loud they are.
 
-`Sfx.own_shot` layers the player's own shots: the shot, the action, a thump, and an echo that depends on a roof overhead. Everything else goes through `Sfx.play_at`, which dulls sounds from behind a wall. What a surface is made of comes from the `surface` mark on the level's bodies.
+`Sfx.own_shot` layers the player's own shots: the shot, the action, a thump, and an echo that depends on a roof overhead. Everything else goes through `Sfx.play_at`, which dulls sounds from behind a wall. What a surface is made of comes from the `surface` mark on the level's bodies. Where that says dirt, `Sfx.earth` asks the level what kind.
 
 ## Playing together
 
@@ -553,7 +587,7 @@ The player's own view on a plain background, any gun in any pose (listed in `tes
 
 Stills of the running game, named after the shots in `tests/shots.gd`. `SHOT_QUALITY=0` draws them faster:
 
-    SHOT_QUALITY=0 godot --path . --resolution 960x540 res://tests/shots.tscn -- <folder> [tags cook throw butt warn blast glock_hip smoke blinded shop_boosts ...]
+    SHOT_QUALITY=0 godot --path . --resolution 960x540 res://tests/shots.tscn -- <folder> [tags cook throw butt warn blast glock_hip smoke blinded shop_prestige ...]
 
 
 ## Build the Mac app

@@ -1,5 +1,5 @@
 {
- "note": "What money buys once the guns are owned. All prices are first guesses. Only boosts make anyone stronger.",
+ "note": "What money buys once the guns are owned. All prices are first guesses. Nothing here makes anyone stronger. Setups are the prices of a gun's second and third; refunds are for round boosts, which are no longer sold.",
  "grenades": {
   "smoke": {"name": "Smoke grenade", "price": 150, "fuse_s": 2.2, "radius_m": 4.6, "grow_s": 1.3, "lasts_s": 14.0, "fade_s": 3.0, "hides_m": 1.7,
    "blurb": "Hides you from players and bots for 14 seconds"},
@@ -13,7 +13,9 @@
   {"id": "tiger", "name": "Tiger stripe", "price": 10000, "blurb": "Black stripes over olive"},
   {"id": "gold", "name": "Gold", "price": 25000, "blurb": "Polished gold plating"}
  ],
- "prestige": {"price": 10000, "more_each_time": 5000},
+ "setups": [2000, 6000],
+ "most_stars": 3,
+ "refunds": {"armor": 1500, "grenades": 750, "airstrike": 1000},
  "gear_kinds": {"helmet": "Helmet cover", "face": "Face covering", "gloves": "Gloves", "patch": "Shoulder patch"},
  "gear": [
   {"id": "cover_woodland", "kind": "helmet", "name": "Woodland cover", "price": 3000, "pattern": "woodland"},
@@ -28,10 +30,5 @@
   {"id": "patch_star", "kind": "patch", "name": "Star patch", "price": 1500, "print": "star"},
   {"id": "patch_bolt", "kind": "patch", "name": "Lightning patch", "price": 1500, "print": "bolt"},
   {"id": "patch_skull", "kind": "patch", "name": "Skull patch", "price": 6000, "print": "skull"}
- ],
- "boosts": [
-  {"id": "armor", "name": "Body armor", "price": 1500, "health": 25, "blurb": "125 health instead of 100, for the whole round"},
-  {"id": "grenades", "name": "Extra grenades", "price": 750, "frags": 2, "blurb": "2 more frag grenades every time you come back"},
-  {"id": "airstrike", "name": "Airstrike", "price": 1000, "rewards": {"1": 1}, "blurb": "Start with one airstrike ready to call in"}
  ]
 }

@@ -201,7 +201,7 @@ func _tell_bots(m: Match) -> void:
 			continue
 		var near: Soldier = null
 		for o in m.soldiers:
-			if o.state.team != s.state.team and o.state.on_foot() and (near == null or o.global_position.distance_to(s.global_position) < near.global_position.distance_to(s.global_position)):
+			if o.state.team != s.state.team and o.state.on_foot() and not o.has_specialty("quiet") and (near == null or o.global_position.distance_to(s.global_position) < near.global_position.distance_to(s.global_position)):
 				near = o
 		if near:
 			m.brains[s].hear(near.global_position, near.state.team, 60.0)

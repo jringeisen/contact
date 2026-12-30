@@ -6,7 +6,7 @@ extends RefCounted
 const MAX_HEALTH := 100.0
 
 ## What the hands are busy with. One thing at a time, and none of them allows firing.
-enum Act { NONE, SWITCH, COOK, THROW, MELEE, PLATE }
+enum Act { NONE, SWITCH, COOK, THROW, MELEE, PLATE, MINE }
 
 ## Ways of getting about that take over from running and jumping.
 enum Move { NORMAL, SLIDE, WALL, MANTLE, LADDER, ABOARD, RIDE, FALL, CHUTE, DRIVE, SEAT }  ## ABOARD is in the gunner's seat of a helicopter; the rest are Royale's: flying in, falling, under a parachute, driving and riding in a car
@@ -97,9 +97,12 @@ var stowed_reserve := 0
 var grenades := 0
 var specials := 0  ## smoke or flash grenades, whichever is in the kit
 var flashes := 0  ## of a full pouch, whose `specials` are smoke
+var devices := {}  ## how many are left of each thing its specialties brought, as {"decoy": 1, "sapper": 2}
 var plates := 0  ## of armor, carried and not fitted yet
 var special_held := false  ## the one in the hand is that, not a frag
 var flash_held := false  ## and it is one of the flashes
+var decoy_held := false  ## or it is a decoy
+var laying := ""  ## the specialty whose device is being put down
 var blind := 0.0  ## seconds until the eyes recover from a flash
 var fuse := 0.0  ## time left on a grenade held with its pin out
 var action := Act.NONE

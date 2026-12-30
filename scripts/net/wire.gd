@@ -4,7 +4,8 @@ extends RefCounted
 ## the host, and the state of the match back.
 
 const SEND_AGAIN := 8  ## commands in each packet, so one lost packet loses nothing
-const FLAGS := ["fire", "aim", "sprint", "crouch", "jump", "reload", "grenade", "melee", "jump_held", "slide", "special", "prone", "use"]
+const FLAGS := ["fire", "aim", "sprint", "crouch", "jump", "reload", "grenade", "melee", "jump_held", "slide", "special", "prone", "use", "flash", "plate", "device"]  ## 16 bits
+const MORE := ["device_2", "trade"]  ## beside the slot and the reward
 
 
 ## `commands` is [[number, PlayerCommand], ...] with numbers one apart.
@@ -19,7 +20,10 @@ static func pack_commands(round_id: int, commands: Array) -> PackedByteArray:
 		for i in FLAGS.size():
 			bits |= int(cmd.get(FLAGS[i])) << i
 		b.put_u16(bits)
-		b.put_u8(cmd.slot | cmd.reward << 1)
+		bits = cmd.slot | cmd.reward << 1
+		for i in MORE.size():
+			bits |= int(cmd.get(MORE[i])) << (4 + i)
+		b.put_u8(bits)
 		b.put_u8(cmd.life & 255)
 		b.put_half(cmd.move.x)
 		b.put_half(cmd.move.y)
@@ -46,7 +50,9 @@ static func unpack_commands(data: PackedByteArray, round_id: int) -> Array:
 			cmd.set(FLAGS[i], bits >> i & 1 == 1)
 		var held := b.get_u8()
 		cmd.slot = held & 1
-		cmd.reward = mini(held >> 1, Support.NAMES.size())
+		cmd.reward = mini(held >> 1 & 7, Support.NAMES.size())
+		for i in MORE.size():
+			cmd.set(MORE[i], held >> (4 + i) & 1 == 1)
 		cmd.life = b.get_u8()
 		cmd.move = Vector2(b.get_half(), b.get_half())
 		cmd.yaw = b.get_float()
@@ -114,7 +120,7 @@ static func unpack_match(data: PackedByteArray, round_id: int, count: int) -> Di
 		out.score.append(b.get_u8())
 	for i in count:
 		var bits := b.get_u8()
-		var row := {"alive": bits & 1 == 1, "on_floor": bits & 2 == 2, "sprinting": bits & 4 == 4, "slot": bits >> 3 & 1, "action": mini(bits >> 4 & 7, PlayerState.Act.PLATE), "special_held": bits & 128 == 128}
+		var row := {"alive": bits & 1 == 1, "on_floor": bits & 2 == 2, "sprinting": bits & 4 == 4, "slot": bits >> 3 & 1, "action": mini(bits >> 4 & 7, PlayerState.Act.MINE), "special_held": bits & 128 == 128}
 		row.position = Vector3(b.get_float(), b.get_float(), b.get_float())
 		row.velocity = Vector3(b.get_half(), b.get_half(), b.get_half())
 		for key: String in ["yaw", "pitch", "reload_left", "reload_total", "action_left", "action_total"]:
