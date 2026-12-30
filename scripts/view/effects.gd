@@ -2,6 +2,7 @@ class_name Effects
 extends Node3D
 ## Short-lived visuals: tracers, flashes, impact dust, bullet marks, shell cases.
 
+const SOIL := {"grass": Color(.27, .22, .15, .8), "leaves": Color(.25, .19, .13, .8), "mud": Color(.17, .13, .09, .85), "gravel": Color(.42, .39, .35, .8), "hard": Color(.36, .35, .34, .7)}  ## what a bullet throws up there
 const SHELL_LIFE := 2.5
 const TRAIL_PUFFS := 420
 const TRAIL_LIFE := 1.7
@@ -176,15 +177,18 @@ func impact(point: Vector3, normal: Vector3, kind: String, bullet := true, heard
 	else:
 		var what := marks.hole(point, normal, kind) if bullet else HitMarks.BY_KIND.get(kind, "concrete") as String
 		var look: Array = HitMarks.LOOKS[what]
-		_puff(point, normal, look[3], 12, .9)
+		var earth := Sfx.earth(kind, point)
+		_puff(point, normal, SOIL.get(earth, look[3]), 12, .9)
 		if not bullet:
 			return
 		match what:
 			"metal":
 				_sparks(point, normal)
 			"gravel", "sand", "snow", "slush":  # clods thrown up
-				_puff(point, normal, Color(look[3].darkened(.2), .9), 6, .5, 4.5, .45)
-			"wood":  # splinters
+				_puff(point, normal, Color((SOIL.get(earth, look[3]) as Color).darkened(.2), .9), 6, .5, 4.5, .45)
+				if earth == "leaves":
+					_chips(point, normal, Color(.34, .24, .13))
+			"wood", "boards", "peeling":  # splinters
 				_chips(point, normal, Color(.62, .47, .30))
 			"fabric":
 				pass
@@ -193,7 +197,9 @@ func impact(point: Vector3, normal: Vector3, kind: String, bullet := true, heard
 	if not bullet:
 		return
 	if heard:
-		Sfx.play_at("impact_" + (kind if kind in ["body", "metal", "wood", "dirt"] else "dirt" if kind == "snow" else "hard"), point, -9, 32)
+		if Sfx.earth(kind, point) == "gravel":
+			kind = "gravel"
+		Sfx.play_at("impact_" + (kind if kind in ["body", "metal", "wood", "dirt", "gravel"] else "dirt" if kind == "snow" else "hard"), point, -9, 32)
 
 
 ## For a level with water, before the first splash.

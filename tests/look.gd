@@ -2,7 +2,10 @@ extends Node3D
 ## Stills of a level with nobody in it, from any place.
 ## Run: LEVEL=crash godot --path . --resolution 960x540 res://tests/look.tscn -- <folder> [name=x,y,z>x,y,z[@fov] ...]
 ## Each view goes from the first point towards the second. `plan` looks straight down on everything.
+## A height that starts with + is above the ground there. QUALITY is the setting for graphics, 0 to 2.
 ## TICK shows the level as it is at that tick of a round. In a level with a train, TRAIN=<z> puts its front there.
+
+var _level: Level
 
 
 func _ready() -> void:
@@ -14,6 +17,9 @@ func _ready() -> void:
 		level.keep_time(float(OS.get_environment("TICK")))
 	level.sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	RenderingServer.directional_shadow_atlas_set_size(4096, true)
+	_level = level
+	if "growth" in level:
+		level.growth.scale_to(int(OS.get_environment("QUALITY")) if OS.has_environment("QUALITY") else 2)
 	var cam := Camera3D.new()
 	add_child(cam)
 	cam.make_current()
@@ -49,4 +55,4 @@ func _ready() -> void:
 
 func _point(text: String) -> Vector3:
 	var v := text.split_floats(",")
-	return Vector3(v[0], v[1], v[2])
+	return Vector3(v[0], v[1] + (_level.floor_at(Vector3(v[0], 0, v[2])) if text.get_slice(",", 1).begins_with("+") else 0.0), v[2])

@@ -102,8 +102,9 @@ func _dressed(name: String) -> Mesh:
 			var file := PATH % name + ("_%d" % (i + 1) if i else "")
 			var m := StandardMaterial3D.new()
 			m.albedo_texture = load(file + "_colour.jpg")
-			m.normal_enabled = true
-			m.normal_texture = load(file + "_normal.jpg")
+			m.normal_enabled = ResourceLoader.exists(file + "_normal.jpg")
+			if m.normal_enabled:
+				m.normal_texture = load(file + "_normal.jpg")
 			m.roughness_texture = load(file + "_arm.jpg")
 			m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
 			m.metallic = 1.0

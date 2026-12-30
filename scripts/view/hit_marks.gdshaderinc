@@ -64,7 +64,7 @@ void fragment() {
 #ifndef PLAIN_LIGHT
 	vec3 n = normalize(facing);
 	vec3 light = light_at(place, n, n);
-	float known = known_at(place);
+	float known = known_at(place, n);
 	IRRADIANCE = vec4(light, known);
 	SPECULAR *= mix(1.0, smoothstep(0.0, 0.16, light.g), known);
 #endif

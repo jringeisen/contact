@@ -11,8 +11,52 @@ uniform sampler2D gravel : source_color, filter_linear_mipmap_anisotropic, repea
 uniform sampler2D asphalt : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D wear : filter_linear_mipmap, repeat_enable;
 uniform float across = 800.0;
+// Where the new look holds. See scripts/level/island_cover.gd.
+uniform sampler2D cover : hint_default_transparent, filter_linear, repeat_disable;  // red: needles, green: bare earth, blue: the kind of grass, alpha: how far all this holds
+uniform vec4 area = vec4(0.0, 0.0, 1.0, 1.0);
+uniform sampler2D needles : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D needles_bumps : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform sampler2D mud : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D mud_bumps : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform sampler2D damage : filter_linear_mipmap, repeat_disable;  // cracks, holes and patches: see scripts/level/wear.gd
+uniform sampler2D asphalt_bumps : hint_normal, filter_linear_mipmap, repeat_enable;
 
 #include "res://scripts/view/colours.gdshaderinc"
+
+// One piece of damage or none in each square of road, turned and moved about in it.
+vec4 broken(vec2 at, vec2 dx, vec2 dy) {
+	const float SQUARE = 3.3;
+	vec2 cell = floor(at / SQUARE);
+	vec3 dice = fract(sin(vec3(dot(cell, vec2(12.99, 78.23)), dot(cell, vec2(39.35, 11.13)), dot(cell, vec2(73.16, 52.24)))) * 4375.85);
+	vec4 part;  // of the sheet: from, size
+	float size;
+	if (dice.x < 0.30) {
+		part = vec4(0.0, 0.0, 0.5, 0.5);
+		size = 3.2;
+	} else if (dice.x < 0.44) {
+		part = vec4(0.5, 0.75, 0.25, 0.25);  // a hole
+		size = 1.1 + dice.y;
+	} else if (dice.x < 0.56) {
+		part = vec4(0.75, 0.75, 0.25, 0.25);  // mended
+		size = 1.5 + dice.y;
+	} else if (dice.x < 0.66) {
+		part = vec4(0.5, 0.5, 0.25, 0.25);  // oil
+		size = 0.9 + 0.8 * dice.y;
+	} else if (dice.x < 0.82) {
+		part = vec4(0.75, 0.0, 0.25, 0.5);
+		size = 2.6;
+	} else {
+		return vec4(0.5, 0.5, 0.5, 0.0);
+	}
+	float turn = dice.z * 6.283;
+	mat2 by = mat2(vec2(cos(turn), sin(turn)), vec2(-sin(turn), cos(turn)));
+	float slack = max(0.0, SQUARE - size * 1.41) * 0.5;
+	vec2 uv = by * (at - (cell + 0.5) * SQUARE - (dice.yz - 0.5) * 2.0 * slack) / size + 0.5;
+	if (uv.x < 0.01 || uv.y < 0.01 || uv.x > 0.99 || uv.y > 0.99) {
+		return vec4(0.5, 0.5, 0.5, 0.0);
+	}
+	return textureGrad(damage, part.xy + uv * part.zw, by * dx / size * part.zw, by * dy / size * part.zw);
+}
 
 varying vec3 place;
 varying vec3 facing;
@@ -28,9 +72,20 @@ void fragment() {
 	vec2 at = place.xz;
 	vec2 dx = dFdx(at);
 	vec2 dy = dFdy(at);
+	vec2 on = (at - area.xy) / area.zw;
+	vec4 covered = vec4(0.0);
+	if (on.x > 0.0 && on.y > 0.0 && on.x < 1.0 && on.y < 1.0) {
+		covered = textureLod(cover, on, 0.0);
+	}
 	vec2 known = textureLod(map, at / across + 0.5, 0.0).rg;
 	vec3 patches = texture(wear, at / 61.0).rgb;
 	float edge = (known.r - 0.5) * 8.0 + (patches.g - 0.5) * 0.5;
+	vec3 fine = vec3(0.5);
+	if (covered.a > 0.01) {
+		fine = texture(wear, at / 9.0).rgb;
+		covered.a = smoothstep(0.35, 0.65, covered.a + (patches.b - 0.5) * 0.5);
+		edge += covered.a * ((fine.r - 0.5) * 1.1 + (texture(wear, at / 2.3).b - 0.5) * 0.35);  // the road crumbles at its sides
+	}
 	float road = 1.0 - smoothstep(-0.12, 0.12, edge);
 	float yard = smoothstep(0.35, 0.6, known.g + (patches.r - 0.5) * 0.6);
 	yard = max(yard, 0.8 * (1.0 - smoothstep(0.1, 1.1, edge)));  // the verge
@@ -38,10 +93,23 @@ void fragment() {
 	float steep = 1.0 - smoothstep(0.80, 0.90, normalize(facing).y + (patches.g - 0.5) * 0.06);
 
 	vec3 c = vec3(0.0);
+	vec3 bumps = vec3(0.5, 0.5, 1.0);
+	float pool = 0.0;
 	float left = 1.0;
 	float rough = 0.95;
 	if (road > 0.01) {
-		c += to_linear(textureGrad(asphalt, at / 4.0, dx / 4.0, dy / 4.0).rgb) * 0.42 * road;
+		vec3 tar = to_linear(textureGrad(asphalt, at / 4.0, dx / 4.0, dy / 4.0).rgb) * 0.42;
+		if (covered.a > 0.01) {
+			// Grit gathers at its sides and between the wheels, and rain stands where it has sunk.
+			float worn = smoothstep(-1.3, 0.0, edge) * 0.6 + smoothstep(0.52, 0.75, fine.r) * 0.35;
+			tar = mix(tar, vec3(0.105, 0.092, 0.075) * (0.6 + 0.8 * fine.b), worn * covered.a);
+			tar *= mix(1.0, 0.72 + 0.5 * patches.r, covered.a);
+			vec4 hurt = broken(at, dx, dy);
+			tar *= mix(vec3(1.0), hurt.rgb * 2.0, hurt.a * covered.a * 0.85);
+			pool = covered.a * road * smoothstep(0.66, 0.72, texture(wear, at / 23.0 + 0.37).b) * smoothstep(0.0, 1.0, -edge);
+			bumps = mix(bumps, textureGrad(asphalt_bumps, at / 4.0, dx / 4.0, dy / 4.0).rgb, road * covered.a);
+		}
+		c += tar * road;
 		left -= road;
 	}
 	float share = steep * left;
@@ -57,22 +125,52 @@ void fragment() {
 	}
 	share = yard * left;
 	if (share > 0.01) {
-		c += to_linear(textureGrad(gravel, at / 2.0, dx / 2.0, dy / 2.0).rgb) * 0.46 * share;
+		c += to_linear(textureGrad(gravel, at / 2.0, dx / 2.0, dy / 2.0).rgb) * 0.46 * share * mix(1.0, 0.55, covered.a * (1.0 - known.g));
 		left -= share;
 	}
-	vec3 bumps = vec3(0.5, 0.5, 1.0);
+	// Under the trees, and where people and wheels go. Each breaks up into the grass by how high its own bits lie.
+	share = covered.a * left * smoothstep(0.35, 0.65, covered.g + (fine.g - 0.5) * 0.35 + (patches.b - 0.5) * 0.2);
+	if (share > 0.01) {
+		vec3 earth = to_linear(textureGrad(mud, at / 2.2, dx / 2.2, dy / 2.2).rgb) * vec3(0.72, 0.60, 0.46);
+		pool = max(pool, share * smoothstep(0.90, 0.97, covered.g) * smoothstep(0.50, 0.60, texture(wear, at / 17.0).b));
+		c += earth * share;
+		bumps = mix(bumps, textureGrad(mud_bumps, at / 2.2, dx / 2.2, dy / 2.2).rgb, share);
+		left -= share;
+	}
+	share = covered.a * left * smoothstep(0.30, 0.62, covered.r + (fine.r - 0.5) * 0.5 + (patches.g - 0.5) * 0.3);
+	if (share > 0.01) {
+		// The same photograph twice, at two sizes and turned, so that it does not show that it repeats.
+		vec3 one = to_linear(textureGrad(needles, at / 2.7, dx / 2.7, dy / 2.7).rgb);
+		vec2 round_ = vec2(at.y, -at.x) / 4.1;
+		vec3 two = to_linear(textureGrad(needles, round_, dx / 4.1, dy / 4.1).rgb);
+		vec3 fallen = mix(one, two, smoothstep(0.4, 0.6, fine.b)) * vec3(0.30, 0.33, 0.31);
+		fallen = mix(vec3(dot(fallen, vec3(0.3, 0.55, 0.15))), fallen, 0.72);
+		float moss = smoothstep(0.55, 0.70, fine.r) * smoothstep(0.45, 0.6, patches.b);
+		fallen = mix(fallen, vec3(0.075, 0.095, 0.028) * (0.5 + 3.0 * fallen.g), moss * 0.85);
+		c += fallen * share;
+		bumps = mix(bumps, textureGrad(needles_bumps, at / 2.7, dx / 2.7, dy / 2.7).rgb, share);
+		left -= share;
+	}
 	if (left > 0.01) {
 		// Large patches of dry and fresh grass hide that the photograph repeats.
 		vec3 tone = mix(vec3(0.72, 0.78, 0.46), vec3(0.42, 0.62, 0.36), smoothstep(0.35, 0.65, patches.r));
-		c += to_linear(textureGrad(grass, at / 3.0, dx / 3.0, dy / 3.0).rgb) * tone * left;
+		vec3 turf = to_linear(textureGrad(grass, at / 3.0, dx / 3.0, dy / 3.0).rgb);
+		if (covered.a > 0.01) {
+			vec3 turned = to_linear(textureGrad(grass, vec2(-at.y, at.x) / 4.7, dx / 4.7, dy / 4.7).rgb);
+			turf = mix(turf, mix(turf, turned, smoothstep(0.42, 0.58, fine.b)) * mix(0.95, 0.74, covered.b), covered.a);
+		}
+		c += turf * tone * left;
 		bumps = mix(bumps, textureGrad(grass_bumps, at / 3.0, dx / 3.0, dy / 3.0).rgb, left);
 	}
 	c *= mix(0.8, 1.15, patches.b);
 	float wet = 1.0 - smoothstep(0.05, 0.45, place.y);  // where the waves reach
 	c *= 1.0 - 0.45 * wet;
+	c = mix(c, c * 0.35, pool);
+	bumps = mix(bumps, vec3(0.5, 0.5, 1.0), pool);
+	wet = max(wet, pool * 1.45);
 	ALBEDO = from_linear(c);
 	NORMAL_MAP = bumps;
 	NORMAL_MAP_DEPTH = 0.9;
 	ROUGHNESS = mix(rough, 0.35, wet);
-	SPECULAR = 0.3;
+	SPECULAR = mix(0.3, 0.5, pool);
 }

@@ -74,7 +74,7 @@ void fragment() {
 	METALLIC = arm.b * (1.0 - grime);
 
 	vec3 light = light_at(place, n, n);
-	float known = known_at(place);
+	float known = known_at(place, n);
 	IRRADIANCE = vec4(light * arm.r, known);
 	// Dark places have little sky in sight to shine back.
 	SPECULAR = 0.5 * mix(1.0, smoothstep(0.0, 0.16, light.g), known) * arm.r;

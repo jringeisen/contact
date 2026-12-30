@@ -118,6 +118,8 @@ func _ready() -> void:
 		print("# " + p)
 		await start()
 		await call("_" + p)
+		if has_node("Wall"):  # or the next part drives into it
+			get_node("Wall").free()
 	print("%d failures" % fails)
 	get_tree().quit(1 if fails else 0)
 

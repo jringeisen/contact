@@ -5,6 +5,7 @@ extends Resource
 ## `stamp` tells tests/royale whether that was forgotten.
 
 const SQUARE := 80.0
+const SEARCH := 9000  ## polygons looked at for one path. Godot's own 4096 gives up on far places once there are woods between
 
 @export var sections: Array[NavigationMesh] = []
 @export var stamp := 0
@@ -23,6 +24,19 @@ static func stamp_of(level: Level) -> int:
 				all.append(hash([at.origin.snappedf(.05), at.basis.z.snappedf(.05), size]))
 	all.sort()
 	return hash(all)
+
+
+## The way from one place to another, or as near to it as one gets.
+static func path(map: RID, from: Vector3, to: Vector3) -> PackedVector3Array:
+	var ask := NavigationPathQueryParameters3D.new()
+	ask.map = map
+	ask.start_position = from
+	ask.target_position = to
+	ask.path_search_max_polygons = SEARCH
+	ask.metadata_flags = NavigationPathQueryParameters3D.PATH_METADATA_INCLUDE_NONE
+	var answer := NavigationPathQueryResult3D.new()
+	NavigationServer3D.query_path(ask, answer)
+	return answer.path
 
 
 ## One region for each square, to be put under the level.

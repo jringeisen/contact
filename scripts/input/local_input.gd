@@ -375,7 +375,7 @@ func _follow() -> void:
 			continue
 		var to := _middle(s) - eye
 		var off := to.cross(line).length() * (.6 if s == was else 1.0)  # not back and forth between two
-		if off < nearest and to.dot(line) > 0.0 and soldier.game.clear(eye, _middle(s)) and not soldier.game.smoky(eye, _middle(s)):
+		if off < nearest and to.dot(line) > 0.0 and soldier.game.sees(eye, _middle(s)):
 			nearest = off
 			followed = s
 	if followed:

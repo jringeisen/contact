@@ -4,8 +4,8 @@
        https://archive.org/details/the-free-firearm-sound-effects-library-by-still-north-media
   RED  The Red Library, from the USC Cinema and Sunset Editorial collections
        https://archive.org/details/Red_Library_Explosions and its sister pages
-  SSE  The SSE Library, from the same collections, for the crashes
-       https://archive.org/details/SSE_Library_METAL and its pages VEHICLES, DESTRUCTION and GLASS
+  SSE  The SSE Library, from the same collections, for the crashes, wind and birds
+       https://archive.org/details/SSE_Library_METAL and its pages VEHICLES, DESTRUCTION, GLASS, WIND and BIRDS
 
 They are too large to keep here. Download the files named below into one folder, in any
 subfolders, then run: python3 tools/make_recordings.py <folder>   (needs numpy and scipy)
@@ -402,6 +402,71 @@ def crashes():
     save("engine_dead", dense(band(cut(never, .1, 2.6), 90), .1), -17.0, .5, .02)
 
 
+# ---- Gannet Island: what its ground sounds like, and the air over it. ------------------------------
+
+def rustle(long, per_second, lo, hi):
+    """Dry leaves: many tiny ticks, each a moment of hiss. No recording of them alone was to be had."""
+    x = np.zeros(int(long * SR))
+    k = int(.006 * SR)
+    fall = np.exp(-np.arange(k) / (.0011 * SR))
+    for at in rng.integers(0, len(x) - k, int(per_second * long)):
+        x[at:at + k] += rng.normal(size=k) * fall * rng.pareto(2.5)
+    return band(x, lo, hi)
+
+
+def swell(long, rise, fall):
+    t = np.arange(int(long * SR)) / SR
+    return np.minimum(t / rise, 1) * np.exp(-np.maximum(t - rise, 0) / fall)
+
+
+def typical(rec, count, lo=60, hi=None, long=.32):
+    """The most usual of the steps in a recording."""
+    all_of = [band(cut(rec, onset(rec, t, .008), long), lo, hi) for t in strikes(rec) if t > .1]
+    levels = np.array([loudness(x) for x in all_of])
+    return [all_of[k] for k in np.sort(np.argsort(np.abs(levels - np.median(levels)))[:count])]
+
+
+def island():
+    for i, x in enumerate(typical("R11-03", 6, 90, None, .34)):
+        save(f"step_gravel_{i}", x, -20.0, .2, .003)
+    for i, x in enumerate(typical("R25-21", 6, 60, 2600, .36)):  # what is above is the bridle
+        save(f"step_mud_{i}", dense(x, .15), -20.0, .2, .004)
+    soft = typical("R11-11", 6, 50, 900, .3)
+    dry = typical("R10-18", 6, 700, 9000, .3)
+    for i in range(6):  # a soft thud, and blades brushed aside or needles and twigs giving way
+        long = len(soft[i]) / SR
+        brush = band(rng.normal(size=len(soft[i])), 1300, 6500) * swell(long, .05, .07)
+        save(f"step_grass_{i}", mix((soft[i], 1, 0), (dry[i], .35, 0), (brush, .22, .01)), -20.0, .2, .003)
+        crisp = rustle(long, 260, 900, 7500) * swell(long, .03, .08)
+        save(f"step_leaves_{i}", mix((soft[i], .8, 0), (crisp, .75, .004), (dry[i], .3, 0)), -20.0, .2, .003)
+    for i in range(4):  # someone pushing through a bush
+        long = (.7, .55, .8, .6)[i]
+        save(f"bush_{i}", rustle(long, 900, 700, 8000) * swell(long, .12, .2), -20.0, .3, .02)
+    for i, hard in enumerate(typical("R11-01", 3, 250, None, .4)):  # small stones thrown about
+        x = mix((hard, 1, 0), (rustle(.4, 180, 1200, 8000) * swell(.4, .01, .09), .5, .01))
+        save(f"impact_gravel_{i}", dense(x, .2), -15.5, .25)
+    # The air. Each goes round without a seam, and IslandAir decides how much of it is heard.
+    save("air_open", loop(band(cut(named("prairie wind"), 20, 24), 60, 3000), 3.0), -20.0, 0)
+    long = 21.0
+    t = np.arange(int(long * SR)) / SR
+    slow = np.interp(t, np.linspace(0, long, 30), rng.uniform(.45, 1.0, 30))
+    leaves = band(rng.normal(size=len(t)), 450, 4200) * slow
+    ticks = rustle(long, 700, 1500, 8000) * slow
+    save("air_woods", loop(mix((leaves, 1, 0), (ticks, .35, 0), (band(cut("R22-15", 5, long), 80, 700), .5, 0)), 3.0), -20.0, 0)
+    save("air_surf", loop(band(cut("R23-19", .2, 17.0), 50), 3.0), -20.0, 0)
+    save("air_breakers", loop(band(cut("R23-14", .1, 16.8), 90), 3.0), -20.0, 0)
+    # Neither gulls nor small birds of the north could be downloaded: an eagle and birds from an aviary stand in.
+    eagle = named("Eagle squawks")
+    for i, at in enumerate((10.2, 19.6, 23.9, 32.3, 38.2)):
+        save(f"gull_stand_in_{i}", band(cut(eagle, at - .03, 1.0, None, 1.0 + .04 * i), 600), -20.0, .15, .02)
+    raven = named("Raven scolding")
+    for i, (at, long) in enumerate(((7.45, 1.2), (8.75, 1.25), (11.15, .55), (25.05, .6))):
+        save(f"raven_{i}", band(cut(raven, at, long), 350), -20.0, .12, .02)
+    aviary, wings = named("Screaming tropical"), named("Birds lightly flying")
+    for i, (rec, at, long) in enumerate(((wings, 42.05, .36), (aviary, 55.35, 1.6), (aviary, 48.95, .75), (aviary, 62.45, .5))):
+        save(f"bird_stand_in_{i}", band(cut(rec, at, long), 2600), -20.0, .1, .02)
+
+
 def loudest(name, near, within):
     """Where the hardest blow begins within so many seconds after a moment."""
     x = band(cut(name, near, within), 60)
@@ -414,6 +479,6 @@ if __name__ == "__main__":
     for path in Path(sys.argv[1]).rglob("*.wav"):
         key = path.stem.split("__")[-1]
         _files[key[:6] if key[0] == "R" and key[3:4] == "-" else key] = path
-    part = {"guns": guns, "handling": handling, "steps": steps, "water": water, "world": world, "launcher": launcher, "train": train, "storm": storm, "crashes": crashes}
+    part = {"guns": guns, "handling": handling, "steps": steps, "water": water, "world": world, "launcher": launcher, "train": train, "storm": storm, "crashes": crashes, "island": island}
     for name in sys.argv[2:] or part:
         part[name]()

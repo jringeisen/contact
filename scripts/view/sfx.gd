@@ -17,6 +17,7 @@ const VOICES := {
 }
 
 var water := -INF  ## height of the water in the level, set by it
+var ground := Callable()  ## set by a level whose bare ground differs from place to place: what it is there, or ""
 var _world: Array[AudioStreamPlayer3D] = []
 var _ui: Array[AudioStreamPlayer] = []
 var _next_world := 0
@@ -33,6 +34,10 @@ func _ready() -> void:
 	var dull := AudioEffectLowPassFilter.new()
 	dull.cutoff_hz = 1300
 	AudioServer.add_bus_effect(1, dull)
+	AudioServer.add_bus()
+	AudioServer.set_bus_name(2, IslandAir.OUTSIDE)
+	AudioServer.add_bus_effect(2, AudioEffectLowPassFilter.new())
+	AudioServer.set_bus_effect_enabled(2, 0, true)
 	AudioServer.add_bus_effect(0, AudioEffectHardLimiter.new())
 	for i in 48:
 		var p := AudioStreamPlayer3D.new()
@@ -107,12 +112,20 @@ func behind_wall(at: Vector3) -> bool:
 	return not ear.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, to, Soldier.LAYER_WORLD)).is_empty()
 
 
-## What the ground here is made of: hard, metal, wood or dirt. Or water, if there is some on it.
+## What the ground here is made of: hard, metal, wood or dirt, or what `earth` says. Or water, if there is some on it.
 func underfoot(feet: Vector3, world: World3D) -> String:
 	if feet.y < water - .15:
 		return "water"
 	var hit := world.direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(feet + Vector3.UP * .3, feet + Vector3.DOWN * .5, Soldier.LAYER_WORLD))
-	return hit.collider.get_meta("surface", "hard") if hit else "hard"
+	return earth(hit.collider.get_meta("surface", "hard"), hit.position) if hit else "hard"
+
+
+## Dirt can be more than that where the level knows better: grass, leaves, gravel, mud, or a road, which is hard.
+func earth(kind: String, at: Vector3) -> String:
+	if kind != "dirt" or not ground.is_valid():
+		return kind
+	var known: String = ground.call(at)
+	return known if known else kind
 
 
 func step_on(kind: String) -> String:

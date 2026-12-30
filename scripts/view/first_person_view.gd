@@ -380,6 +380,8 @@ func _process(delta: float) -> void:
 	_bob_amount = lerpf(_bob_amount, clampf(speed / 5.0, 0, 1.4), 1 - exp(-delta * 9))
 	if speed > 1.0 and signf(sin(_bob)) != signf(before):
 		Sfx.play_ui(Sfx.step_on("metal" if st.move == PlayerState.Move.WALL else Sfx.underfoot(feet, get_world_3d())), -23 + speed * 1.3 - st.crouch_amount * 6 - st.prone_amount * 4)
+		if soldier.game.level.brushes(feet):
+			Sfx.play_ui("bush", -25 + speed * 1.3 - st.crouch_amount * 6 - st.prone_amount * 4)
 
 	# Lean away from a wall being run along, and slightly into a slide.
 	var lean := 0.0

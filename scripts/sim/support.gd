@@ -248,7 +248,7 @@ func _hunt(m: Match, delta: float) -> void:
 		var best: Soldier = null
 		for s: Soldier in _enemies(m):
 			var at := s.heart(.7)
-			if m.clear(gun, at) and not m.smoky(gun, at):
+			if m.sees(gun, at):
 				if s == _target:
 					best = s
 					break

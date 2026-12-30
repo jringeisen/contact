@@ -433,7 +433,7 @@ func _nav() -> void:
 	var lost := []
 	for n: Array in names.slice(1):
 		var began := Time.get_ticks_usec()
-		var path := NavigationServer3D.map_get_path(map, from, n[1], true)
+		var path := Ways.path(map, from, n[1])
 		var took := (Time.get_ticks_usec() - began) / 1000.0
 		slowest = maxf(slowest, took)
 		all += took
@@ -445,7 +445,7 @@ func _nav() -> void:
 	for p: Vector3 in level.loot_spots:
 		if p.y > level.floor_at(p) + 6:
 			continue  # up a ladder, which is for people
-		var path := NavigationServer3D.map_get_path(map, from, p, true)
+		var path := Ways.path(map, from, p)
 		if path.is_empty() or path[-1].distance_to(p) > 1.6:
 			lost.append([p.snappedf(.1), path[-1].snappedf(.1) if path else Vector3.INF])
 	check(lost.size() < level.loot_spots.size() * .04, "%d of %d places where things lie cannot be walked to %s" % [lost.size(), level.loot_spots.size(), lost.slice(0, 80)])

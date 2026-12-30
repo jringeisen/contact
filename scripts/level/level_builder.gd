@@ -3,7 +3,7 @@ extends RefCounted
 ## Collects simple solids, then emits one mesh per material and one collision
 ## body per surface kind. Keeps draw calls low without hand-made assets.
 
-const SURFACE_KIND := {"paint": "metal", "metal": "metal", "wood": "wood", "gravel": "dirt", "rock": "dirt", "sand": "dirt", "snow": "snow", "slush": "snow", "fabric": "dirt"}
+const SURFACE_KIND := {"paint": "metal", "metal": "metal", "wood": "wood", "gravel": "dirt", "rock": "dirt", "sand": "dirt", "snow": "snow", "slush": "snow", "fabric": "dirt", "boards": "wood", "peeling": "wood"}
 
 var root: Node3D
 var casts := true  ## whether the next pieces cast a shadow; turn off for flat trim on something that does
@@ -12,6 +12,8 @@ var scanned: ScannedArea  ## draws the pieces with photographed surfaces, if set
 var region := 0.0  ## metres; if set, each square of this size gets meshes of its own, above and below the ground. For a level with many lamps: Intel Macs light a mesh with eight at most.
 var reach := 0.0  ## metres from which its pieces are drawn, or 0 for any distance
 var wear: Wear  ## told of every box, if set, to lay cracks and stains on
+var hollow := false  ## the next pieces are only drawn, and stop nobody
+var laid := Transform3D.IDENTITY  ## textures are laid along the axes of this, for a building that is turned, and from its origin
 var _tools := {}
 var _trim := {}  ## the same, for pieces that cast none
 var _shades := {}  ## seen by nothing but the sun
@@ -70,7 +72,7 @@ func box(mat: Material, xf: Transform3D, size: Vector3, collide := true) -> void
 	_box(_tool(mat), xf, size, _tool(mat, true))
 	if wear:
 		wear.box(mat.get_meta("set", ""), xf, size, snow != null)
-	if collide:
+	if collide and not hollow:
 		solid(_kind(mat), xf, size)
 
 
@@ -103,12 +105,15 @@ func _box(sides: SurfaceTool, xf: Transform3D, size: Vector3, top: SurfaceTool =
 ## world axis. This matches triplanar mapping on square-on faces, at a third of
 ## the texture reads.
 func _lay_texture(st: SurfaceTool, n: Vector3) -> void:
+	n = n * laid.basis
 	_axis = n.abs().max_axis_index()
-	st.set_tangent([Plane(0, 0, -1, signf(n.x)), Plane(1, 0, 0, signf(n.y)), Plane(1, 0, 0, signf(n.z))][_axis])
+	var way: Vector3 = laid.basis * [Vector3(0, 0, -1), Vector3(1, 0, 0), Vector3(1, 0, 0)][_axis]
+	st.set_tangent(Plane(way, signf(n[_axis])))
 
 
 func _corner(st: SurfaceTool, p: Vector3) -> void:
-	st.set_uv([Vector2(-p.z, -p.y), Vector2(p.x, p.z), Vector2(p.x, -p.y)][_axis])
+	var q := (p - laid.origin) * laid.basis
+	st.set_uv([Vector2(-q.z, -q.y), Vector2(q.x, q.z), Vector2(q.x, -q.y)][_axis])
 	st.add_vertex(p)
 
 
@@ -139,7 +144,7 @@ func cylinder(mat: Material, xf: Transform3D, radius: float, length: float, coll
 	m.radial_segments = sides
 	m.rings = 1
 	mesh(mat, m, xf)
-	if collide:
+	if collide and not hollow:
 		var s := CylinderShape3D.new()
 		s.radius = radius
 		s.height = length

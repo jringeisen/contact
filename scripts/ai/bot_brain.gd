@@ -392,10 +392,8 @@ func _spares(_s: Soldier) -> bool:
 
 
 func can_see(s: Soldier) -> bool:
-	var space := me.get_world_3d().direct_space_state
 	for at: Vector3 in [s.eye(), s.heart(.55)]:
-		var q := PhysicsRayQueryParameters3D.create(me.eye(), at, Soldier.LAYER_WORLD)
-		if space.intersect_ray(q).is_empty() and not game.smoky(me.eye(), at):
+		if game.sees(me.eye(), at):
 			return true
 	return false
 
@@ -1015,7 +1013,7 @@ func _way_round() -> Vector3:
 
 func _go_to(goal: Vector3) -> void:
 	var map := me.get_world_3d().navigation_map
-	_path = NavigationServer3D.map_get_path(map, me.global_position, goal, true)
+	_path = Ways.path(map, me.global_position, goal)
 	_path_i = 0
 
 

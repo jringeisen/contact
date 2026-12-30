@@ -40,6 +40,17 @@ PROPS = {
     "bin": ("metal_trash_can", 1500, 512), "welder": ("portable_welding_cart", 3000, 1024),
     "compressor": ("old_military_compressor", 4500, 1024), "cart": ("industrial_storage_cart", 5000, 1024),
     "ladder": ("wooden_ladder_02", 900, 512), "metal_rack": ("worn_metal_rack", 1200, 1024),
+    # An island's woods, and its kitchens and bedrooms.
+    "stump": ("tree_stump_01", 700, 1024), "stump_mossy": ("tree_stump_02", 700, 1024),
+    "log": ("dead_tree_trunk_02", 900, 1024), "log_split": ("dead_tree_trunk", 500, 1024),
+    "stick": ("dry_branches_medium_01", 260, 512, "_a$"), "stick_thick": ("dry_branches_medium_01", 200, 512, "_c$"),
+    "roots": ("pine_roots", 700, 1024, "_a$"),
+    "rock_long": ("rock_moss_set_01", 420, 1024, "rock01$"), "rock_flat": ("rock_moss_set_01", 320, 1024, "rock03$"), "rock_tall": ("rock_moss_set_01", 420, 1024, "rock04$"),
+    "stove": ("electric_stove", 1100, 1024), "sofa": ("sofa_02", 900, 1024), "nightstand": ("painted_wooden_nightstand", 300, 512),
+    "drawers": ("vintage_wooden_drawer_01", 900, 512), "bookshelf": ("wooden_bookshelf_worn", 1200, 1024),
+    "dining_chair": ("painted_wooden_chair_01", 500, 512), "suitcase": ("vintage_suitcase", 900, 512),
+    "boots": ("rubber_boots", 900, 512), "television": ("Television_01", 700, 512), "lamp": ("vintage_oil_lamp", 700, 512),
+    "watering_can": ("watering_can_metal_01", 800, 512), "picture": ("hanging_picture_frame_01", 300, 512),
 }
 
 
@@ -64,6 +75,8 @@ def fetch(theirs):
 def picture(source, name, part, across):
     path = os.path.join(OUT, f"{name}_{part}.jpg")
     im = Image.open(source).convert("RGB")
+    if name.startswith("rock_") and part == "colour":  # brown there, grey as the walls here
+        im = Image.blend(im, Image.merge("RGB", [im.convert("L").point(lambda v, k=k: min(255, int(v * k))) for k in (1.32, 1.30, 1.22)]), .78)
     im.resize((min(across, im.width),) * 2, Image.LANCZOS).save(path, quality=90, subsampling=0)
     if not os.path.exists(path + ".import"):  # the settings only; Godot fills in the rest
         like = open(LIKE % part).read()

@@ -1,3 +1,4 @@
+class_name GannetIsland
 extends Level
 ## Gannet Island: the large map for the mode still to come, so far only to walk round. Its size, roads,
 ## trees and plain buildings are here to find out how fast it can be drawn.
@@ -18,9 +19,17 @@ const STOPS := [
 	["Quarry", Vector2(-262, -20), Vector2(-310, -10)], ["Radar hill", Vector2(-112, -147), Vector2(60, 60)], ["Airfield", Vector2(35, -245), Vector2(20, -320)],
 	["Fuel depot", Vector2(182, -128), Vector2(195, -90)], ["Lighthouse", Vector2(310, -44), Vector2(340, -50)], ["Holiday camp", Vector2(140, 122), Vector2(125, 80)]]
 
+const ROOMS := "res://data/light/island_rooms.res"  ## the light in the houses
 const WAYS := "res://models/island_ways.res"
 
 var land: IslandGround
+var cover: IslandCover  ## the ground of the part that has its new look
+var air: IslandAir
+var growth: Growth  ## and the plants there
+var _woods: IslandWoods
+var _finished: Array[IslandHouse] = []
+var _walls: IslandWalls
+var _rooms: RoomLight
 var _shells := {}  ## square -> LevelBuilder for what is seen from any distance
 var _details := {}  ## square -> LevelBuilder for small things
 var _taken: Array[Rect2] = []  ## where buildings stand, so that no tree does
@@ -37,7 +46,19 @@ func _init() -> void:
 	haze = .002
 	eye_reach = 1200.0
 	measured = false
-	worn = 0.0
+	worn = .9  # only what has its new look is told to Wear
+
+
+## Before anything is drawn: a material has to know that there is light for the rooms. Where they are comes later.
+func _surfaces() -> void:
+	if ResourceLoader.exists(ROOMS):
+		scanned.rooms = load(ROOMS).duplicate()
+		_rooms = scanned.rooms
+
+
+## The insides of the houses that have light of their own: [the middle of the ground floor, the size].
+func rooms() -> Array:
+	return _finished.map(func(h: IslandHouse) -> Array: return h.room())
 
 
 func _build() -> void:
@@ -52,7 +73,12 @@ func _build() -> void:
 	ground.set_meta("surface", "dirt")
 	ground.name = "Ground"
 	add_child(ground)
-	land.build(self, ground, _ground_look())
+	cover = IslandCover.new(land)
+	growth = Growth.new(self, func(xf: Transform3D, trunk: Shape3D) -> void: _shell(Vector2(xf.origin.x, xf.origin.z)).shape("wood", xf, trunk))
+	_woods = IslandWoods.new(self, cover, growth)
+	_walls = IslandWalls.new(self)
+	var look := _ground_look()
+	land.build(self, ground, look)
 	_rng.seed = 11
 	_town()
 	_harbor()
@@ -66,6 +92,19 @@ func _build() -> void:
 	_field_walls()
 	_boulders()
 	_trees()
+	if _rooms and not _rooms.use(rooms(), half.x):
+		push_warning("The light in the island's houses is out of date: run tools/bake_light.py island")
+	for h in _finished:
+		if h.middle().distance_to(Vector2(-34, 62)) < 1.0:
+			h.furnish()
+	_walls.finish()
+	_woods.build(houses)
+	growth.finish()
+	_paint_roads()
+	growth.sow(land, look.get_shader_parameter("map"), cover)
+	look.set_shader_parameter("cover", cover.texture)
+	air = IslandAir.new(self, _woods)
+	add_child(air)
 	for all: Dictionary in [_shells, _details]:
 		for builder: LevelBuilder in all.values():
 			builder.finish()
@@ -83,6 +122,58 @@ func _build() -> void:
 		spawns[i % 2].append(spot)
 
 
+## What is left of the broken line down the middle of the wider roads.
+func _paint_roads() -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_normal(Vector3.UP)
+	for r: Array in roads:
+		if r[0] < 3.0 or r[0] > 5.0:
+			continue
+		var line: PackedVector2Array = r[1]
+		var gone := 0.0
+		for i in line.size() - 1:
+			var way := (line[i + 1] - line[i]).normalized()
+			var long := line[i].distance_to(line[i + 1])
+			var on := 0.0
+			while on < long:
+				var by := minf(.5, long - on)
+				var p := line[i] + way * on
+				if fmod(gone + on, 6.0) < 2.5 and cover.area.grow(-IslandCover.SOFT).has_point(p):
+					var side := way.orthogonal() * .055
+					var end := p + way * by
+					for q: Vector2 in [p - side, p + side, end + side, p - side, end + side, end - side]:
+						st.add_vertex(land.on(q) + Vector3.UP * .012)
+				on += .5
+			gone += long
+	var node := MeshInstance3D.new()
+	node.name = "RoadPaint"
+	node.mesh = st.commit()
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.visibility_range_end = 150.0
+	node.add_to_group("overlay")
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://scripts/view/road_paint.gdshader")
+	m.set_shader_parameter("wear", load("res://textures/scanned/wear.png"))
+	node.material_override = m
+	add_child(node)
+
+
+## What the bare ground there is: "" where it is just dirt, and for whatever lies on top of it.
+func ground_kind(at: Vector3) -> String:
+	return "" if at.y > land.height(Vector2(at.x, at.z)) + .25 else cover.kind_at(at)
+
+
+func brushes(at: Vector3) -> bool:
+	return growth.brushes(at)
+
+
+## Plants bend and birds fall silent.
+func on_blast(at: Vector3, size: float) -> void:
+	growth.blow(at, 7.0 * size)
+	air.scare(at)
+
+
 func _ground_look() -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = preload("res://scripts/view/island_ground.gdshader")
@@ -93,6 +184,13 @@ func _ground_look() -> ShaderMaterial:
 		m.set_shader_parameter(name, load(Materials.SCANS % [name, "colour"]))
 	m.set_shader_parameter("wear", load("res://textures/scanned/wear.png"))
 	m.set_shader_parameter("across", half.x * 2)
+	for name: String in ["needles", "mud"]:
+		m.set_shader_parameter(name, load(Materials.SCANS % [name, "colour"]))
+		m.set_shader_parameter(name + "_bumps", load(Materials.SCANS % [name, "normal"]))
+	m.set_shader_parameter("damage", load("res://textures/wear/wear.png"))
+	m.set_shader_parameter("asphalt_bumps", load(Materials.SCANS % ["asphalt", "normal"]))
+	m.set_shader_parameter("area", Vector4(cover.area.position.x, cover.area.position.y, cover.area.size.x, cover.area.size.y))
+	m.set_meta("average", Color(.115, .115, .055))  # for tools/bake_light.py
 	m.set_meta("made_of", "sand")
 	return m
 
@@ -159,6 +257,12 @@ func _house(x: float, z: float, yaw: float, w: float, d: float, floors: int, mat
 	var here := Vector2(x, z)
 	var shell := _shell(here)
 	var inside := _detail(here)
+	var finished: IslandHouse = null  # where the island has its new look
+	if IslandCover.AREA.has_point(here):
+		finished = IslandHouse.new(self, at, w, d, floors, _finished.size())
+		_finished.append(finished)
+		mat = finished.wall
+	var boards: Material = finished.boards if finished else wood
 	_take(here, Vector2(w, d))
 	houses.append([at, w, d, floors])
 	var high := 2.8
@@ -186,25 +290,34 @@ func _house(x: float, z: float, yaw: float, w: float, d: float, floors: int, mat
 		# The floor above, or the ceiling, with a gap over the stairs.
 		var top := high + .1
 		if f < floors - 1:
-			_part(shell, wood, on, Vector3(.75, top, 0), Vector3(w - 1.5, .2, d))
-			_part(shell, wood, on, Vector3(-h + .75, top, 4.4 / 2), Vector3(1.5, .2, d - 4.4))
-			_part(shell, wood, on, Vector3(-h + .75, top, -k + .6), Vector3(1.5, .2, 1.2))
-			inside.ramp(wood, on * Vector3(-h + .8, 0, -k + 5.0), on * Vector3(-h + .8, high + .2, -k + 1.2), 1.1, .15)
-			_part(inside, wood, on, Vector3(-h + 1.55, top + .55, -k + 2.95), Vector3(.08, .9, 2.9))
+			_part(shell, boards, on, Vector3(.75, top, 0), Vector3(w - 1.5, .2, d))
+			_part(shell, boards, on, Vector3(-h + .75, top, 4.4 / 2), Vector3(1.5, .2, d - 4.4))
+			_part(shell, boards, on, Vector3(-h + .75, top, -k + .6), Vector3(1.5, .2, 1.2))
+			inside.ramp(boards, on * Vector3(-h + .8, 0, -k + 5.0), on * Vector3(-h + .8, high + .2, -k + 1.2), 1.1, .15)
+			_part(inside, boards, on, Vector3(-h + 1.55, top + .55, -k + 2.95), Vector3(.08, .9, 2.9))
 		else:
-			_part(shell, wood, on, Vector3(0, top, 0), Vector3(w, .2, d))
+			_part(shell, boards, on, Vector3(0, top, 0), Vector3(w, .2, d))
 		_side(inside, mat, on, Vector3(h * .3, 0, -k + .1), Vector3(h * .3, 0, k - .1), high, [[d * .5 - .55, d * .5 + .55, 0.0, 2.1]], .14)
 		for o: Array in front:  # sills
-			if o[2] > 0:
+			if o[2] > 0 and not finished:
 				for s: float in [-1.0, 1.0]:
 					_part(inside, concrete, on, Vector3((o[0] + o[1]) / 2 - h, o[2] - .04, s * (k + .08)), Vector3(1.4, .08, .32), false)
-		_part(inside, wood, on, Vector3(h * .3 + .5, .38, -k + .75), Vector3(.7, .76, 1.1))
-		_part(inside, wood, on, Vector3(h * .3 + .35, .95, k - .7), Vector3(.5, 1.9, 1.0))
+		var low := on.translated_local(Vector3(h * .3 + .5, 0, -k + .75))
+		var tall := on.translated_local(Vector3(h * .3 + .35, 0, k - .7))
+		if finished:
+			finished.floor_done(on, f, high, front)
+			finished.stand(low, Vector3(.7, .76, 1.1), true, f)
+			finished.stand(tall, Vector3(.5, 1.9, 1.0), false, f)
+		else:
+			_part(inside, wood, low, Vector3(0, .38, 0), Vector3(.7, .76, 1.1))
+			_part(inside, wood, tall, Vector3(0, .95, 0), Vector3(.5, 1.9, 1.0))
 	for f in floors:
 		var y := .1 + f * (high + .2)
 		_find(at, [Vector3(-w * .12, y, d * .24), Vector3(w * .02, y, -d * .26), Vector3(w * .36, y, d * .02)])
 	var eaves := floors * (high + .2) + .05
-	_gable(shell, roof, at, Vector3(0, eaves, 0), Vector3(w + .7, d * .36, d + .8))
+	_gable(shell, mat if finished else roof, at, Vector3(0, eaves, 0), Vector3(w + .7, d * .36, d + .8))
+	if finished:
+		finished.roofed(eaves, Vector3(w + .7, d * .36, d + .8))
 
 
 ## A roof with two slopes; its ridge runs along x.
@@ -535,7 +648,12 @@ func _field_wall(from: Vector2, along: Vector2) -> void:
 	var c := land.on(to)
 	var way := (c - a).normalized()
 	var side := way.cross(Vector3.UP).normalized()
-	_shell(middle).box(rock, Transform3D(Basis(way, side.cross(way), side), (a + c) / 2 + Vector3.UP * .4), Vector3(4.05, 1.3, .5))
+	var on := Transform3D(Basis(way, side.cross(way), side), (a + c) / 2 + Vector3.UP * .4)
+	if IslandCover.AREA.has_point(middle):
+		_walls.stones(on)
+		_shell(middle).solid("hard", on, Vector3(4.05, 1.3, .5))
+	else:
+		_shell(middle).box(rock, on, Vector3(4.05, 1.3, .5))
 
 
 func _boulders() -> void:
@@ -557,6 +675,9 @@ func _boulder(at: Vector2, r: float) -> void:
 	var shape_ := Vector3(_rng.randf_range(.8, 1.3), _rng.randf_range(.6, .95), _rng.randf_range(.8, 1.2)) * r
 	var xf := Transform3D(Basis(Vector3.UP, _rng.randf() * TAU) * Basis(Vector3.RIGHT, _rng.randf_range(-.3, .3)) * Basis.from_scale(shape_), land.on(at) + Vector3.UP * r * .25)
 	_take(at, Vector2.ONE * r)
+	if IslandCover.AREA.has_point(at):
+		_walls.rock(at, r, xf)
+		return
 	_shell(at).mesh(rock, ball, xf)
 	var points := PackedVector3Array()
 	for p: Vector3 in ball.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
@@ -579,15 +700,19 @@ func _trees() -> void:
 		if woods.get_noise_2dv(p) * 1.6 + .30 < _rng.randf() or land.shore(p) < 16 or land.normal(p).y < .82 or IslandGround.from_places(p) < 1.02 or not _free(p, 3.0):
 			continue
 		var key := _square(p)
+		var s := _rng.randf_range(.75, 1.35)
+		var xf := Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s * _rng.randf_range(.9, 1.15), s)), land.on(p) - Vector3.UP * .15)
+		count += 1
+		if IslandWoods.has(p):
+			_woods.keep(xf)
+			continue
 		if not squares.has(key):
 			squares[key] = []
-		var s := _rng.randf_range(.75, 1.35)
-		squares[key].append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s * _rng.randf_range(.9, 1.15), s)), land.on(p) - Vector3.UP * .15))
+		squares[key].append(xf)
 		var trunk := CylinderShape3D.new()
 		trunk.radius = .2 * s
 		trunk.height = 4.0
 		_shell(p).shape("wood", Transform3D(Basis.IDENTITY, land.on(p) + Vector3.UP * 1.9), trunk)
-		count += 1
 	var near := _tree(70, 1.5, 6)
 	var far := _tree(12, 3.1, 3)
 	for key: Vector2i in squares:
@@ -760,7 +885,7 @@ func walkable() -> bool:
 	if NavigationServer3D.map_get_iteration_id(map) == 0 or NavigationServer3D.map_get_regions(map).size() < 50:
 		return false
 	var to := land.on(STOPS[2][1])
-	var path := NavigationServer3D.map_get_path(map, land.on(STOPS[0][1]), to, true)
+	var path := Ways.path(map, land.on(STOPS[0][1]), to)
 	return path.size() > 0 and path[-1].distance_to(to) < 6.0
 
 

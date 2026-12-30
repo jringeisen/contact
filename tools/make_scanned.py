@@ -18,7 +18,9 @@ SETS = {"asphalt": ("asphalt_04", 2048, 2048), "concrete": ("concrete_layers_02"
         "floor": ("concrete_floor_worn_001", 2048, 1024),
         "brick": ("red_brick", 2048, 2048), "wood": ("old_planks_02", 2048, 1024), "gravel": ("gravel_floor_02", 1024, 1024),
         "rock": ("rock_boulder_dry", 1024, 1024), "sand": ("sandy_gravel", 2048, 1024),
-        "snow": ("snow_02", 1024, 1024), "slush": ("snow_03", 1024, 1024)}
+        "snow": ("snow_02", 1024, 1024), "slush": ("snow_03", 1024, 1024),
+        "needles": ("forest_leaves_04", 1024, 1024), "mud": ("brown_mud_03", 1024, 1024), "slate": ("grey_roof_tiles_02", 1024, 1024),
+        "boards": ("wood_planks_grey", 1024, 1024), "harl": ("worn_mossy_plasterwall", 1024, 1024), "stones": ("rock_wall_10", 1024, 1024)}
 
 
 def noise(seed, beta, lo, hi, sx=1.0, size=1024):
@@ -89,6 +91,28 @@ if __name__ == "__main__":
     # Trodden snow is mostly snow: what shows of the ground is toned down.
     if not only or "slush" in only:
         save("slush", "colour", Image.blend(fetch("snow_03", "colour").resize((1024, 1024)), fetch("snow_02", "colour").resize((1024, 1024)), .7), 1024)
+    if not only or "harl" in only:  # rendered and lime-washed: the stains stay, but fainter
+        a = np.asarray(fetch("worn_mossy_plasterwall", "colour").resize((1024, 1024), Image.LANCZOS), np.float32) / 255
+        light = np.clip(a.mean(2, keepdims=True) * .30 + .60, 0, 1) * np.array([1.0, .985, .95], np.float32)
+        stained = smooth(a.mean(2), .20, .50)[..., None] * .85
+        save("harl", "colour", Image.fromarray((np.clip(a * (1 - stained) + light * stained, 0, 1) * 255).astype(np.uint8)), 1024)
+    if not only or "paper" in only:
+        a = np.asarray(fetch("decrepit_wallpaper", "colour").resize((1024, 1024), Image.LANCZOS), np.float32) / 255
+        grey = a @ np.array([.3, .55, .15], np.float32)
+        grey = np.clip(1 + (grey / np.median(grey) - 1) * .8, .5, 1.3) * .70
+        save("paper", "colour", Image.fromarray((np.repeat(grey[..., None], 3, 2) * 255).astype(np.uint8)), 1024)
+        save("paper", "normal", fetch("decrepit_wallpaper", "normal"), 512)
+        save("paper", "arm", fetch("decrepit_wallpaper", "arm"), 512)
+    if not only or "peeling" in only:
+        # Painted boards: the paint is made grey, so that it takes any colour, and the bare wood brown, which is how the shader tells them apart.
+        a = np.asarray(fetch("green_rough_planks", "colour").resize((1024, 1024), Image.LANCZOS), np.float32) / 255
+        painted = smooth(a[..., 1] - a[..., 0], .04, .12)[..., None]
+        grey = a @ np.array([.3, .55, .15], np.float32)
+        grey = np.clip(grey / np.median(grey[painted[..., 0] > .5]), .5, 1.35) * .70
+        bare = a.mean(2, keepdims=True) * np.array([1.0, .80, .60], np.float32) * .8
+        save("peeling", "colour", Image.fromarray((np.clip(grey[..., None] * painted + bare * (1 - painted), 0, 1) * 255).astype(np.uint8)), 1024)
+        save("peeling", "normal", fetch("green_rough_planks", "normal"), 1024)
+        save("peeling", "arm", fetch("green_rough_planks", "arm"), 512)
     if only:
         sys.exit()
     # Old paint with rust, 2 m wide; plaster fallen off to the brick, 3 m wide; and sacking.

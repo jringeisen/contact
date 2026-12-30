@@ -98,6 +98,7 @@ func _ready() -> void:
 	glass.set_meta("made_of", "glass")
 
 	Sfx.water = water
+	Sfx.ground = Callable(self, "ground_kind") if has_method("ground_kind") else Callable()
 	scanned = ScannedArea.make(id, half, low, light_top)
 	_surfaces()
 	b = LevelBuilder.new(self)
@@ -152,6 +153,16 @@ func sight(_tick: float) -> float:
 
 
 ## And how much of their usual reach sounds have, 0 to 1.
+## Something went off there; size 1 is a grenade. For levels where that moves something.
+func on_blast(_at: Vector3, _size: float) -> void:
+	pass
+
+
+## Whether someone there is pushing through leaves.
+func brushes(_at: Vector3) -> bool:
+	return false
+
+
 func hush(_tick: float) -> float:
 	return 1.0
 
@@ -258,7 +269,7 @@ func walkable() -> bool:
 	var to: Vector3 = spawns[1][0].origin
 	if NavigationServer3D.map_get_iteration_id(map) == 0 or NavigationServer3D.map_get_closest_point_owner(map, to) != _region.get_rid():
 		return false
-	var path := NavigationServer3D.map_get_path(map, spawns[0][0].origin, to, true)
+	var path := Ways.path(map, spawns[0][0].origin, to)
 	return path.size() > 0 and path[-1].distance_to(to) < 1.5
 
 
