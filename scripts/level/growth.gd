@@ -14,16 +14,16 @@ const SHEETS := "res://textures/plants/%s.%s"
 ## how far its top moves in the wind, the radius of its trunk, how high that is solid, and the part that hides
 ## someone behind it: [middle, half its size], or none.
 const KINDS := {
-	"pine_a": {"sheet": "pine", "bark": "bark", "near": 36.0, "give": .42, "trunk": .21, "crown": [Vector3(.3, 8.6, 0), Vector3(2.5, 2.2, 2.5)]},
-	"pine_b": {"sheet": "pine", "bark": "bark", "near": 36.0, "give": .38, "trunk": .21, "crown": [Vector3(.3, 7.6, 0), Vector3(2.5, 2.0, 2.5)]},
-	"pine_c": {"sheet": "pine", "bark": "bark", "near": 36.0, "give": .46, "trunk": .21, "crown": [Vector3(.3, 9.4, 0), Vector3(2.4, 2.3, 2.4)]},
-	"fir_a": {"sheet": "fir", "bark": "bark", "near": 36.0, "give": .26, "trunk": .15, "crown": [Vector3(0, 5.0, 0), Vector3(1.5, 2.2, 1.5)]},
-	"fir_b": {"sheet": "fir", "bark": "bark", "near": 36.0, "give": .24, "trunk": .14, "crown": [Vector3(0, 4.6, 0), Vector3(1.2, 2.0, 1.2)]},
-	"fir_c": {"sheet": "fir", "bark": "bark", "near": 36.0, "give": .2, "trunk": .11, "crown": [Vector3(0, 3.6, 0), Vector3(1.1, 1.5, 1.1)]},
+	"pine_a": {"sheet": "pine", "bark": "bark", "near": 25.0, "give": 0.42, "trunk": 0.19, "crown": [Vector3(0, 10.4, 0), Vector3(2.1, 3.6, 2.1)]},
+	"pine_b": {"sheet": "pine", "bark": "bark", "near": 25.0, "give": 0.38, "trunk": 0.21, "crown": [Vector3(0, 9.2, 0), Vector3(2.1, 3.4, 2.1)]},
+	"pine_c": {"sheet": "pine", "bark": "bark", "near": 25.0, "give": 0.4, "trunk": 0.19, "crown": [Vector3(0, 9.4, 0), Vector3(2.1, 3.8, 2.1)]},
+	"fir_a": {"sheet": "fir", "bark": "bark", "near": 25.0, "give": 0.3, "trunk": 0.2, "crown": [Vector3(0, 9.8, 0), Vector3(1.8, 4.0, 1.8)]},
+	"fir_b": {"sheet": "fir", "bark": "bark", "near": 25.0, "give": 0.28, "trunk": 0.2, "crown": [Vector3(0, 8.2, 0), Vector3(1.7, 3.4, 1.7)]},
+	"fir_c": {"sheet": "fir", "bark": "bark", "near": 25.0, "give": 0.28, "trunk": 0.17, "crown": [Vector3(0, 9.2, 0), Vector3(1.5, 2.5, 1.5)]},
 	"fir_young": {"sheet": "fir", "bark": "bark", "near": 30.0, "give": .2, "trunk": 0.0, "crown": [Vector3(0, 1.7, 0), Vector3(1.0, 1.6, 1.0)]},
-	"rowan_a": {"sheet": "rowan", "bark": "rowan_bark", "near": 34.0, "give": .3, "trunk": .15, "crown": [Vector3(0, 5.6, .4), Vector3(2.0, 1.6, 2.2)]},
-	"rowan_b": {"sheet": "rowan", "bark": "rowan_bark", "near": 34.0, "give": .34, "trunk": .15, "crown": [Vector3(.8, 6.2, 0), Vector3(2.1, 1.8, 2.0)]},
-	"rowan_c": {"sheet": "rowan", "bark": "rowan_bark", "near": 34.0, "give": .26, "trunk": .17, "crown": [Vector3(0, 4.7, .4), Vector3(2.1, 1.4, 2.2)]},
+	"rowan_a": {"sheet": "rowan", "bark": "rowan_bark", "near": 27.0, "give": .3, "trunk": .15, "crown": [Vector3(0, 5.6, .4), Vector3(2.0, 1.6, 2.2)]},
+	"rowan_b": {"sheet": "rowan", "bark": "rowan_bark", "near": 27.0, "give": .34, "trunk": .15, "crown": [Vector3(.8, 6.2, 0), Vector3(2.1, 1.8, 2.0)]},
+	"rowan_c": {"sheet": "rowan", "bark": "rowan_bark", "near": 27.0, "give": .26, "trunk": .17, "crown": [Vector3(0, 4.7, .4), Vector3(2.1, 1.4, 2.2)]},
 	"thorn_a": {"sheet": "thorn", "bark": "thorn_bark", "near": 30.0, "give": .12, "trunk": .26, "crown": [Vector3(.9, 2.7, 0), Vector3(1.6, .7, 1.4)]},
 	"thorn_b": {"sheet": "thorn", "bark": "thorn_bark", "near": 30.0, "give": .12, "trunk": .26, "crown": [Vector3(1.0, 2.5, 0), Vector3(1.6, .6, 1.3)]},
 	"bush_a": {"sheet": "bush", "bark": "bush_bark", "near": 24.0, "give": .1, "trunk": 0.0, "crown": [Vector3(0, .72, 0), Vector3(.62, .68, .62)]},
@@ -35,9 +35,9 @@ const KINDS := {
 	"weeds": {"sheet": "low", "near": 26.0, "give": .05, "trunk": 0.0, "alone": true},
 }
 const LOOKS := {  ## of the leaves on each sheet: how bright, how loosely they hang, their fresh and dry tints
-	"pine": [1.5, .012, Color(.80, .95, .72), Color(1.05, 1.02, .70)],
-	"fir": [1.05, .012, Color(.72, .92, .82), Color(.95, 1.02, .80)],
-	"rowan": [1.15, .035, Color(.90, 1.0, .70), Color(1.45, 1.10, .62)],
+	"pine": [1.4, .012, Color(.80, .95, .72), Color(1.05, 1.02, .76)],
+	"fir": [.92, .012, Color(.72, .84, .84), Color(.95, .96, .84)],
+	"rowan": [1.05, .035, Color(.85, 1.0, .75), Color(1.25, 1.08, .68)],
 	"thorn": [1.0, .02, Color(.80, .90, .85), Color(1.10, .98, .75)],
 	"bush": [1.0, .02, Color(.85, 1.0, .75), Color(1.25, 1.10, .70)],
 	"low": [1.0, .012, Color(.85, 1.0, .75), Color(1.20, 1.05, .75)],
@@ -187,8 +187,8 @@ func _outline(kind: String) -> Array:
 	if about.trunk > 0.0:
 		var top: float = about.crown[0].y
 		for i in 4:
-			var a: Vector3 = Vector3.RIGHT.rotated(Vector3.UP, i * PI / 2) * about.trunk
-			var b: Vector3 = Vector3.RIGHT.rotated(Vector3.UP, (i + 1) * PI / 2) * about.trunk
+			var a: Vector3 = Vector3.RIGHT.rotated(Vector3.UP, i * PI / 2) * about.trunk * .6  # well inside the bark, or it would show on it
+			var b: Vector3 = Vector3.RIGHT.rotated(Vector3.UP, (i + 1) * PI / 2) * about.trunk * .6
 			for v: Vector3 in [a, b, Vector3.UP * top]:
 				places.append(v)
 				gives.append(about.give * v.y / top)
@@ -256,6 +256,8 @@ func _leafy(about: Dictionary, further: bool) -> ShaderMaterial:
 	m.set_shader_parameter("fade", Vector2(about.near, about.near * 1.2))
 	m.set_shader_parameter("further", float(further))
 	m.set_shader_parameter("give", about.give)
+	m.set_shader_parameter("apart", .35 if about.sheet in ["pine", "fir"] else .12)
+	m.set_shader_parameter("airy", float(about.trunk > 0.0))
 	m.set_shader_parameter("loose", look[1])
 	m.set_shader_parameter("bright", look[0])
 	m.set_shader_parameter("fresh", _tint(look[2]))

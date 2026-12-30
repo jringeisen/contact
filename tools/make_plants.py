@@ -328,124 +328,165 @@ def bark_picture():
     return linear(Image.open(fetch_bark))
 
 
-def fir():
-    """Spruces with bare stems below, as they stand in a wood, and a young one with boughs to the ground."""
-    parts = model("fir_sapling_medium", twigs="twigs_alpha")
-    plants, cells, first = [], [], 0
+def pieces(part):
+    """Which of the loose pieces of a mesh each of its triangles and places belongs to, and how many there are."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    places, same = np.unique(np.round(part["P"], 4), axis=0, return_inverse=True)
+    t = same.ravel()[part["I"].reshape(-1, 3)]
+    links = coo_matrix((np.ones(len(t) * 2), (np.r_[t[:, 0], t[:, 0]], np.r_[t[:, 1], t[:, 2]])), (len(places), len(places)))
+    n, own = connected_components(links, False)
+    return places, own, own[t[:, 0]], n
+
+
+def boughs(own):
+    """The boughs of a grown tree that start at its trunk, each with all that hangs on it: where it starts, a frame
+    (outward, across, off it), its size, and which triangles of the needles and the bark are its."""
+    from scipy.spatial import cKDTree
+    trunk = next(p for p in own if "trunk" in p["mat"])["P"]
+    bark = next(p for p in own if p["mat"].endswith("_bark"))
+    twig = next(p for p in own if p["mat"].endswith("_twig"))
+    heights = np.linspace(0, twig["P"][:, 1].max(), 24)
+    near = [trunk[np.abs(trunk[:, 1] - h) < .5] for h in heights]
+    some = np.array([len(q) > 0 for q in near])
+    stem = [np.interp(heights, heights[some], [np.median(q[:, j]) for q in near if len(q)]) for j in (0, 2)]
+    gap = lambda q: np.hypot(q[:, 0] - np.interp(q[:, 1], heights, stem[0]), q[:, 2] - np.interp(q[:, 1], heights, stem[1]))
+    places, piece, of, n = pieces(bark)
+    least = np.full(n, 1e9)
+    np.minimum.at(least, piece, gap(places))
+    main = np.flatnonzero(least < .22)
+    held = np.isin(piece, main)
+    tree = cKDTree(places[held])
+    owner = np.full(n, -1)
+    away, which = tree.query(places)
+    for i in range(n):  # twigs of twigs belong to the bough that they start at
+        q = np.flatnonzero(piece == i)
+        owner[i] = i if i in main else piece[held][which[q[np.argmin(away[q])]]]
+    middles = twig["P"][twig["I"].reshape(-1, 3)].mean(1)
+    needles = owner[piece[cKDTree(places).query(middles, workers=-1)[1]]]
+    out = []
+    for i in main:
+        q = middles[needles == i]
+        if len(q) < 200:
+            continue
+        wood = places[piece == i]
+        base = wood[np.argmin(gap(wood))]
+        reach = gap(q)
+        right = unit(np.median(q[reach > np.percentile(reach, 92)], 0) - base)
+        across = unit(np.cross(UP, right))
+        off = np.cross(right, across)
+        m = (q - base) @ np.stack([right, across, off]).T
+        out.append({"at": base, "right": right, "up": across, "off": off, "n": len(q), "long": np.percentile(m[:, 0], 99.5),
+                    "wide": np.percentile(np.abs(m[:, 1]), 98), "deep": np.percentile(np.abs(m[:, 2]), 97),
+                    "parts": [{**twig, "I": twig["I"].reshape(-1, 3)[needles == i].ravel()}, {**bark, "I": bark["I"].reshape(-1, 3)[owner[of] == i].ravel()}]})
+    return out
+
+
+def rolled(P, N, I, around, along):
+    """The same surface with bark laid round it `around` times, as round a post, with a repeat every `along` metres."""
+    I = np.asarray(I).reshape(-1, 3)
+    heights = np.linspace(P[:, 1].min(), P[:, 1].max(), 12)
+    near = [P[np.abs(P[:, 1] - h) < .8] for h in heights]  # no stem is quite straight
+    heights, near = zip(*[(h, q) for h, q in zip(heights, near) if len(q) > 5])
+    x, z = (P[:, j] - np.interp(P[:, 1], heights, [(q[:, j].min() + q[:, j].max()) / 2 for q in near]) for j in (0, 2))
+    a = np.arctan2(z, x)[I] / (2 * np.pi)
+    a = a - np.round(a - a[:, :1])  # none of its triangles reaches back round the whole stem
+    U = np.stack([a * around, -P[:, 1][I] / along], 2).reshape(-1, 2)
+    return P[I].reshape(-1, 3), N[I].reshape(-1, 3), U, np.arange(I.size)
+
+
+def grown(kind, source, sizes, young):
+    """Conifers as they stand in a wood, from grown ones. Each bough is a picture of a real bough, on a card folded
+    along its stem, and most have a second one upright. The cards are cut to what is on their pictures."""
+    parts = model(source, twig="twig_alpha")
+    plants, cells = [], []
+    wide, high = 512, 256
     for k, letter in enumerate("abc"):
         own = [p for p in parts if f"_{letter}_" in p["node"]]
+        trunk = next(p for p in own if "trunk" in p["mat"])
+        foot = trunk["P"][trunk["P"][:, 1] < .4]
         for p in own:
-            p["P"] = p["P"] - np.array([np.median(p["P"][:, 0]), 0, np.median(p["P"][:, 2])], np.float32) * 0
-        wood = [p for p in own if "branches" in p["mat"]]
-        leaves = [p for p in own if "twigs" in p["mat"]]
-        Q = np.concatenate([p["P"] for p in wood])
-        base = Q[Q[:, 1] < .25]
-        for p in own:
-            p["P"] = p["P"] - np.array([base[:, 0].mean(), 0, base[:, 2].mean()], np.float32)
-        tall = max(p["P"][:, 1].max() for p in own)
-        by_leaf(leaves)
-        clumps = sort_leaves(leaves, wood, 120, k + 1, True)
-        got, shapes = draw_clumps(own, clumps, first, 11 if k < 2 else 10, .22)
-        cells += got
-        wide = lambda y: max(.1, .30 * (1 - y / tall) ** .9 * tall / 2 * 1.6)
-        for young in ([False, True] if letter == "c" else [False]):
-            w, l = Mesh(), Mesh()
-            heights = np.linspace(-.3, tall * .97, 8)
-            r0 = .0145 * tall
-            wooden(w, *tube([[0, h, 0] for h in heights], [r0 * (1.35 if h < 0 else 1) * (1 - max(h, 0) / tall) ** .85 + .006 for h in heights], 7, 2, along=1.4), tall)
-            rng = np.random.default_rng(k)
-            if not young:  # dead boughs where no light reaches
-                for i in range(9):
-                    h, a, long = .9 + i * .21, i * 2.4, rng.uniform(.35, .95)
-                    way = np.array([np.cos(a), -.12, np.sin(a)])
-                    wooden(w, *tube([way * .05 + UP * h, way * long + UP * h], [.018, .004], 3, 1), tall, .8)
-            for c in clumps:
-                if not young and c["at"][1] < tall * .27:
-                    continue
-                pick = np.argsort(np.abs(np.log(shapes / (c["size"][0] / c["size"][1]))))[:4][rng.integers(min(4, len(shapes)))]
-                middle = np.array([0, c["at"][1] * .75, 0])
-                light = crown_light(c["at"], np.array([0, c["at"][1], 0]), wide(c["at"][1]), tall * .2, tall)
-                off = c["at"] * [1, 0, 1]
-                card(l, c["at"], c["right"], c["up"], c["size"] * 1.35, corners(first + pick), light, tall, middle, mirrored=rng.random() < .5)
-                # Twigs hang from the bough, so it has some height too.
-                down = unit(c["off"] + c["up"] * rng.uniform(-.7, .7))
-                card(l, c["at"] - down * .1, c["right"], down, c["size"] * [1.25, .8], corners(first + rng.integers(len(shapes))), light * .9, tall, middle, mirrored=rng.random() < .5)
-            plants.append((f"fir_{letter}" if not young else "fir_young", w, l, tall, np.array([0, tall * .5, 0]), np.array([tall * .28, tall * .55, tall * .28])))
-        first += len(got)
-    finish("fir", plants, cells, bark_picture())
+            p["P"] = ((p["P"] - np.array([foot[:, 0].mean(), 0, foot[:, 2].mean()])) * sizes[k]).astype(np.float32)
+        tall = float(max(p["P"][:, 1].max() for p in own))
+        all_ = boughs(own)
+        full = sorted(all_, key=lambda b: -b["n"] / (b["long"] * b["wide"]))[:len(all_) // 2]
+        full.sort(key=lambda b: b["long"])
+        rng = np.random.default_rng(k)
+        shots = []
+        for b in [full[int(i)] for i in np.linspace(len(full) * .2, len(full) - 1, 5)]:
+            n = len(cells)
+            x, y = n % 4 * wide + 4, n // 4 * high + 4
+            moved = [{**p, "P": p["P"] - b["at"].astype(np.float32)} for p in b["parts"]]
+            colour, cover = cards.draw(moved, [b["right"], b["up"], b["off"]], (0, b["long"], -b["wide"], b["wide"]), wide - 8, high - 8, 3)
+            cells.append(((x, y), colour, cover))
+            shots.append({"at": (x, y), "shape": b["long"] / b["wide"], "cover": cover > .12})
+        look = {"x": wide - 8, "y": high - 8}
+
+        def piece(mesh, b, shot, u0, u1, v0, v1, place, mirrored, middle, dim):
+            """The part of a picture from u0 to u1 along and v0 to v1 across, cut to what is there."""
+            c = shot["cover"][:, int(u0 * look["x"]):int(u1 * look["x"])]
+            c = c[int((v0 + 1) / 2 * look["y"]):int((v1 + 1) / 2 * look["y"])]
+            rows, cols = np.flatnonzero(c.any(1)), np.flatnonzero(c.any(0))
+            if c.sum() < 40:
+                return
+            v0, v1 = v0 + rows[0] / look["y"] * 2, v0 + (rows[-1] + 1) / look["y"] * 2
+            u0, u1 = u0 + cols[0] / look["x"], u0 + (cols[-1] + 1) / look["x"]
+            q = np.array([[u0, v0], [u1, v0], [u1, v1], [u0, v1]], np.float32)
+            U = np.stack([shot["at"][0] + q[:, 0] * look["x"], shot["at"][1] + (q[:, 1] + 1) / 2 * look["y"]], 1) / SHEET
+            P = b["at"] + place(q[:, 0], q[:, 1] * mirrored)
+            N = unit(unit(P - middle) * .6 + UP * .55)
+            light = (.36 + .64 * q[:, 0] ** .9) * (.7 + .3 * np.clip((P[:, 1] / tall - .25) / .75, 0, 1)) * dim
+            mesh.add(P, N, U, np.stack([light, bends(P, tall), q[:, 0]], 1), [0, 1, 2, 0, 2, 3])
+
+        def crown(mesh, some):
+            for b in some:
+                shot = shots[np.argsort([abs(np.log(s["shape"] * b["wide"] / b["long"])) for s in shots])[rng.integers(3)]]
+                mirrored = 1 if rng.random() < .5 else -1
+                middle = np.array([0, b["at"][1] - b["long"] * .5, 0])
+                R = np.stack([b["right"], b["up"], b["off"]])
+                bough = lambda u, v: np.stack([u * b["long"], v * b["wide"], -.1 * b["long"] * u ** 2 - .22 * np.abs(v) * b["wide"] + .03 * b["long"]], 1) @ R
+                for u0, u1 in ((0, .5), (.5, 1)) if b["long"] > 1.6 * sizes[k] else ((0, 1),):
+                    for v0, v1 in ((-1, 0), (0, 1)):
+                        piece(mesh, b, shot, u0, u1, v0, v1, bough, mirrored, middle, 1.0)
+                if b["long"] > 1.1 * sizes[k]:
+                    down = unit(b["off"] + b["up"] * rng.uniform(-.5, .5))
+                    side = max(b["deep"], b["wide"] * .35)
+                    upright = lambda u, v: np.outer(u * b["long"], b["right"]) + np.outer(v * side - .05, down)
+                    piece(mesh, b, shot, 0, 1, -1, 1, upright, mirrored, middle, .9)
+
+        wood, leaves = Mesh(), Mesh()
+        P, N, U, I = simplify([trunk], 420)
+        P, N, U, I = rolled(P, N, I, 2, 1.4)
+        wooden(wood, P, N, U, I, tall)
+        P, N, U, I = simplify([p for p in own if "dead" in p["mat"]], 160)
+        wooden(wood, P, N, P[:, :2] * .8, I, tall, .7)
+        crown(leaves, all_)
+        plants.append((f"{kind}_{letter}", wood, leaves, tall, np.array([0, tall * .6, 0]), np.array([tall * .2, tall * .45, tall * .2])))
+        if young and k == 1:  # the crown alone, standing on the ground, as those that grow in the open look
+            wood, leaves = Mesh(), Mesh()
+            low = np.percentile([b["at"][1] for b in all_], 12)
+            s = young / (tall - low)
+            for b in all_:
+                for word in ("at",):
+                    b[word] = (b[word] - UP * low) * s
+                for word in ("long", "wide", "deep"):
+                    b[word] = b[word] * s * (1.35 if word != "deep" else 1.2)
+            before, tall, sizes = tall, young, [*sizes[:k], sizes[k] * s, *sizes[k + 1:]]
+            crown(leaves, [b for b in all_ if b["at"][1] > .05])
+            wooden(wood, *tube([[0, h, 0] for h in np.linspace(-.2, tall * .95, 6)], [.07 * (1 - max(h, 0) / tall) + .006 for h in np.linspace(-.2, tall * .95, 6)], 6, 2, along=1.4), tall)
+            extra = ("fir_young", wood, leaves, tall, np.array([0, tall * .5, 0]), np.array([tall * .28, tall * .55, tall * .28]))
+    finish(kind, plants + ([extra] if young else []), cells, bark_picture())
+
+
+def fir():
+    grown("fir", "fir_tree_01", [.8, .92, .86], 4.6)
 
 
 def pine():
-    """Old pines: a tall bare stem, a flat broken crown high up. Its tufts are drawn from the tops of real saplings."""
-    source = model("pine_sapling_small", twig="twig_alpha")
-    saplings = []
-    for letter in "abc":
-        own = [p for p in source if p["node"].endswith("_" + letter)]
-        P = np.concatenate([p["P"] for p in own])
-        base = P[P[:, 1] < .1].mean(0)
-        saplings.append([{**p, "P": p["P"] - base.astype(np.float32)} for p in own])
-    rng = np.random.default_rng(8)
-    cells = []
-    for n in range(16):  # pads of many shoots, from above (half of them) and from the side
-        parts = []
-        for i in range(15):
-            a, lean = rng.uniform(0, 2 * np.pi), rng.uniform(.5, 1.25)
-            s = rng.uniform(.5, .72)
-            up = np.array([np.sin(lean) * np.cos(a), np.cos(lean), np.sin(lean) * np.sin(a)])
-            right = unit(np.cross(up, [.3, .2, .9]))
-            R = np.stack([right, up, np.cross(right, up)], 1) * s
-            at = np.array([rng.uniform(-.28, .28), rng.uniform(-.1, .1), rng.uniform(-.28, .28)])
-            for p in saplings[rng.integers(3)]:
-                parts.append({**p, "P": (p["P"] @ R.T + at).astype(np.float32), "N": (p["N"] @ R.T).astype(np.float32)})
-        x, y, w, h = corners(n)
-        if n % 2:
-            colour, cover = cards.draw(parts, np.eye(3), (-1.0, 1.0, -.6, .95), w - 8, h - 8, 3, .6)
-        else:
-            colour, cover = cards.draw(parts, [[1, 0, 0], [0, 0, -1], [0, 1, 0]], (-1.0, 1.0, -1.0, 1.0), w - 8, h - 8, 3, .6)
-        cells.append(((x + 4, y + 4), colour, cover))
-    plants = []
-    for k in range(3):
-        rng = np.random.default_rng(20 + k)
-        tall = [10.5, 9.2, 11.4][k]
-        w, l = Mesh(), Mesh()
-        lean = rng.uniform(-.35, .35, 2) + [.5, 0]
-        stem = lambda h: np.array([lean[0] * (h / tall) ** 2 + .12 * np.sin(h * .9 + k), h, lean[1] * (h / tall) ** 2 + .1 * np.cos(h * .7 + k * 2) - .1 * np.cos(k * 2)]) - np.array([.12 * np.sin(k), 0, 0])
-        r0 = .21
-        thick = lambda h: r0 * (1 - max(h, 0) / tall * .82) * (1.35 if h < .1 else 1)
-        heights = [-.3, .12, .7, 2, 3.6, 5.2, 6.8, 8.2, tall * .93]
-        heights = [h for h in heights if h <= tall * .93]
-        wooden(w, *tube([stem(h) if h > 0 else np.array([0, h, 0]) for h in heights], [thick(h) for h in heights], 8, 3, along=1.4), tall)
-        for i in range(6):  # stubs of lost boughs
-            h, a = tall * rng.uniform(.25, .52), rng.uniform(0, 6.3)
-            way = np.array([np.cos(a), rng.uniform(-.1, .3), np.sin(a)])
-            wooden(w, *tube([stem(h), stem(h) + way * rng.uniform(.3, .9)], [.028, .008], 3, 1), tall, .85)
-        middle = stem(tall * .78)
-        reach = np.array([2.5, tall * .25, 2.5])
-        limbs = 15
-        for i in range(limbs):
-            f = (i + .5) / limbs
-            h = tall * (.56 + .40 * f)
-            a = i * 2.4 + rng.uniform(-.4, .4)
-            long = (1.1 + 1.9 * np.sin(np.pi * min(1, .25 + f * .8))) * rng.uniform(.7, 1.1) * (1.15 if np.cos(a) > 0 else .85)
-            way = np.array([np.cos(a), .18 + .5 * f, np.sin(a)])
-            root, end = stem(min(h, tall * .92)), None
-            elbow = root + way * long * .55 + UP * -.05
-            end = root + way * long + UP * .16 * long
-            wooden(w, *tube([root, elbow, end], [.055 * (1.2 - f * .6), .035, .012], 4, 1), tall, .8)
-            for s in [.5, .68, .86, 1.04]:
-                at = (elbow + (end - elbow) * (s - .55) / .45) + rng.normal(0, .24, 3) + UP * .12
-                size = rng.uniform(1.65, 2.3)
-                light = crown_light(at, middle, reach, tall * .5, tall)
-                tilt = unit(UP + rng.normal(0, .33, 3) + way * .15)
-                right = unit(np.cross(tilt, [np.sin(a), 0, -np.cos(a)] + rng.normal(0, .3, 3)))
-                card(l, at, right, np.cross(tilt, right), (size, size), corners(rng.integers(8) * 2), light, tall, middle)
-                b = rng.uniform(0, np.pi)
-                card(l, at + UP * .08, np.array([np.cos(b), 0, np.sin(b)]), unit(UP + rng.normal(0, .2, 3)), (size * 1.05, size * .75), corners(rng.integers(8) * 2 + 1), light, tall, middle)
-        plants.append((f"pine_{'abc'[k]}", w, l, tall, middle, reach))
-    finish("pine", plants, cells, bark_picture())
+    grown("pine", "pine_tree_01", [.78, .95, .84], 0)
 
 
-def leafy(kind, source, clear, trunk, names, triangles, clumps_n, tint, shapes_of, blob=.45):
+def leafy(kind, source, clear, trunk, names, triangles, clumps_n, tint, shapes_of, blob=.45, fuller=1.45):
     """Broad-leaved plants: real stems with fewer triangles, and the leaves on cards."""
     parts = tinted(model(source, **clear), tint)
     nodes = list(dict.fromkeys(p["node"] for p in parts))
@@ -478,7 +519,7 @@ def leafy(kind, source, clear, trunk, names, triangles, clumps_n, tint, shapes_o
             for c, at in zip(clumps, all_):
                 pick = np.argsort(np.abs(np.log(shapes / (c["size"][0] / c["size"][1]))))[:4][rng.integers(min(4, len(shapes)))]
                 light = crown_light(at, middle, reach, middle[1] - reach[1], middle[1] + reach[1])
-                size = c["size"] * much * 1.45
+                size = c["size"] * much * fuller
                 card(l, at, c["right"], c["up"], size, corners(first + pick), light, grown, middle, mirrored=rng.random() < .5)
                 off = unit(c["off"] + rng.normal(0, .5, 3))  # a second one across it, so that no clump is seen edge on
                 right = unit(np.cross(off, c["up"]) * .2 + c["off"])
@@ -507,7 +548,7 @@ def rowan():
         yield "rowan_a", lambda P: P * [1.55, 1.6, 1.55]
         yield "rowan_b", lambda P: np.stack([P[:, 2] * 1.35 + (P[:, 1] * .06) ** 2 * 3, P[:, 1] * 1.8, -P[:, 0] * 1.35], 1)
         yield "rowan_c", lambda P: np.stack([-P[:, 0] * 1.75, P[:, 1] * 1.35, P[:, 2] * 1.6], 1)
-    leafy("rowan", "tree_small_02", {"leaves": "leaves_alpha"}, ["tree_small_02_trunk", "tree_small_02_branches"], [("rowan", 0)], 900, 110, (.80, .74, .70), shapes_of)
+    leafy("rowan", "tree_small_02", {"leaves": "leaves_alpha"}, ["tree_small_02_trunk", "tree_small_02_branches"], [("rowan", 0)], 900, 230, (.80, .74, .70), shapes_of, .13, 1.4)
 
 
 def thorn():
@@ -519,7 +560,7 @@ def thorn():
         yield "thorn_a", lean(.30, 1.0, .9)
         turned = lean(.42, .92, .85)
         yield "thorn_b", lambda P: turned(np.stack([-P[:, 2], P[:, 1], P[:, 0]], 1))
-    leafy("thorn", "island_tree_02", {"leaves": "leaves_alpha"}, ["island_tree_02", "island_tree_02_branches"], [("thorn", 0)], 1000, 105, (.72, .80, .70), shapes_of)
+    leafy("thorn", "island_tree_02", {"leaves": "leaves_alpha"}, ["island_tree_02", "island_tree_02_branches"], [("thorn", 0)], 1000, 200, (.72, .80, .70), shapes_of, .13, 1.4)
 
 
 def bush():

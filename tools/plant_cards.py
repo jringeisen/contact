@@ -47,7 +47,7 @@ def load(folder, name, alphas=None):
             out.append({"node": node.get("name", ""), "mat": mat["name"],
                         "P": (read(p["attributes"]["POSITION"]) @ m[:3, :3].T + m[:3, 3]).astype(np.float32),
                         "N": (read(p["attributes"]["NORMAL"]) @ np.linalg.inv(m[:3, :3])).astype(np.float32),
-                        "U": read(p["attributes"]["TEXCOORD_0"]).astype(np.float32), "I": read(p["indices"]).ravel().astype(np.int64),
+                        "U": (read(p["attributes"]["TEXCOORD_0"]) if "TEXCOORD_0" in p["attributes"] else np.zeros((g["accessors"][p["attributes"]["POSITION"]]["count"], 2))).astype(np.float32), "I": read(p["indices"]).ravel().astype(np.int64),
                         "picture": picture(f"{folder}/{name}/{uri}", clear and f"{folder}/{name}/textures/{clear}")})
         for c in node.get("children", []):
             walk(c, m)

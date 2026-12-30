@@ -91,7 +91,6 @@ func _tree(p: Vector2, inside: float) -> void:
 			s = _rng.randf_range(.95, 1.25)
 	elif damp > .12:
 		kind = ["fir_a", "fir_a", "fir_b", "fir_b", "fir_c", "pine_a"][_rng.randi() % 6]
-		s *= 1.25
 	else:
 		kind = ["pine_a", "pine_b", "pine_c", "pine_a", "pine_c", "fir_a", "rowan_b"][_rng.randi() % 7]
 	var xf := _stand(p, s, .06)
@@ -122,7 +121,7 @@ func build(houses: Array) -> void:
 	for i in 5200:
 		var p := _some()
 		var inside := thick(p)
-		if made < 300 and inside > .12 + _rng.randf() * .8 and _free(p, 3.4, 1.7) and _gap(p) > lerpf(3.6, WIDE, inside):
+		if made < 235 and inside > .12 + _rng.randf() * .8 and _free(p, 3.4, 1.7) and _gap(p) > lerpf(3.6, WIDE, inside):
 			_tree(p, inside)
 			made += 1
 	_undergrowth()

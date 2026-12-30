@@ -11,6 +11,8 @@ uniform float loose = 0.03;
 uniform float bright = 1.0;
 uniform vec3 fresh = vec3(0.85, 0.95, 0.80);
 uniform vec3 dry = vec3(1.18, 1.06, 0.80);
+uniform float airy = 0.0;  // 1 for trees
+uniform float apart = 0.15;  // how much each card catches the light on its own
 uniform float across = 2048.0;  // pixels
 
 #include "res://scripts/view/growth.gdshaderinc"
@@ -47,19 +49,29 @@ void fragment() {
 	if (abs(dot(flat_, VIEW)) < 0.14 + 0.08 * share) {
 		discard;
 	}
-	vec4 c = texture(sheet, UV);
-	// Smaller pictures of a leafy card are ever more transparent; without this, trees go bare with distance.
-	vec2 step_ = fwidth(UV) * across;
-	c.a *= 1.0 + 0.22 * max(0.0, log2(max(step_.x, step_.y) + 0.001));
-	if (c.a < 0.42) {
+	vec2 step_ = max(abs(dFdx(UV)), abs(dFdy(UV))) * across;
+	float small = log2(max(step_.x, step_.y) + 0.001);
+	vec4 c;
+	float least = 0.42;
+	if (airy > 0.5) {
+		// Close by a sharp edge. Further off a part of the dots, so that the gaps between twigs stay gaps.
+		c = texture(sheet, UV, -0.8);
+		least = mix(0.45, 0.28 + 0.5 * share, clamp((small - 0.8) * 0.6, 0.0, 1.0));
+	} else {
+		// Whoever hides behind a bush must be as hidden from far away: its smaller pictures are ever more transparent.
+		c = texture(sheet, UV);
+		c.a *= 1.0 + 0.22 * max(0.0, small);
+	}
+	if (c.a < least) {
 		discard;
 	}
-	vec3 leaf = to_linear(c.rgb) * mix(fresh, dry, hue) * mix(0.22, 1.0, COLOR.r) * bright;
+	vec3 leaf = to_linear(c.rgb) * mix(fresh, dry, hue) * mix(0.2, 0.9, COLOR.r) * bright;
 	ALBEDO = from_linear(leaf);
 	if (!FRONT_FACING) {
 		NORMAL = -NORMAL;  // the engine turned it round for the back; the crown faces the same way on both
 	}
-	BACKLIGHT = leaf * 0.9 * COLOR.r;
+	NORMAL = normalize(NORMAL + faceforward(flat_, -VIEW, flat_) * apart);  // boughs show apart
+	BACKLIGHT = leaf * (0.3 + 0.4 * COLOR.r);
 	ROUGHNESS = 0.85;
 	SPECULAR = 0.12;
 }

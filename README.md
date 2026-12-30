@@ -188,6 +188,8 @@ The large map (800 m across) for Closing Ground, below. It can also be walked ro
 
 `Growth` (`scripts/level/growth.gd`) draws trees, bushes, ferns and grass, `IslandWoods` says where they stand, and `tools/make_plants.py` makes them out of Poly Haven's plants.
 
+- Firs and pines come from grown trees (`grown` in the tool): each bough is a picture of a real bough. Do not enlarge young ones, their needles come out too big.
+- Smaller pictures of leaves run together, and a bough turns into a solid mat. So further off `plant.gdshader` draws only a part of the dots (`airy`). Bushes do without, as people hide behind them.
 - Leaves are flat cards. Every tree has a kind for near by and one of four pictures for further away, and the one turns into the other bit by bit between `near` and 1.2 times `near` metres. No plant ever goes away.
 - **What can hide someone must hide them from everyone.** It is there with every setting for graphics, and its `crown` in `KINDS` stops the eyes of bots (`Soldier.LAYER_LEAVES`, asked by `Match.sees`), though not bullets. Grass comes and goes with the setting, so it must stay too low to hide in (`tall` in `grass.gdshader`). `island -- plants` checks this.
 - Leaves with holes cut out are dear in shadows: they were half of a whole picture's cost. So plants cast none. `Growth._outline` makes a few whole triangles for each that do, and the plants of a square share one mesh of them.
