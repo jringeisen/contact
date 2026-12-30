@@ -233,6 +233,8 @@ func _prompts(c: Vector2, st: PlayerState) -> void:
 		var whole := clampf(royale.cars[st.car - 1].health / float(Tuning.royale().car_health), 0, 1)
 		var at := Vector2(size.x - EDGE - 180, size.y - 40)
 		draw_rect(Rect2(at, Vector2(180, 6)), Hud.SHADE)
+		if whole <= 0.0:
+			_on(at + Vector2(180, -40), "Engine dead", 20, AMBER, HORIZONTAL_ALIGNMENT_RIGHT)
 		draw_rect(Rect2(at, Vector2(180 * whole, 6)), Hud.ENEMY if whole < .4 else Hud.INK)
 		return
 	if _found and royale.loot.get(_found.id) == _found:

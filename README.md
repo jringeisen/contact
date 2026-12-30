@@ -199,6 +199,20 @@ Eight squads of three fly over the island, jump, look for guns, and fight inside
       SCENE=together_royale python3 tests/together.py 40 10 0.01
       godot --path . --fixed-fps 60 --resolution 960x540 res://tests/royale_shots.tscn -- <folder> [fly fall chute ground loot car edge watch map end]
 
+### When a jeep hits something
+
+Every collision of a jeep is one `Impact`: how fast it went into the surface just before (not its whole speed), how fast along it, where, which side of the jeep, and what it met. `Match.car_crash` is the only way in; it drops repeats against the same thing within `cooldown`.
+
+- **All numbers are in `data/crash.tres`.** Open it in Godot's inspector: thresholds, damage, pushes, bodies, rebound, spin, stall, shake, loudness and limits, each with a range (`CrashTuning`). When playing together the host's numbers count for everyone. The jeep's health, speed and acceleration are still in `royale` in `data/tuning.json`.
+- `Car.drive` sweeps a box as large as the jeep ahead of it, so that it cannot pass through a thin wall, and `Car._bounce` works out the blow at the point of contact: rebound, spin, and friction along the wall. It is part of the driver's own tick, so whoever drives feels it at once, and it can be played again.
+- People are met in `Car._meet_person`, only on the host, by the way the jeep went since the last tick. What counts is the speed of the jeep, not how fast they back away. Below `person_medium` they are shoved, below `person_heavy` knocked down (`PlayerState.down`), and from there on killed. Whoever lies down, also after a blow, goes under the wheels (`Car._run_over`) and is killed from `run_over` on. One's own squad is only shoved, and passed over when lying down. Off the road a jeep does 15.6 m/s at most, so keep `person_heavy` well below that.
+- `Car.zones` counts damage for each side, `share` and `power` what is left of the jeep and its engine, `pulls` the side it drifts to. Crashes only kill the engine; bullets and blasts can still blow it up. A new round makes every jeep whole. `back_after` in `crash.tres` brings a dead one back during a round; it is 0, which is off.
+- `CarView` shows one jeep: dents (`dented.gdshader`), parts that hang loose and fall off (`PARTS`), cracked glass, smoke, engine, and rocking on its springs. It also pushes bodies aside. Bodies and loose pieces are limited by `most_bodies` and `most_debris`.
+- Crates and market stalls are `Breakable`: anything built that way gives way from `break_speed` on. Walls, trees and houses do not.
+
+      godot --headless --fixed-fps 60 --path . res://tests/crashes.tscn [-- people solid rest bodies damage handling tune]
+      godot --path . --fixed-fps 60 --resolution 960x540 res://tests/crash_shots.tscn -- <folder> [people tree wall damage crate]
+
 ## Realistic surfaces
 
 Every level is drawn with photographed surfaces and light that was worked out beforehand. Only the look depends on it, not what is solid.
@@ -420,7 +434,7 @@ So `rendering_method.x86_64` in `project.godot` makes them use OpenGL instead. A
 
 ## Sound
 
-Most sounds are cut out of two CC0 libraries by `tools/make_recordings.py`, which says where to download them and which moment of which recording is behind each sound. `tools/make_audio.py` makes the signals, and the few sounds with no free recording.
+Most sounds are cut out of three CC0 libraries by `tools/make_recordings.py`, which says where to download them and which moment of which recording is behind each sound. `tools/make_audio.py` makes the signals, and the few sounds with no free recording.
 
 - A file with a number at the end is a take: `step_0`, `step_1` and so on. Code asks for `step`, and `Sfx.take` picks one, never the same twice running. More takes only need more files, imported with Compress off: packing dulls and clips the start of a shot.
 - `Sfx.VOICES` gives each gun its shot, pitch, and the magazine and bolt it is heard with. A new gun needs a line there.

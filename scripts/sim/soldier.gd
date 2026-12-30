@@ -12,6 +12,7 @@ signal reload_started(empty: bool)
 signal dry_fired
 signal struck(at: Vector3, normal: Vector3, kind: String)  ## a melee swing; kind "none" hit nothing
 signal moved(how: String)  ## jump, slide, thrust, wall, mantle, ladder or prone begins
+signal crashed(hit: Impact)  ## the car they drive ran into something
 signal action_started(act: PlayerState.Act)
 
 const STAND_HEIGHT := 1.8
@@ -280,12 +281,17 @@ func fly_in() -> void:
 	reset_physics_interpolation()
 
 
+## Whether a car is solid for them. Those on the ground are driven over, and can crawl under a parked one.
+func meets_cars() -> bool:
+	return state.down == 0.0 and not lying()
+
+
 ## What a body bumps into depends on whether it falls, drives or walks. Only Closing Ground needs this.
 func fit_layers() -> void:
 	if game.royale == null:
 		return
 	var st := state
-	collision_mask = LAYER_WORLD if st.flying() else LAYER_WORLD | LAYER_BOUNDS | Car.LAYER | (0 if st.in_car() else LAYER_SOLDIER)
+	collision_mask = LAYER_WORLD if st.flying() else LAYER_WORLD | LAYER_BOUNDS | (Car.LAYER if meets_cars() else 0) | (0 if st.in_car() else LAYER_SOLDIER)
 	var driving := st.move == PlayerState.Move.DRIVE
 	_shape.radius = Car.RADIUS if driving else RADIUS
 	floor_snap_length = .6 if driving else .35
@@ -295,6 +301,12 @@ func fit_layers() -> void:
 			add_collision_exception_with(c.body)
 		else:
 			remove_collision_exception_with(c.body)
+	for o in game.soldiers:  # whoever is met by a car is met by its body, not by the driver in it
+		if o != self:
+			if driving:
+				o.add_collision_exception_with(self)
+			else:
+				o.remove_collision_exception_with(self)
 	_set_height(height())
 
 
@@ -337,6 +349,38 @@ func sit(car: int, seat: int, at: Vector3, yaw: float) -> void:
 	reset_physics_interpolation()
 
 
+## Thrown off their feet. They lie there for some seconds, and can do nothing until then.
+func knock_down(push: Vector3, seconds: float) -> void:
+	if holds_live_grenade():
+		_throw(Vector3.ZERO)
+	state.action = PlayerState.Act.NONE
+	state.action_left = 0.0
+	state.reload_left = 0.0
+	state.aim_amount = 0.0
+	state.sprinting = false
+	state.move = PlayerState.Move.NORMAL
+	state.crouch_amount = 1.0
+	state.on_floor = false
+	state.coyote = 0.0
+	state.down = seconds
+	velocity = push
+	fit_layers()
+
+
+## All that someone lying there after a blow can do: look about.
+func _floored(cmd: PlayerCommand, delta: float) -> PlayerCommand:
+	state.down = Mover.down(state.down, delta)
+	if state.down == 0.0:
+		fit_layers()
+	var out := PlayerCommand.new()
+	for key: String in ["yaw", "pitch", "seen", "lag", "life"]:
+		out.set(key, cmd.get(key))
+	out.slot = state.slot
+	out.prone = true
+	out.crouch = true
+	return out
+
+
 func climb_out(at: Vector3) -> void:
 	var yaw := state.yaw
 	var pitch := state.pitch
@@ -362,6 +406,8 @@ func step(cmd: PlayerCommand, delta: float) -> void:
 	if not state.alive:
 		return
 	seen_at = cmd.seen
+	if state.down > 0.0:
+		cmd = _floored(cmd, delta)
 	var level: Level = game.level
 	var now: float = game.sky_tick(cmd.seen)
 	var eye_now := eye()

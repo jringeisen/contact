@@ -83,7 +83,7 @@ func setup(p_match: Match, s: Soldier, view: FirstPersonView, p_input: LocalInpu
 			if how == "area":
 				_killer = "being outside the area"
 			elif killer == soldier:
-				_killer = {"train": "the train", "fall": "the fall"}.get(how, "your own %s" % (cause if cause else "grenade"))
+				_killer = {"train": "the train", "fall": "the fall", "crash": "the crash"}.get(how, "your own %s" % (cause if cause else "grenade"))
 			else:
 				_killer = "%s's %s" % [killer.state.name, cause] if cause else killer.state.name)
 	game.reward_earned.connect(func(s: Soldier, kind: int) -> void:

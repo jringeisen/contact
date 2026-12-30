@@ -66,7 +66,10 @@ func _span() -> Vector2:
 ## Ground outline of everything that blocks a person: [polygon, height], lowest first.
 func _footprints() -> Array:
 	var out := []
-	for body in game.level.get_children():
+	var all := game.level.get_children()
+	for one in game.level.breakables:
+		all.append_array(one.get_children())
+	for body in all:
 		if not body is StaticBody3D or not body.collision_layer & Soldier.LAYER_WORLD or body.has_meta("moves"):
 			continue
 		for c in body.get_children():

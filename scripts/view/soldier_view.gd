@@ -304,7 +304,10 @@ func _process(delta: float) -> void:
 			_root.visible = true
 			_fall()
 			_listen(st)
-		_lie(delta)
+		if _fallen.put_away:
+			_root.visible = false
+		else:
+			_lie(delta)
 		return
 	if _fallen:
 		_rise()

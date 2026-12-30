@@ -26,6 +26,7 @@ var _spark_mat := Materials.glow(Color(1, .7, .3), 6)
 var _quad := QuadMesh.new()
 var _burst_quad := QuadMesh.new()
 var _clod_mesh := BoxMesh.new()
+var _loose := []  ## pieces lying about: [body, age, what is seen of it], the oldest first
 var _trail: MultiMeshInstance3D  ## the smoke behind rockets, all in one
 var _trail_puffs := []  ## [where, drift, age, size, a number of its own], one for each instance in turn
 var _trail_next := 0
@@ -103,6 +104,7 @@ func clear() -> void:
 			c.queue_free()
 	marks.clear()
 	_shells.clear()
+	_loose.clear()
 	_bursts.clear()
 	_trail = null
 	_trail_puffs.clear()
@@ -314,6 +316,102 @@ func smoke(at: Vector3) -> void:
 	_puff(at, Vector3.UP, Color(.12, .12, .12, .8), 3, 7.0, 1.5, 1.6)
 
 
+## From under the hood of a damaged car: thin and pale at first, thick and dark later.
+func engine_smoke(at: Vector3, heavy: bool) -> void:
+	if heavy:
+		_puff(at, Vector3.UP, Color(.09, .09, .09, .8), 4, 7.5, 1.8, 1.9)
+	else:
+		_puff(at, Vector3.UP, Color(.62, .62, .62, .34), 2, 5.0, 1.4, 1.3)
+
+
+## A car running into something solid that hard, 0 to 1.
+func crash(at: Vector3, normal: Vector3, surface: String, strength: float, going: Vector3) -> void:
+	var on := going.slide(normal) * .25
+	match surface:
+		"wood":
+			_bits(at, normal, Color(.62, .47, .30), int(lerpf(6, 26, strength)), Vector3(.11, .012, .022), 2.5 + 5 * strength, on)
+			_puff(at, normal, Color(.42, .34, .25, .55), int(lerpf(6, 16, strength)), lerpf(1.2, 3.4, strength), 2.6, 1.0)
+		"metal", "car":
+			_sparks(at, normal, int(lerpf(10, 40, strength)), 6 + 8 * strength)
+			_bits(at, normal, Color(.24, .25, .22), int(lerpf(3, 12, strength)), Vector3(.05, .006, .04), 2.5 + 4 * strength, on)
+		"dirt", "snow":
+			_puff(at, normal, Color(.36, .32, .25, .6), int(lerpf(8, 20, strength)), lerpf(1.6, 4.0, strength), 3.0, 1.1)
+			_bits(at, normal, Color(.16, .13, .10), int(lerpf(4, 16, strength)), Vector3(.05, .035, .05), 2.5 + 4 * strength, on)
+		_:
+			_puff(at, normal, Color(.60, .58, .54, .65), int(lerpf(8, 22, strength)), lerpf(1.4, 4.2, strength), 3.0, 1.2)
+			_bits(at, normal, Color(.58, .56, .52), int(lerpf(4, 20, strength)), Vector3(.05, .035, .045), 2.5 + 4 * strength, on)
+			_sparks(at, normal, int(lerpf(4, 22, strength)), 5 + 6 * strength)
+	if strength > .3 and surface != "dirt":  # flakes of its own paint
+		_bits(at, normal, Color(.20, .22, .15), int(10 * strength), Vector3(.03, .004, .025), 3 + 3 * strength, on)
+
+
+## Something dragged along a surface, for a moment.
+func scrape(at: Vector3, normal: Vector3, surface: String, going: Vector3) -> void:
+	if surface == "wood":
+		_bits(at, normal, Color(.62, .47, .30), 2, Vector3(.06, .008, .014), 2.0, going * .3)
+	elif surface in ["dirt", "snow"]:
+		_puff(at, normal, Color(.36, .32, .25, .4), 2, 1.4, 1.5, .7)
+	else:
+		_sparks(at, (normal * .5 - going.normalized()).normalized(), 7, 4.0 + minf(9.0, going.length() * .5))
+
+
+## Glass flying out of a lamp or a windshield.
+func glass(at: Vector3, normal: Vector3, amount: int) -> void:
+	_bits(at, normal, Color(.80, .86, .88), amount, Vector3(.022, .003, .018), 3.2, Vector3.ZERO)
+
+
+## A crate or a stall falling to pieces, hit at that speed.
+func shatter(what: Breakable, going: Vector3) -> void:
+	var size := what.size
+	if not _puffs.has(what.color):
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = what.color
+		mat.roughness = .9
+		_puffs[what.color] = mat
+	for i in 7:
+		var plank := MeshInstance3D.new()
+		plank.mesh = BoxMesh.new()
+		plank.mesh.size = Vector3(clampf(size.x * randf_range(.4, .8), .3, 1.5), .025, randf_range(.09, .16))
+		plank.material_override = _puffs[what.color]
+		add_child(plank)
+		plank.global_transform = Transform3D(Basis.from_euler(Vector3(randf() * TAU, randf() * TAU, 0)), what.middle + Vector3(randf_range(-.4, .4) * size.x, randf_range(-.3, .4) * size.y, randf_range(-.4, .4) * size.z))
+		toss(plank, plank.get_aabb(), going * randf_range(.35, .95) + Vector3(randf_range(-2, 2), randf_range(1.5, 4.5), randf_range(-2, 2)), 9.0)
+		plank.queue_free()
+	_bits(what.middle, Vector3.UP, what.color, 22, Vector3(.12, .012, .025), 5.0, going * .4)
+	_puff(what.middle, Vector3.UP, Color(.45, .38, .30, .5), 10, 2.4, 2.4, 1.0)
+
+
+## Lets a piece fly as a thing of its own that falls and lies there for a while. `box` is its size in its own space.
+## The piece itself is taken away.
+func toss(what: MeshInstance3D, box: AABB, speed: Vector3, spin: float) -> void:
+	var t := Tuning.crash()
+	if t.most_debris < 1:
+		what.hide()
+		return
+	while _loose.size() >= int(t.most_debris):
+		_loose.pop_front()[0].queue_free()
+	var b := RigidBody3D.new()
+	b.collision_layer = 0
+	b.collision_mask = Soldier.LAYER_WORLD | Soldier.LAYER_BOUNDS
+	b.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
+	b.mass = 4.0
+	b.angular_damp = 1.0
+	var shape := CollisionShape3D.new()
+	shape.shape = BoxShape3D.new()
+	shape.shape.size = box.size.max(Vector3.ONE * .05)
+	b.add_child(shape)
+	add_child(b)
+	b.global_transform = what.global_transform.orthonormalized() * Transform3D(Basis.IDENTITY, box.get_center())
+	b.reset_physics_interpolation()
+	var piece: MeshInstance3D = what.duplicate()
+	b.add_child(piece)
+	piece.transform = Transform3D(Basis.IDENTITY, -box.get_center())
+	b.linear_velocity = speed
+	b.angular_velocity = Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * spin
+	what.hide()
+	_loose.append([b, 0.0, piece])
+
+
 ## Kicked up by a wheel.
 func dust(at: Vector3) -> void:
 	_puff(at, Vector3.UP, Color(.36, .32, .25, .45), 2, 7.0, 1.2, 1.1)
@@ -473,19 +571,27 @@ func _puff(point: Vector3, normal: Vector3, tint: Color, amount: int, size: floa
 
 
 func _chips(point: Vector3, normal: Vector3, color: Color) -> void:
+	_bits(point, normal, color, 6, Vector3(.018, .006, .010), 4.5, Vector3.ZERO, .45)
+
+
+## Small pieces that fly off and fall. `along` is the speed they have anyway.
+func _bits(point: Vector3, normal: Vector3, color: Color, amount: int, size: Vector3, speed: float, along: Vector3, life := .9) -> void:
 	var p := CPUParticles3D.new()
 	p.local_coords = true
 	p.one_shot = true
 	p.explosiveness = 1
-	p.amount = 6
-	p.lifetime = .45
-	p.direction = normal
+	p.amount = maxi(1, amount)
+	p.lifetime = life
+	var way := normal * speed * .7 + along
+	p.direction = way.normalized()
 	p.spread = 40
-	p.initial_velocity_min = 1.5
-	p.initial_velocity_max = 4.5
+	p.initial_velocity_min = way.length() * .45
+	p.initial_velocity_max = way.length() * 1.4
 	p.angle_max = 360
+	p.scale_amount_min = .5
+	p.scale_amount_max = 1.3
 	var m := BoxMesh.new()
-	m.size = Vector3(.018, .006, .010)
+	m.size = size
 	if not _puffs.has(color):
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = color
@@ -496,7 +602,7 @@ func _chips(point: Vector3, normal: Vector3, color: Color) -> void:
 	add_child(p)
 	p.global_position = point + normal * .02
 	p.emitting = true
-	get_tree().create_timer(.8).timeout.connect(p.queue_free)
+	get_tree().create_timer(life + .35).timeout.connect(p.queue_free)
 
 
 func _sparks(point: Vector3, normal: Vector3, amount := 9, speed := 8.0) -> void:
@@ -545,6 +651,12 @@ func eject_shell(at: Transform3D) -> void:
 func _process(delta: float) -> void:
 	_drift(delta)
 	_burn(delta)
+	for l: Array in _loose:
+		l[1] += delta
+		if l[1] > Tuning.crash().debris_time:  # sinks away
+			l[2].scale = Vector3.ONE * maxf(.02, 1.0 - (l[1] - Tuning.crash().debris_time) * 2.0)
+	while _loose and _loose[0][1] > Tuning.crash().debris_time + .5:
+		_loose.pop_front()[0].queue_free()
 	for s: Array in _shells:
 		s[3] += delta
 		s[1].y -= 9.8 * delta
