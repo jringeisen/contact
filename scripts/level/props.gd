@@ -48,6 +48,16 @@ func put(name: String, xf: Transform3D, casts := true) -> void:
 	_groups[key].append(xf)
 
 
+## One of them on something that moves.
+func on(what: Node3D, name: String, xf := Transform3D.IDENTITY) -> void:
+	var node := MeshInstance3D.new()
+	node.mesh = _dressed(name)
+	node.transform = xf
+	node.set_meta("prop", name)
+	node.visibility_range_end = reach if reach else 0.0
+	what.add_child(node)
+
+
 ## Fills a box standing on the origin of `xf` with a tidy stack of them, stretched a little to fit.
 ## They cast no shadow: give the box a `LevelBuilder.shade`.
 func fill(name: String, xf: Transform3D, box: Vector3) -> void:

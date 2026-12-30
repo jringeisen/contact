@@ -28,6 +28,7 @@ static var bare := false  ## for tools/plant_island.gd: nothing grows, and `cove
 
 var cover: IslandCover
 var air: IslandAir
+var life: IslandLife
 var growth: Growth  ## and the plants there
 var _finished: Array[IslandHouse] = []
 var _sheds: Array[IslandShed] = []
@@ -99,6 +100,8 @@ func _build() -> void:
 	_field_walls()
 	_boulders()
 	_rocky_shore()
+	life = IslandLife.new(self)
+	life.build()
 	if _rooms and not _rooms.use(rooms(), half.x):
 		push_warning("The light in the island's houses is out of date: run tools/bake_light.py island")
 	_walls.finish()
@@ -748,7 +751,11 @@ func _lighthouse() -> void:
 	dome.rings = 6
 	by.mesh(red, dome, foot * Transform3D(Basis.IDENTITY, Vector3(0, 25.6, 0)))
 	by.bar(steel, foot * Vector3(0, 27.6, 0), foot * Vector3(0, 29.4, 0), .06)
-	_tower(338, -52, 2.2, 25, glass, 12)
+	var pane := StandardMaterial3D.new()  # clear, so that the lamp shows
+	pane.albedo_color = Color(.70, .80, .82, .22)
+	pane.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	pane.roughness = .06
+	by.cylinder(pane, foot * Transform3D(Basis.IDENTITY, Vector3(0, 23.1, 0)), 2.2, 3.9, true, 12)
 	_part(_shell(Vector2(338, -52)), dark_paint, _spot(338, -52, 0), Vector3(0, 25.3, 0), Vector3(5.4, .7, 5.4))
 	_part(_shell(Vector2(338, -52)), Materials.get_material("paint", RED, 2.0), _spot(338, -52, 0), Vector3(0, 21, 0), Vector3(8, .5, 8))
 	_ladder(_spot(338, -52, 0), Vector3(-4, 21.25, 0), Vector3.LEFT)

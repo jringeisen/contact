@@ -114,6 +114,16 @@ func use(plants: IslandPlants) -> void:
 	add_child(_leaves)  # only now: a body in the world is made anew for every shape that it gets
 
 
+## Something else that bots can't see through. Only before `use`.
+func hide_behind(at: Vector3, turn: Basis, size: Vector3) -> void:
+	var box := BoxShape3D.new()
+	box.size = size
+	var shape_ := CollisionShape3D.new()
+	shape_.shape = box
+	shape_.transform = Transform3D(turn, at)
+	_leaves.add_child(shape_)
+
+
 ## The plants of one kind in one square, close by.
 func _near_by(kind: String, places: PackedFloat32Array) -> void:
 	var about: Dictionary = KINDS[kind]

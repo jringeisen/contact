@@ -27,6 +27,7 @@ var _brick: Material
 var _tiles: Material
 var _cloth: Material
 var _style: String
+var use := ""  ## what it was for
 var _papers: Array[Material] = []
 var _ceiling: Material
 
@@ -405,7 +406,8 @@ func _meal(kind := "dining_chair") -> void:
 
 
 ## What each floor was for, room by room. `use` names the ground floor's left room; everybody sleeps upstairs or at the back.
-func furnish(use: String) -> void:
+func furnish(what: String) -> void:
+	use = what
 	_level.props.reach = REACH
 	_floor = _at.translated_local(Vector3(0, .05 + SKIN, 0))
 	var one := _floors < 2

@@ -209,7 +209,7 @@ func ramp(mat: Material, a: Vector3, b: Vector3, width: float, thick: float, vis
 ## A bar between two points, with no collision.
 func bar(mat: Material, p: Vector3, q: Vector3, thick: float) -> void:
 	var along := (q - p).normalized()
-	var side := along.cross(Vector3.UP).normalized()
+	var side := along.cross(Vector3.RIGHT if absf(along.y) > .999 else Vector3.UP).normalized()
 	box(mat, Transform3D(Basis(along, side.cross(along), side), (p + q) / 2), Vector3(p.distance_to(q), thick, thick), false)
 
 
