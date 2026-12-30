@@ -193,6 +193,18 @@ func plough(middle: Vector2, turn: float, size: Vector2) -> void:
 			_data[(y * SIZE + x) * 4 + SOIL] = int(clampf(inside / 1.2, 0, 1) * 255)
 
 
+## No grass where a building stands: a green edge would come through its floor. Marked as trodden earth.
+func clear(at: Transform3D, size: Vector2) -> void:
+	var r := int(size.length() / 2 / STEP) + 2
+	var from := Vector2i(((Vector2(at.origin.x, at.origin.z) + Vector2.ONE * HALF) / STEP).floor())
+	for y in range(from.y - r, from.y + r):
+		for x in range(from.x - r, from.x + r):
+			var p := (Vector2(x, y) + Vector2.ONE * .5) * STEP - Vector2.ONE * HALF
+			var q := (Vector3(p.x, at.origin.y, p.y) * at).abs()
+			if q.x < size.x / 2 + .1 and q.z < size.y / 2 + .1:
+				_data[(y * SIZE + x) * 4 + BARE] = 255
+
+
 func _dab(what: int, p: Vector2, full: float, none: float, value: float, mix := false) -> void:
 	var at_ := (p + Vector2.ONE * HALF) / STEP
 	var r := none / STEP

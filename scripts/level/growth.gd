@@ -55,6 +55,8 @@ const TUFTS := 640  ## in each, close by
 const THIN := [[13.0, 1.0], [22.0, .55], [34.0, .28], [INF, .14]]  ## [metres away, the share of them that is drawn]
 const REACH := [24.0, 34.0, 50.0]  ## metres of grass around the eye for each setting for graphics
 const SHARE := [.4, .62, 1.0]  ## and how much of it
+const SINGLE := [16.0, 28.0, 45.0]  ## metres from which a tree is one or two pictures instead of three
+const NEARER := [.55, .80, 1.0]  ## and how much nearer trees and bushes turn into the kind for further away, which hides people just as well
 
 static var _meshes := {}
 
@@ -67,10 +69,12 @@ var _solid: Callable  ## makes trunks solid: (place, shape)
 var _leaves: StaticBody3D
 var _hulls := {}  ## size -> BoxShape3D
 var _mats: Array[ShaderMaterial] = []  ## those that give way to people
+var _fades := []  ## [material, from how far it turns, whether that depends on the setting for graphics]
 var _cache := {}
 var _outlines := {}
 var _shades := {}  ## square -> [places, foot of the plant, how far it gives and how high it is]
 var _grass: ShaderMaterial
+var _plants: Array[MultiMeshInstance3D] = []  ## those close by
 var _squares: Array[MultiMeshInstance3D] = []
 var _beds: Array[MultiMesh] = []
 var _corner := Vector2i(1 << 20, 0)
@@ -124,7 +128,11 @@ func _near_by(kind: String, places: PackedFloat32Array) -> void:
 	node.name = "Plants"
 	node.lod_bias = 100.0
 	var box := many.get_aabb()
-	node.visibility_range_end = about.near * 1.22 + Vector2(box.size.x, box.size.z).length() / 2 + 4.0
+	node.set_meta("around", Vector2(box.size.x, box.size.z).length() / 2 + 4.0)
+	node.set_meta("near", about.near * 1.22)
+	node.set_meta("low", about.sheet == "low")
+	node.visibility_range_end = node.get_meta("near") + node.get_meta("around")
+	_plants.append(node)
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if about.trunk <= 0.0:  # no bullet marks on leaves
 		node.add_to_group("overlay")
@@ -209,7 +217,14 @@ func _far_mesh(sheet: String) -> Mesh:
 			all[part].append_array(from[part])
 		var mark := PackedVector2Array()
 		mark.resize(from[Mesh.ARRAY_VERTEX].size())
-		mark.fill(Vector2(n, float(KINDS[kinds[n]].trunk > 0.0)))
+		mark.fill(Vector2(n + .95, float(KINDS[kinds[n]].trunk > 0.0)))
+		var at: PackedVector3Array = from[Mesh.ARRAY_VERTEX]
+		var order: PackedInt32Array = from[Mesh.ARRAY_INDEX]
+		for t in range(0, order.size(), 3):  # which way each upright picture faces, for the shader to leave out those seen from the side
+			var out := (at[order[t + 1]] - at[order[t]]).cross(at[order[t + 2]] - at[order[t]]).normalized()
+			if absf(out.y) < .3:
+				for k in 3:
+					mark[order[t + k]].x = n + fposmod(atan2(out.z, out.x), PI) / PI * .9
 		all[Mesh.ARRAY_TEX_UV2].append_array(mark)
 		for i: int in from[Mesh.ARRAY_INDEX]:
 			all[Mesh.ARRAY_INDEX].append(first + i)
@@ -317,7 +332,8 @@ func _leafy(about: Dictionary, further: bool) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = preload("res://scripts/view/plant_far.gdshader") if further else preload("res://scripts/view/plant.gdshader")
 	m.set_shader_parameter("sheet", load(SHEETS % [about.sheet, "png"]))
-	m.set_shader_parameter("fade", Vector2(about.near, about.near * 1.2))
+	_fades.append([m, 1.0 if further else about.near, about.sheet != "low"])
+	m.set_shader_parameter("fade", Vector2(1.0, 1.2) * _fades[-1][1])
 	m.set_shader_parameter("give", about.give)
 	m.set_shader_parameter("apart", .35 if about.sheet in ["pine", "fir"] else .12)
 	m.set_shader_parameter("airy", float(about.trunk > 0.0))
@@ -344,7 +360,8 @@ func _bark(about: Dictionary) -> ShaderMaterial:
 	m.shader = preload("res://scripts/view/bark.gdshader")
 	m.set_shader_parameter("colour_map", load(SHEETS % [about.bark + "_colour", "jpg"]))
 	m.set_shader_parameter("normal_map", load(SHEETS % [about.bark + "_normal", "jpg"]))
-	m.set_shader_parameter("fade", Vector2(about.near, about.near * 1.2))
+	_fades.append([m, about.near, true])
+	m.set_shader_parameter("fade", Vector2(1.0, 1.2) * about.near)
 	m.set_shader_parameter("give", about.give)
 	m.set_shader_parameter("tint", _tint(BARKS[about.bark][0] if not bare else Color(1.25, 1.22, 1.16)))
 	m.set_shader_parameter("mossy", BARKS[about.bark][1] if not bare else .15)
@@ -390,6 +407,11 @@ func sow(land: IslandGround, map: Texture2D, cover: IslandCover) -> void:
 ## For a setting for graphics: 0 to 2.
 func scale_to(quality: int) -> void:
 	_quality = quality
+	for f: Array in _fades:
+		f[0].set_shader_parameter("fade", Vector2(1.0, 1.2) * f[1] * (NEARER[quality] if f[2] else 1.0))
+		f[0].set_shader_parameter("single", SINGLE[quality])
+	for node in _plants:
+		node.visibility_range_end = node.get_meta("near") * (NEARER[quality] if not node.get_meta("low", false) else 1.0) + node.get_meta("around")
 	if _grass == null:
 		return
 	for s in _squares:

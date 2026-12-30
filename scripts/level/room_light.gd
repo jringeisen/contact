@@ -3,7 +3,7 @@ extends Resource
 ## The light inside the houses of Gannet Island, worked out beforehand (see README, "Light inside the houses"): a small
 ## volume for each, made by tools/bake_light.py. bounce.gdshaderinc reads it.
 
-const MOST := 40  ## houses, as in bounce.gdshaderinc
+const MOST := 48  ## houses, as in bounce.gdshaderinc
 
 @export var volume: ImageTexture3D
 @export var cells: Array[Vector3] = []  ## of each house

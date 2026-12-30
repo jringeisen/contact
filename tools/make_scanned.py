@@ -20,7 +20,8 @@ SETS = {"asphalt": ("asphalt_04", 2048, 2048), "concrete": ("concrete_layers_02"
         "rock": ("rock_boulder_dry", 1024, 1024), "sand": ("sandy_gravel", 2048, 1024),
         "snow": ("snow_02", 1024, 1024), "slush": ("snow_03", 1024, 1024),
         "needles": ("forest_leaves_04", 1024, 1024), "mud": ("brown_mud_03", 1024, 1024), "slate": ("grey_roof_tiles_02", 1024, 1024),
-        "boards": ("wood_planks_grey", 1024, 1024), "harl": ("worn_mossy_plasterwall", 1024, 1024), "stones": ("rock_wall_10", 1024, 1024)}
+        "boards": ("wood_planks_grey", 1024, 1024), "harl": ("worn_mossy_plasterwall", 1024, 1024), "stones": ("rock_wall_10", 1024, 1024),
+        "tiles": ("floor_tiles_06", 1024, 512)}
 
 
 def noise(seed, beta, lo, hi, sx=1.0, size=1024):
@@ -93,9 +94,12 @@ if __name__ == "__main__":
         save("slush", "colour", Image.blend(fetch("snow_03", "colour").resize((1024, 1024)), fetch("snow_02", "colour").resize((1024, 1024)), .7), 1024)
     if not only or "harl" in only:  # rendered and lime-washed: the stains stay, but fainter
         a = np.asarray(fetch("worn_mossy_plasterwall", "colour").resize((1024, 1024), Image.LANCZOS), np.float32) / 255
-        light = np.clip(a.mean(2, keepdims=True) * .30 + .60, 0, 1) * np.array([1.0, .985, .95], np.float32)
-        stained = smooth(a.mean(2), .20, .50)[..., None] * .85
+        light = np.clip(a.mean(2, keepdims=True) * .26 + .66, 0, 1) * np.array([1.0, .985, .95], np.float32)
+        stained = smooth(a.mean(2), .12, .42)[..., None] * .88
         save("harl", "colour", Image.fromarray((np.clip(a * (1 - stained) + light * stained, 0, 1) * 255).astype(np.uint8)), 1024)
+    if not only or "stones" in only:  # brown there, grey as the island's rock here
+        a = fetch("rock_wall_10", "colour")
+        save("stones", "colour", Image.blend(a, a.convert("L").convert("RGB"), .72), 1024)
     if not only or "paper" in only:
         a = np.asarray(fetch("decrepit_wallpaper", "colour").resize((1024, 1024), Image.LANCZOS), np.float32) / 255
         grey = a @ np.array([.3, .55, .15], np.float32)
@@ -113,6 +117,14 @@ if __name__ == "__main__":
         save("peeling", "colour", Image.fromarray((np.clip(grey[..., None] * painted + bare * (1 - painted), 0, 1) * 255).astype(np.uint8)), 1024)
         save("peeling", "normal", fetch("green_rough_planks", "normal"), 1024)
         save("peeling", "arm", fetch("green_rough_planks", "arm"), 512)
+    if not only or "sheet" in only:  # corrugated iron, whose paint has gone in streaks
+        coated("sheet", "corrugated_iron_02", "rusty_metal_04", (1, 1), noise(141, 2.3, 1, 200, .10) * .75 + noise(142, 2.0, 2, 300) * .25, .66, .74, (1.0, .72, .52))
+        a = Image.open(os.path.join(OUT, "sheet_colour.jpg"))
+        flat = a.resize((74, 1024), Image.BOX).resize((1024, 1024), Image.BICUBIC)  # ribs that are painted light and dark shimmer from afar
+        save("sheet", "colour", Image.blend(a, flat, .6), 1024)
+        save("sheet", "normal", fetch("corrugated_iron_02", "normal"), 1024)  # its ribs run on under the rust
+    if not only or "siding" in only:  # boards laid over each other; the wood shows where the paint has gone
+        coated("siding", "weathered_plank_siding", "weathered_plank_siding", (1, 1), noise(151, 1.8, 5, 300, 4.0) * .5 + noise(152, 2.0, 4, 400) * .5, .60, .66, (1.25, 1.02, .82))
     if only:
         sys.exit()
     # Old paint with rust, 2 m wide; plaster fallen off to the brick, 3 m wide; and sacking.

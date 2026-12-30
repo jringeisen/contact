@@ -209,6 +209,8 @@ func _tree(p: Vector2, inside: float) -> void:
 func _plant() -> void:
 	for h: Array in _level.houses:
 		_cover.grow(Vector2(h[0].origin.x, h[0].origin.z), 15.0, .12)
+	for room: Array in _level.rooms():
+		_cover.clear(room[0], Vector2(room[1].x, room[1].z))
 	_old_trees()
 	# Between them, until the woods are as thick as they should be.
 	for i in 60000:

@@ -4,7 +4,7 @@
 // (see README, "Light inside the houses"); outside them the sky lights everything.
 
 #ifdef ROOMS
-const int MOST_ROOMS = 40;
+const int MOST_ROOMS = 48;
 uniform sampler3D rooms : filter_linear, repeat_disable;  // one house behind the other along z, each with six blocks along x
 uniform sampler2D room_map : filter_nearest, repeat_disable;  // the level from above: which house, counted from 1
 uniform float rooms_across = 800.0;  // metres

@@ -62,9 +62,10 @@ static func get_material(set_name: String, tint := Color.WHITE, tile := 2.5, met
 		m.normal_texture = load("res://textures/%s_normal.png" % set_name)
 		m.roughness_texture = load("res://textures/%s_rough.png" % set_name)
 	else:
-		m.albedo_texture = load(SCANS % [set_name, "colour"])
-		m.normal_texture = load(SCANS % [set_name, "normal"])
-		m.roughness_texture = load(SCANS % [set_name, "arm"])
+		var from: String = ScannedArea.LOOKS.get(set_name, {}).get("from", set_name)
+		m.albedo_texture = load(SCANS % [from, "colour"])
+		m.normal_texture = load(SCANS % [from, "normal"])
+		m.roughness_texture = load(SCANS % [from, "arm"])
 		m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
 	m.set_meta("set", set_name)
 	m.metallic = metal

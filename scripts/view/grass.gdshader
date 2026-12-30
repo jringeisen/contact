@@ -74,9 +74,11 @@ void vertex() {
 		}
 		UV = (UV * vec2(8.0, 4.0) + cell) / vec2(8.0, 4.0);
 		size *= 0.55 + 0.45 * smoothstep(0.1, 0.5, grows - max(luck, 0.0) * 0.5);  // small where little grows
-		VERTEX.xz *= min(1.0, size * 1.15) * 0.82 * (1.0 + 0.5 * smoothstep(12.0, reach, far));
-		VERTEX.y *= size * tall * (1.0 - 0.5 * gone);
-		float high = VERTEX.y;
+		// Short grass is tall grass that stands deeper in the ground: only the tips show, not the dense foot, which looks like a star.
+		float short_ = 1.0 - min(1.0, size);
+		VERTEX.xz *= (0.60 + 0.40 * min(1.0, size)) * 0.82 * (1.0 + 0.5 * smoothstep(12.0, reach, far));
+		VERTEX.y = (VERTEX.y * max(size, 0.85) - short_ * 0.40) * tall * (1.0 - 0.5 * gone);
+		float high = max(0.0, VERTEX.y);
 		vec3 by = sway(root, high, 0.16 * COLOR.g * size, 0.012 * COLOR.b);
 		if (pushing > 0) {
 			by += aside(vec3(root.x, y, root.y), root, high);

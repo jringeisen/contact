@@ -51,6 +51,16 @@ PROPS = {
     "dining_chair": ("painted_wooden_chair_01", 500, 512), "suitcase": ("vintage_suitcase", 900, 512),
     "boots": ("rubber_boots", 900, 512), "television": ("Television_01", 700, 512), "lamp": ("vintage_oil_lamp", 700, 512),
     "watering_can": ("watering_can_metal_01", 800, 512), "picture": ("hanging_picture_frame_01", 300, 512),
+    # What the people of the island worked and lived with.
+    "kitchen_cabinet": ("painted_wooden_cabinet", 900, 512), "dining_table": ("WoodenTable_01", 500, 512), "bed_iron": ("old_bed_frame", 1400, 512),
+    "tea": ("tea_set_01", 1400, 512), "kettle": ("vintage_electric_kettle", 700, 256), "clock": ("mantel_clock_01", 600, 256), "wall_clock": ("wall_clock", 400, 256),
+    "broom": ("wooden_broom", 400, 256), "iron_stove": ("barrel_stove", 1000, 512), "books": ("book_encyclopedia_set_01", 400, 512),
+    "till": ("CashRegister_01", 1400, 512), "radio": ("vintage_radio_transceiver", 1200, 512),
+    "drill": ("drill_press_01", 1400, 512), "vice": ("bench_vice_01", 600, 256), "toolbox": ("metal_toolbox", 600, 512), "rocking_chair": ("Rockingchair_01", 1000, 512),
+    "barrels": ("wooden_barrels_01", 1200, 512), "fish_crate": ("plastic_crate_01", 900, 512), "spade": ("rusted_spade_01", 400, 256),
+    "street_lamp": ("street_lamp_01", 900, 512), "picnic": ("wooden_picnic_table", 500, 512), "lifebuoy": ("lifebuoy", 700, 256),
+    "buoy": ("ocean_buoy", 1600, 512), "chalkboard": ("standing_chalkboard_01", 300, 512), "wheel_rim": ("rusted_wheel_rim_01", 700, 256),
+    "saw": ("handsaw_wood", 200, 256), "axe": ("wooden_axe", 250, 256), "dartboard": ("dartboard", 300, 256), "life_jacket": ("life_jacket", 800, 512),
 }
 
 

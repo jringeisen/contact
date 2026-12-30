@@ -30,9 +30,12 @@ var cover: IslandCover
 var air: IslandAir
 var growth: Growth  ## and the plants there
 var _finished: Array[IslandHouse] = []
+var _sheds: Array[IslandShed] = []
 var _walls: IslandWalls
 var _rooms: RoomLight
 var _shells := {}  ## square -> LevelBuilder for what is seen from any distance
+var _trims := {}  ## the same in larger squares, for what is laid on buildings
+var _insides := {}  ## and for what is seen only from close by
 var _details := {}  ## square -> LevelBuilder for small things
 var _taken: Array[Rect2] = []  ## where buildings stand, so that no tree does
 var houses := []  ## [where, width, depth, floors]
@@ -61,7 +64,7 @@ func _surfaces() -> void:
 
 ## The insides of the houses that have light of their own: [the middle of the ground floor, the size].
 func rooms() -> Array:
-	return _finished.map(func(h: IslandHouse) -> Array: return h.room())
+	return _finished.map(func(h: IslandHouse) -> Array: return h.room()) + _sheds.map(func(s: IslandShed) -> Array: return s.room())
 
 
 func _build() -> void:
@@ -96,9 +99,6 @@ func _build() -> void:
 	_boulders()
 	if _rooms and not _rooms.use(rooms(), half.x):
 		push_warning("The light in the island's houses is out of date: run tools/bake_light.py island")
-	for h in _finished:
-		if h.middle().distance_to(Vector2(-34, 62)) < 1.0:
-			h.furnish()
 	_walls.finish()
 	IslandStreets.new(self).build()
 	if not bare:
@@ -110,7 +110,7 @@ func _build() -> void:
 		look.set_shader_parameter("cover", cover.texture)
 	air = IslandAir.new(self)
 	add_child(air)
-	for all: Dictionary in [_shells, _details]:
+	for all: Dictionary in [_shells, _details, _trims, _insides]:
 		for builder: LevelBuilder in all.values():
 			builder.finish()
 	for r: Array in roads:  # cars stand at the side of the wider roads
@@ -168,8 +168,8 @@ static func _square(at: Vector2) -> Vector2i:
 	return Vector2i((at / CELL).floor())
 
 
-func _in(all: Dictionary, at: Vector2, reach: float) -> LevelBuilder:
-	var key := _square(at)
+func _in(all: Dictionary, at: Vector2, reach: float, cell := 1) -> LevelBuilder:
+	var key := _square(at / cell)
 	if not all.has(key):
 		var made := LevelBuilder.new(self)
 		made.reach = reach
@@ -183,6 +183,15 @@ func _shell(at: Vector2) -> LevelBuilder:
 
 func _detail(at: Vector2) -> LevelBuilder:
 	return _in(_details, at, DETAIL)
+
+
+## What is laid on the buildings there, and what is in them. Neighbours share it: each piece of its own would be drawn on its own.
+func trim(at: Vector2) -> LevelBuilder:
+	return _in(_trims, at, 0.0, 2)
+
+
+func rooms_of(at: Vector2) -> LevelBuilder:
+	return _in(_insides, at, 100.0)
 
 
 ## Keeps trees and rocks off a building.
@@ -219,17 +228,15 @@ func _part(to: LevelBuilder, mat: Material, at: Transform3D, middle: Vector3, si
 
 ## A house one can walk through: a door at the front and back, windows, a room divider, and stairs if it
 ## has two floors. The windows are tall enough to climb out of. `w` runs along its own x, the front faces its own z.
-func _house(x: float, z: float, yaw: float, w: float, d: float, floors: int, mat: Material) -> void:
+func _house(x: float, z: float, yaw: float, w: float, d: float, floors: int, style: String, use: String) -> void:
 	var at := _spot(x, z, yaw)
 	var here := Vector2(x, z)
 	var shell := _shell(here)
 	var inside := _detail(here)
-	var finished: IslandHouse = null  # where the island has its new look
-	if Rect2(-78, 54, 170, 128).has_point(here):
-		finished = IslandHouse.new(self, at, w, d, floors, _finished.size())
-		_finished.append(finished)
-		mat = finished.wall
-	var boards: Material = finished.boards if finished else wood
+	var finished := IslandHouse.new(self, at, w, d, floors, _finished.size(), style)
+	_finished.append(finished)
+	var mat := finished.wall
+	var boards := finished.boards
 	_take(here, Vector2(w, d))
 	houses.append([at, w, d, floors])
 	var high := 2.8
@@ -265,26 +272,14 @@ func _house(x: float, z: float, yaw: float, w: float, d: float, floors: int, mat
 		else:
 			_part(shell, boards, on, Vector3(0, top, 0), Vector3(w, .2, d))
 		_side(inside, mat, on, Vector3(h * .3, 0, -k + .1), Vector3(h * .3, 0, k - .1), high, [[d * .5 - .55, d * .5 + .55, 0.0, 2.1]], .14)
-		for o: Array in front:  # sills
-			if o[2] > 0 and not finished:
-				for s: float in [-1.0, 1.0]:
-					_part(inside, concrete, on, Vector3((o[0] + o[1]) / 2 - h, o[2] - .04, s * (k + .08)), Vector3(1.4, .08, .32), false)
-		var low := on.translated_local(Vector3(h * .3 + .5, 0, -k + .75))
-		var tall := on.translated_local(Vector3(h * .3 + .35, 0, k - .7))
-		if finished:
-			finished.floor_done(on, f, high, front)
-			finished.stand(low, Vector3(.7, .76, 1.1), true, f)
-			finished.stand(tall, Vector3(.5, 1.9, 1.0), false, f)
-		else:
-			_part(inside, wood, low, Vector3(0, .38, 0), Vector3(.7, .76, 1.1))
-			_part(inside, wood, tall, Vector3(0, .95, 0), Vector3(.5, 1.9, 1.0))
+		finished.floor_done(on, f, high, front)
 	for f in floors:
 		var y := .1 + f * (high + .2)
 		_find(at, [Vector3(-w * .12, y, d * .24), Vector3(w * .02, y, -d * .26), Vector3(w * .36, y, d * .02)])
 	var eaves := floors * (high + .2) + .05
-	_gable(shell, mat if finished else roof, at, Vector3(0, eaves, 0), Vector3(w + .7, d * .36, d + .8))
-	if finished:
-		finished.roofed(eaves, Vector3(w + .7, d * .36, d + .8))
+	_gable(shell, mat, at, Vector3(0, eaves, 0), Vector3(w + .7, d * .36, d + .8))
+	finished.furnish(use)
+	finished.roofed(eaves, Vector3(w + .7, d * .36, d + .8))
 
 
 ## A roof with two slopes; its ridge runs along x.
@@ -297,9 +292,11 @@ func _gable(to: LevelBuilder, mat: Material, at: Transform3D, foot: Vector3, siz
 
 
 ## A large shed with a wide door at each end, open inside.
-func _shed(x: float, z: float, yaw: float, w: float, d: float, high: float, mat: Material, door := 6.0) -> Transform3D:
+func _shed(x: float, z: float, yaw: float, w: float, d: float, high: float, mat: Material, kind: String, door := 6.0) -> Transform3D:
 	var at := _spot(x, z, yaw)
 	var shell := _shell(Vector2(x, z))
+	var dressed := IslandShed.new(self, at, w, d, high, door, kind, _sheds.size())
+	_sheds.append(dressed)
 	_take(Vector2(x, z), Vector2(w, d))
 	var h := w / 2
 	var k := d / 2
@@ -307,20 +304,47 @@ func _shed(x: float, z: float, yaw: float, w: float, d: float, high: float, mat:
 	for s: float in [-1.0, 1.0]:
 		_side(shell, mat, at, Vector3(s * h, 0, -k), Vector3(s * h, 0, k), high, [[k - door / 2, k + door / 2, 0.0, minf(high - .8, 5.0)]])
 		_side(shell, mat, at, Vector3(-h, 0, s * k), Vector3(h, 0, s * k), high, [[w * .25 - .6, w * .25 + .6, 0.0, 2.2], [w * .6, w * .9, high - 1.6, high - .7]])
-	_gable(shell, roof, at, Vector3(0, high, 0), Vector3(w + .8, d * .22, d + .8))
+	_gable(shell, mat, at, Vector3(0, high, 0), Vector3(w + .8, d * .22, d + .8))
 	for s: float in [-1.0, 1.0]:
 		_find(at, [Vector3(s * w * .36, .1, -d * .3), Vector3(s * w * .3, .1, d * .32)])
 	var n := int(w / 6)
 	for i in n:
 		_part(_detail(Vector2(x, z)), steel, at, Vector3(-h + (i + .5) * w / n, high - .2, 0), Vector3(.25, .4, d), false)
+		for s: float in [-1.0, 1.0]:  # and the posts they rest on
+			_part(_detail(Vector2(x, z)), steel, at, Vector3(-h + (i + .5) * w / n, high / 2, s * (k - .16)), Vector3(.20, high, .10), false)
+	dressed.dress(d * .22)
 	return at
+
+
+## A thing from Props stretched to fill a box standing on `at`, turned first, and as solid as that box.
+func fit(kind: String, at: Transform3D, size: Vector3, yaw := 0.0) -> void:
+	var turn := Basis(Vector3.UP, yaw)
+	var by := size / (turn * Props.size(kind)).abs()
+	props.put(kind, at * Transform3D(Basis.from_scale(by) * turn, Vector3.ZERO))
+	_detail(Vector2(at.origin.x, at.origin.z)).solid("wood", at * Transform3D(Basis.IDENTITY, Vector3.UP * size.y / 2), size)
 
 
 ## A shipping container, closed.
 func _box_car(x: float, z: float, yaw: float, up: int, color: Color) -> void:
 	var at := _spot(x, z, yaw)
 	_take(Vector2(x, z), Vector2(6, 2.5))
-	_part(_shell(Vector2(x, z)), Materials.get_material("paint", color, 2.0), at, Vector3(0, 1.3 + up * 2.6, 0), Vector3(6.06, 2.58, 2.44))
+	var here := Vector2(x, z)
+	var skin := Materials.get_material("container", color)
+	_part(_shell(here), skin, at, Vector3(0, 1.3 + up * 2.6, 0), Vector3(6.06, 2.58, 2.44))
+	var trim := _detail(here)  # a frame round it, and the doors with their bars at one end
+	trim.casts = false
+	var y := 1.3 + up * 2.6
+	var edge := Materials.get_material("paint", color.darkened(.25), 2.0)
+	for a: float in [-1.0, 1.0]:
+		for c: float in [-1.0, 1.0]:
+			_part(trim, edge, at, Vector3(a * 2.97, y, c * 1.17), Vector3(.18, 2.62, .16), false)
+			_part(trim, edge, at, Vector3(0, y + a * 1.24, c * 1.19), Vector3(6.08, .14, .12), false)
+			_part(trim, edge, at, Vector3(a * 3.0, y + c * 1.24, 0), Vector3(.12, .14, 2.4), false)
+	for z_: float in [-.85, -.35, .35, .85]:
+		_part(trim, steel, at, Vector3(3.07, y, z_), Vector3(.035, 2.3, .035), false)
+		_part(trim, steel, at, Vector3(3.09, y - .25, z_ + .12), Vector3(.03, .04, .3), false)
+	_part(trim, edge, at, Vector3(3.045, y, 0), Vector3(.02, 2.3, .03), false)
+	trim.casts = true
 
 
 func _crates(x: float, z: float, n: int) -> void:
@@ -404,6 +428,26 @@ func _tower(x: float, z: float, r: float, high: float, mat: Material, sides := 2
 	_shell(Vector2(x, z)).cylinder(mat, Transform3D(Basis.IDENTITY, land.on(Vector2(x, z)) + Vector3.UP * (high / 2 - .4)), r, high + .8, true, sides)
 
 
+## Bands round a tower, where its plates or rings meet.
+func _bands(x: float, z: float, r: float, heights: Array, mat: Material, high := .10, out := .035, sides := 28) -> void:
+	var by := _shell(Vector2(x, z))
+	by.casts = false
+	for y: float in heights:
+		by.cylinder(mat, Transform3D(Basis.IDENTITY, land.on(Vector2(x, z)) + Vector3.UP * y), r + out, high, false, sides)
+	by.casts = true
+
+
+## Crossed bars between two posts, `high` metres a field.
+func _lattice(to: LevelBuilder, mat: Material, at: Transform3D, a: Vector3, c: Vector3, from: float, top: float, high: float, thick := .12) -> void:
+	var n := maxi(1, roundi((top - from) / high))
+	for i in n:
+		var y := lerpf(from, top, float(i) / n)
+		var up := lerpf(from, top, float(i + 1) / n)
+		to.bar(mat, at * (a + Vector3.UP * y), at * (c + Vector3.UP * up), thick)
+		to.bar(mat, at * (c + Vector3.UP * y), at * (a + Vector3.UP * up), thick)
+		to.bar(mat, at * (a + Vector3.UP * up), at * (c + Vector3.UP * up), thick)
+
+
 func _town() -> void:
 	# Three rows of houses that face the streets, with a gap for the market.
 	var n := 0
@@ -415,16 +459,28 @@ func _town() -> void:
 			if not _free(p, 5.2):
 				continue
 			var two := n % 3 != 1
-			_house(p.x, p.y, row[1], 9.5 if two else 8.5, 7.5, 2 if two else 1, _plaster[n % 3] if n % 4 else brick)
+			_house(p.x, p.y, row[1], 9.5 if two else 8.5, 7.5, 2 if two else 1, "harl" if n % 4 else "brick", ["kitchen", "parlour", "shop", "kitchen", "workshop", "parlour", "kitchen", "shop"][n % 8])
 			n += 1
+	var stone := Materials.get_material("stones", Color.WHITE)
 	# The church, with a tower that shows from most of the island.
-	var at := _shed(-28, 22, 0, 16, 8.5, 6.5, _plaster[0], 2.4)
+	var at := _shed(-28, 22, 0, 16, 8.5, 6.5, stone, "church", 2.4)
 	var bells := at.translated_local(Vector3(-10.6, 0, 0))
 	var by := _shell(Vector2(-28, 22))
-	_part(by, _plaster[0], bells, Vector3(0, 6.75, 0), Vector3(4.6, 14.5, 4.6))
+	_part(by, stone, bells, Vector3(0, 6.75, 0), Vector3(4.6, 14.5, 4.6))
 	for c: Vector2 in [Vector2(-2, -2), Vector2(2, -2), Vector2(-2, 2), Vector2(2, 2)]:
-		_part(by, _plaster[0], bells, Vector3(c.x, 15.5, c.y), Vector3(.6, 3, .6))
-	_part(by, roof, bells, Vector3(0, 17.5, 0), Vector3(5.2, 1.0, 5.2))
+		_part(by, stone, bells, Vector3(c.x, 15.5, c.y), Vector3(.6, 3, .6))
+	_part(by, stone, bells, Vector3(0, 17.5, 0), Vector3(5.2, 1.0, 5.2))
+	var spire := CylinderMesh.new()
+	spire.top_radius = .06
+	spire.bottom_radius = 3.4
+	spire.height = 5.6
+	spire.radial_segments = 4
+	spire.rings = 1
+	by.mesh(Materials.get_material("slate", Color.WHITE), spire, bells * Transform3D(Basis(Vector3.UP, PI / 4), Vector3(0, 20.8, 0)))
+	_part(by, dark_paint, bells, Vector3(0, 24.3, 0), Vector3(.07, 1.7, .07), false)
+	_part(by, yellow, bells, Vector3(0, 24.6, 0), Vector3(.5, .22, .03), false)
+	for y: float in [4.6, 9.4, 13.7]:  # courses that stand out
+		_part(by, concrete, bells, Vector3(0, y, 0), Vector3(4.75, .22, 4.75), false)
 	_ladder(bells, Vector3(-2.3, 14, 0), Vector3.LEFT)
 	_find(bells, [Vector3(.8, 14.05, .9), Vector3(.9, 14.05, -.9)])
 	_rails(bells, _round(2.2, 14), [Vector3(-2.2, 14, 0)])
@@ -443,9 +499,9 @@ func _town() -> void:
 
 
 func _harbor() -> void:
-	_shed(-30, 262, 0, 26, 15, 7, Materials.get_material("paint", GREY, 3.0))
-	_shed(40, 252, .06, 26, 15, 7, Materials.get_material("paint", BLUE, 3.0))
-	_shed(52, 278, .06, 20, 12, 6, brick, 4.0)
+	_shed(-30, 262, 0, 26, 15, 7, Materials.get_material("sheet", Color(.56, .60, .60)), "boat")
+	_shed(40, 252, .06, 26, 15, 7, Materials.get_material("sheet", Color(.26, .38, .50)), "boat")
+	_shed(52, 278, .06, 20, 12, 6, brick, "net", 4.0)
 	var colors := [BLUE, RED, ORANGE, GREEN, GREY, SAND]
 	for i in 26:
 		var p := Vector2(-6 + (i % 5) * 7.2, 262 + int(i / 5.0) % 4 * 6.5)
@@ -462,6 +518,23 @@ func _harbor() -> void:
 			_part(_shell(here), yellow, at, Vector3(c.x, 8.5, c.y), Vector3(.6, 19, .6))
 		_part(_shell(here), yellow, at, Vector3(0, 18, 4), Vector3(2, 1.6, 34))
 		_part(_shell(here), steel, at, Vector3(0, 15.6, -1), Vector3(3, 2.6, 3))
+		var by := _shell(here)
+		for c: Array in [[Vector3(-3, 0, -3), Vector3(3, 0, -3)], [Vector3(-3, 0, 3), Vector3(3, 0, 3)]]:
+			_lattice(by, yellow, at, c[0], c[1], 5.0, 17.0, 6.0)
+		for s: float in [-3.0, 3.0]:  # open below, for whoever drives through
+			_lattice(by, yellow, at, Vector3(s, 0, -3), Vector3(s, 0, 3), 5.0, 17.0, 6.0)
+			_part(by, dark_paint, at, Vector3(s, .35, 0), Vector3(.9, .6, 7.4), false)
+		# The machine house has windows; ropes run from it over the arm to a hook.
+		for s: float in [-1.0, 1.0]:
+			_part(by, glass, at, Vector3(s * 1.51, 15.8, -.6), Vector3(.03, 1.1, 1.6), false)
+		_part(by, glass, at, Vector3(0, 15.8, .51), Vector3(2.3, 1.2, .03), false)
+		_part(by, dark_concrete, at, Vector3(0, 16.9, -11.4), Vector3(2.6, 2.6, 2.4), false)
+		by.bar(steel, at * Vector3(-.3, 19.0, 0), at * Vector3(-.3, 19.0, 19.6), .06)
+		for s: float in [-.18, .18]:
+			by.bar(steel, at * Vector3(s, 17.2, 17.5), at * Vector3(s, 9.4, 17.5), .07)
+		_part(by, yellow, at, Vector3(0, 9.1, 17.5), Vector3(.5, .7, .35), false)
+		by.bar(steel, at * Vector3(0, 8.8, 17.5), at * Vector3(0, 8.3, 17.5), .12)
+		by.bar(steel, at * Vector3(0, 8.3, 17.5), at * Vector3(.3, 8.2, 17.5), .10)
 		var end := Vector3(1, 18.8, 2.2)
 		_ladder(at, end, Vector3.RIGHT)
 		_find(at, [Vector3(0, 18.85, 12)])
@@ -475,11 +548,14 @@ func _apart(p: Vector2, _gap: float) -> bool:
 
 
 func _farm() -> void:
-	_shed(-236, 236, .3, 22, 12, 5.5, Materials.get_material("wood", Color(.62, .30, .24), .9), 4.5)
-	_shed(-210, 246, .3, 16, 9, 4.5, wood, 4.0)
-	_house(-226, 200, .3, 10, 7.5, 2, brick)
-	_lookout(-250, 214, 2.6, 11, steel, Vector3.RIGHT)
-	_lookout(-257, 220, 2.6, 11, steel, Vector3.BACK)
+	_shed(-236, 236, .3, 22, 12, 5.5, Materials.get_material("siding", Color(.46, .24, .19)), "barn", 4.5)
+	_shed(-210, 246, .3, 16, 9, 4.5, Materials.get_material("siding", Color(.46, .42, .36)), "farm", 4.0)
+	_house(-226, 200, .3, 10, 7.5, 2, "brick", "kitchen")
+	var tin := Materials.get_material("sheet", Color(.58, .60, .60))
+	_lookout(-250, 214, 2.6, 11, tin, Vector3.RIGHT)
+	_lookout(-257, 220, 2.6, 11, tin, Vector3.BACK)
+	for p: Vector2 in [Vector2(-250, 214), Vector2(-257, 220)]:
+		_bands(p.x, p.y, 2.6, range(1, 11).map(func(i: int) -> float: return i * 1.08), steel, .07)
 	_crates(-218, 224, 6)
 	for i in 14:  # hay
 		var p := Vector2(-190 + (i % 5) * 12, 246 + int(i / 5.0) * 13)
@@ -489,7 +565,7 @@ func _farm() -> void:
 
 
 func _quarry() -> void:
-	_shed(-300, 12, 1.2, 14, 9, 6, Materials.get_material("paint", SAND, 3.0), 4.0)
+	_shed(-300, 12, 1.2, 14, 9, 6, Materials.get_material("sheet", Color(.62, .54, .38)), "quarry", 4.0)
 	var at := _spot(-306, -20, .4)
 	var here := Vector2(-306, -20)
 	_take(here, Vector2(12, 8))
@@ -497,6 +573,29 @@ func _quarry() -> void:
 	for c: Vector2 in [Vector2(-2, -1.6), Vector2(2, -1.6), Vector2(-2, 1.6), Vector2(2, 1.6)]:
 		_part(_shell(here), steel, at, Vector3(c.x, 1.3, c.y), Vector3(.4, 3, .4))
 	_shell(here).ramp(rust, at * Vector3(14, .1, 0), at * Vector3(2, 6, 0), 1.2, .4)
+	# A stone crusher: a hopper on top, a belt with rollers up to it, braced legs, a wheel, and what it last crushed.
+	var by := _shell(here)
+	for s: float in [-1.0, 1.0]:
+		_part(by, rust, at * Transform3D(Basis(Vector3.BACK, s * .42), Vector3(s * 2.75, 7.0, 0)), Vector3.ZERO, Vector3(.12, 1.7, 4.6), false)
+		_part(by, rust, at * Transform3D(Basis(Vector3.RIGHT, s * .42), Vector3(0, 7.0, s * 2.25)), Vector3.ZERO, Vector3(5.6, 1.7, .12), false)
+		by.bar(steel, at * Vector3(14, .25, s * .68), at * Vector3(2, 6.15, s * .68), .16)
+		for i in 9:
+			_part(_detail(here), steel, at, Vector3(13.2 - i * 1.3, .32 + i * .64, s * .72), Vector3(.10, .30, .10), false)
+		_lattice(by, steel, at, Vector3(-2, 0, s * 1.6), Vector3(2, 0, s * 1.6), .1, 2.8, 2.7, .10)
+		by.bar(steel, at * Vector3(8, 0, s * .6), at * Vector3(8, 3.0, s * .6), .16)
+	by.hollow = true
+	by.cylinder(dark_paint, at * Transform3D(Basis(Vector3.RIGHT, PI / 2), Vector3(-.4, 4.4, 2.25)), 1.3, .22, false, 20)
+	by.cylinder(steel, at * Transform3D(Basis(Vector3.RIGHT, PI / 2), Vector3(-.4, 4.4, 2.4)), .22, .4, false, 10)
+	var heap := CylinderMesh.new()
+	heap.top_radius = .15
+	heap.bottom_radius = 2.6
+	heap.height = 1.9
+	heap.radial_segments = 14
+	heap.rings = 1
+	by.mesh(Materials.get_material("gravel", Color(.9, .88, .84), 2.0), heap, at * Transform3D(Basis.IDENTITY, Vector3(-4.6, .8, 0)))
+	by.hollow = false
+	by.shape("dirt", at * Transform3D(Basis.IDENTITY, Vector3(-4.6, .8, 0)), heap.create_convex_shape())
+	_take(Vector2((at * Vector3(-4.6, 0, 0)).x, (at * Vector3(-4.6, 0, 0)).z), Vector2(3, 3))
 	for i in 9:
 		var p := Vector2(-292, -14) + Vector2.from_angle(i * 2.4) * _rng.randf_range(12, 30)
 		if _free(p, 2.0):
@@ -504,7 +603,7 @@ func _quarry() -> void:
 
 
 func _radar() -> void:
-	_house(-137, -156, .4, 9, 7, 1, dark_concrete)
+	_house(-137, -156, .4, 9, 7, 1, "concrete", "office")
 	_tower(-128, -158, 2.2, 10, concrete)
 	var tower := _spot(-128, -158, 0)
 	_shell(Vector2(-128, -158)).cylinder(steel, tower.translated_local(Vector3.UP * 10.6), 1.4, 1.4)
@@ -512,13 +611,16 @@ func _radar() -> void:
 	_ladder(tower, Vector3(1.5, 10, 5.5), Vector3.BACK)
 	_find(tower, [Vector3(-4.2, 10.05, 4.2), Vector3(4.2, 10.05, -4.2)])
 	_rails(tower, _round(5.4, 10), [Vector3(1.5, 10, 5.4)])
-	var ball := SphereMesh.new()
-	ball.radius = 4.6
-	ball.height = 9.2
-	ball.radial_segments = 20
-	ball.rings = 10
 	var up := Transform3D(Basis.IDENTITY, land.on(Vector2(-128, -158)) + Vector3.UP * 15)
-	_shell(Vector2(-128, -158)).mesh(_plaster[0], ball, up)
+	_radome(up, 4.6)
+	for c: Vector2 in [Vector2(-5.1, -5.1), Vector2(5.1, -5.1)]:  # aerials at the corners, with wires to hold them
+		var by := _shell(Vector2(-128, -158))
+		by.bar(steel, tower * Vector3(c.x, 10, c.y), tower * Vector3(c.x, 16.5, c.y), .09)
+		for y: float in [13.6, 14.6, 15.6]:
+			by.bar(steel, tower * Vector3(c.x - .8, y, c.y), tower * Vector3(c.x + .8, y, c.y), .045)
+	for i in 8:  # brackets under the deck
+		var way := Vector3(cos(i * TAU / 8), 0, sin(i * TAU / 8))
+		_shell(Vector2(-128, -158)).bar(concrete, tower * (way * 2.1 + Vector3.UP * 7.4), tower * (way * 4.9 + Vector3.UP * 9.6), .3)
 	var round := SphereShape3D.new()
 	round.radius = 4.6
 	_shell(Vector2(-128, -158)).shape("hard", up, round)
@@ -526,10 +628,45 @@ func _radar() -> void:
 	_crates(-130, -143, 5)
 
 
+## The cover of a radar dish: a ball of flat panels, bolted together along their edges.
+func _radome(at: Transform3D, r: float) -> void:
+	var g := (1.0 + sqrt(5.0)) / 2
+	var p: Array[Vector3] = []
+	for v: Vector3 in [Vector3(-1, g, 0), Vector3(1, g, 0), Vector3(-1, -g, 0), Vector3(1, -g, 0), Vector3(0, -1, g), Vector3(0, 1, g), Vector3(0, -1, -g), Vector3(0, 1, -g), Vector3(g, 0, -1), Vector3(g, 0, 1), Vector3(-g, 0, -1), Vector3(-g, 0, 1)]:
+		p.append(v.normalized())
+	var faces := []
+	for f: Array in [[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8], [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]]:
+		faces.append([p[f[0]], p[f[1]], p[f[2]]])
+	for i in 2:
+		var finer := []
+		for f: Array in faces:
+			var a: Vector3 = (f[0] + f[1]).normalized()
+			var b_: Vector3 = (f[1] + f[2]).normalized()
+			var c: Vector3 = (f[2] + f[0]).normalized()
+			finer.append_array([[f[0], a, c], [a, f[1], b_], [c, b_, f[2]], [a, b_, c]])
+		faces = finer
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var by := _shell(Vector2(at.origin.x, at.origin.z))
+	var seam := Materials.get_material("paint", Color(.52, .54, .54), 2.0)
+	by.casts = false
+	for f: Array in faces:
+		st.set_normal((f[0] + f[1] + f[2]).normalized())
+		for v: Vector3 in [f[0], f[2], f[1]] if (f[1] - f[0]).cross(f[2] - f[0]).dot(f[0]) > 0 else f:
+			st.add_vertex(v * r)
+		for i in 3:
+			var a: Vector3 = f[i]
+			var c: Vector3 = f[(i + 1) % 3]
+			if a.x + a.y * 3.1 + a.z * 7.7 < c.x + c.y * 3.1 + c.z * 7.7:  # each edge belongs to two panels
+				by.bar(seam, at * (a * r), at * (c * r), .07)
+	by.casts = true
+	by.mesh(Materials.get_material("paint", Color(.90, .90, .86), 3.0), st.commit(), at)
+
+
 func _airfield() -> void:
-	_shed(-22, -262, 0, 30, 22, 9, Materials.get_material("paint", Color(.48, .52, .48), 3.0), 14.0)
-	_shed(84, -262, 0, 30, 22, 9, Materials.get_material("paint", Color(.48, .52, .48), 3.0), 14.0)
-	_house(12, -258, 0, 8, 7, 2, _plaster[2])
+	_shed(-22, -262, 0, 30, 22, 9, Materials.get_material("sheet", Color(.44, .50, .44)), "hangar", 14.0)
+	_shed(84, -262, 0, 30, 22, 9, Materials.get_material("sheet", Color(.44, .50, .44)), "hangar", 14.0)
+	_house(12, -258, 0, 8, 7, 2, "harl", "office")
 	_tower(56, -262, 3.0, 13, concrete, 8)
 	var top := _spot(56, -262, 0)
 	var by := _shell(Vector2(56, -262))
@@ -543,6 +680,14 @@ func _airfield() -> void:
 				holes = [[.4, 1.9, .95, 2.3], [2.2, 3.4, 0.0, 2.3], [3.7, 5.2, .95, 2.3]]
 			_side(by, concrete, on, Vector3(-2.8, 0, s * 2.7), Vector3(2.8, 0, s * 2.7), 2.7, holes, .2)
 	_part(by, concrete, top, Vector3(0, 15.85, 0), Vector3(6.4, .3, 6.4))
+	for turn: float in [0.0, PI / 2, PI, -PI / 2]:  # frames round its windows, without the glass
+		var on := top * Transform3D(Basis(Vector3.UP, turn), Vector3.UP * 13)
+		for x: float in [-2.4, -.2, .2, 2.4]:
+			_part(_detail(Vector2(56, -262)), dark_paint, on, Vector3(x, 1.62, 2.82) if turn != 0.0 else Vector3(x * 1.02, 2.45, 2.82), Vector3(.08, 1.4, .06) if turn != 0.0 else Vector3(.08, .3, .06), false)
+		_part(by, dark_paint, on, Vector3(0, 2.55, 2.83), Vector3(5.7, .35, .05), false)
+	by.bar(steel, top * Vector3(-2.7, 16, -2.7), top * Vector3(-2.7, 21.5, -2.7), .08)  # an aerial, and a mast for the windsock
+	for y: float in [18.0, 19.2, 20.4]:
+		by.bar(steel, top * Vector3(-3.3, y, -2.7), top * Vector3(-2.1, y, -2.7), .04)
 	_ladder(top, Vector3(-2, 13, 4.5), Vector3.BACK)
 	_find(top, [Vector3(1.4, 13.05, -1), Vector3(-1.4, 13.05, -.6), Vector3(0, 16.05, .5)])
 	_rails(top, _round(4.4, 13), [Vector3(-2, 13, 4.4)])
@@ -555,24 +700,55 @@ func _airfield() -> void:
 func _fuel() -> void:
 	for i in 6:
 		_lookout(178 + (i % 3) * 15, -96 + int(i / 3.0) * 15, 5.4, 7.5, Materials.get_material("paint", Color(.80, .80, .76), 3.0), Vector3.FORWARD if i < 3 else Vector3.BACK, 28)
+	for i in 6:
+		var p := Vector2(178 + (i % 3) * 15, -96 + int(i / 3.0) * 15)
+		_bands(p.x, p.y, 5.4, [1.9, 3.75, 5.6], Materials.get_material("paint", Color(.62, .62, .58), 3.0), .05, .02)
+		_bands(p.x, p.y, 5.4, [7.35], dark_paint, .22, .06)
+		_bands(p.x, p.y, 5.4, [6.55], Materials.get_material("paint", [RED, BLUE, RED, GREEN, RED, BLUE][i], 3.0), .5, .012)
+		_bands(p.x, p.y, 5.4, [.12], concrete, .5, .25)
 	for z: float in [-104.0, -88.6]:
 		for y: float in [1.4, 1.9]:
 			_part(_shell(Vector2(193, z)), rust, _spot(193, z, 0), Vector3(0, y, 0), Vector3(48, .3, .3))
 		for i in 7:
 			_part(_detail(Vector2(193, z)), steel, _spot(193, z, 0), Vector3(-22 + i * 7.3, .9, 0), Vector3(.2, 2, .8))
-	_house(160, -104, 0, 7, 6, 1, brick)
+	_house(160, -104, 0, 7, 6, 1, "brick", "office")
 	_box_car(214, -112, .4, 0, ORANGE)
 
 
 func _lighthouse() -> void:
-	_tower(338, -52, 3.4, 21, _plaster[0], 24)
+	_tower(338, -52, 3.4, 21, Materials.get_material("harl", Color(1.0, .99, .95)), 24)
+	var red := Materials.get_material("paint", Color(.62, .16, .12), 3.0)
+	_bands(338, -52, 3.4, [7.0, 15.0], red, 3.4, .015, 24)
+	_bands(338, -52, 3.4, [.35], concrete, 1.0, .22, 24)
+	var foot := _spot(338, -52, 0)
+	var by := _shell(Vector2(338, -52))
+	# A door that is shut, narrow windows that wind up the tower, brackets under the gallery, and a dome.
+	_part(by, concrete, foot, Vector3(0, 1.75, 3.42), Vector3(1.9, 2.9, .22), false)
+	_part(by, Materials.get_material("peeling", Color(.20, .34, .30)), foot, Vector3(0, 1.62, 3.50), Vector3(1.25, 2.3, .14), false)
+	for i in 5:
+		var on := foot * Transform3D(Basis(Vector3.UP, i * 1.9), Vector3(0, 4.6 + i * 3.3, 0))
+		_part(by, concrete, on, Vector3(0, 0, 3.40), Vector3(.95, 1.5, .16), false)
+		_part(by, dark_paint, on, Vector3(0, 0, 3.44), Vector3(.60, 1.15, .14), false)
+	for i in 12:
+		var way := Vector3(cos(i * TAU / 12), 0, sin(i * TAU / 12))
+		by.bar(red, foot * (way * 3.3 + Vector3.UP * 19.6), foot * (way * 3.85 + Vector3.UP * 20.8), .16)
+		by.bar(dark_paint, foot * (way * 2.22 + Vector3.UP * 21.2), foot * (way * 2.22 + Vector3.UP * 25.0), .07)
+	_bands(338, -52, 2.2, [22.2, 23.7], dark_paint, .07, .03, 12)
+	var dome := SphereMesh.new()
+	dome.radius = 2.5
+	dome.height = 2.2
+	dome.is_hemisphere = true
+	dome.radial_segments = 20
+	dome.rings = 6
+	by.mesh(red, dome, foot * Transform3D(Basis.IDENTITY, Vector3(0, 25.6, 0)))
+	by.bar(steel, foot * Vector3(0, 27.6, 0), foot * Vector3(0, 29.4, 0), .06)
 	_tower(338, -52, 2.2, 25, glass, 12)
 	_part(_shell(Vector2(338, -52)), dark_paint, _spot(338, -52, 0), Vector3(0, 25.3, 0), Vector3(5.4, .7, 5.4))
 	_part(_shell(Vector2(338, -52)), Materials.get_material("paint", RED, 2.0), _spot(338, -52, 0), Vector3(0, 21, 0), Vector3(8, .5, 8))
 	_ladder(_spot(338, -52, 0), Vector3(-4, 21.25, 0), Vector3.LEFT)
 	_find(_spot(338, -52, 0), [Vector3(0, 21.3, 3.0), Vector3(0, 21.3, -3.0)])
 	_rails(_spot(338, -52, 0), _round(3.9, 21.25), [Vector3(-3.9, 21.25, 0)])
-	_house(326, -34, .5, 8, 6.5, 1, _plaster[0])
+	_house(326, -34, .5, 8, 6.5, 1, "harl", "parlour")
 
 
 func _camp() -> void:
@@ -580,7 +756,7 @@ func _camp() -> void:
 		var a := TAU * i / 10 + .3
 		var p := Vector2(132, 98) + Vector2(cos(a) * 34, sin(a) * 30)
 		if _free(p, 5.5):
-			_house(p.x, p.y, -a + PI / 2, 6.5, 6, 1, wood)
+			_house(p.x, p.y, -a + PI / 2, 6.5, 6, 1, "cabin", "cabin")
 	var at := _spot(132, 98, 0)
 	var here := Vector2(132, 98)
 	_take(here, Vector2(16, 9))
@@ -608,15 +784,23 @@ func _field_walls() -> void:
 func _field_wall(from: Vector2, along: Vector2) -> void:
 	var to := from + along * 4.0
 	var middle := (from + to) / 2
-	if _rng.randf() < .16 or IslandGround.from_places(middle) < 1.25 or land.shore(middle) < 25 or cover.path(middle) < 3.4 or not _free(middle, 3.5):
+	var gap := _rng.randf() < .16
+	if gap or IslandGround.from_places(middle) < 1.25 or land.shore(middle) < 25 or cover.path(middle) < 3.4 or not _free(middle, 3.5):
+		if gap and IslandGround.from_places(middle) > 1.25 and land.shore(middle) > 25 and _free(middle, 5.0) and cover.path(middle) > 3.95:
+			_take(middle, Vector2.ONE * 2.0)
+			_walls.gate(from, to)
 		return
 	var a := land.on(from)
 	var c := land.on(to)
 	var way := (c - a).normalized()
 	var side := way.cross(Vector3.UP).normalized()
 	var on := Transform3D(Basis(way, side.cross(way), side), (a + c) / 2 + Vector3.UP * .4)
-	_walls.stones(on)
-	_shell(middle).solid("hard", on, Vector3(4.05, 1.3, .5))
+	var fallen := _walls.falls()
+	_walls.stones(on, fallen)
+	if fallen:  # what is left of it, and the heap beside it
+		_shell(middle).solid("hard", on.translated_local(Vector3(0, -.38, 0)), Vector3(4.05, .54, .5))
+	else:
+		_shell(middle).solid("hard", on, Vector3(4.05, 1.3, .5))
 
 
 func _boulders() -> void:

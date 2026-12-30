@@ -52,8 +52,12 @@ func _only_joined(all: Array[NavigationMesh], level: Level) -> int:
 		var r := NavigationRegion3D.new()
 		r.navigation_mesh = m
 		add_child(r)
-	for i in 400:
+	# The server joins the squares in the background: wait until it can find a way from the town to the woods.
+	var far: Vector3 = level.names()[1][1]
+	for i in 6000:
 		await get_tree().physics_frame
+		if i > 400 and i % 50 == 0 and not NavigationServer3D.map_get_path(map, level.names()[0][1], far, false).is_empty():
+			break
 	print("%d regions" % NavigationServer3D.map_get_regions(map).size())
 	var town: Vector3 = level.names()[0][1]
 	var ask := NavigationPathQueryParameters3D.new()

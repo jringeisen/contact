@@ -14,6 +14,8 @@ uniform float across = 2048.0;  // pixels
 #include "res://scripts/view/growth.gdshaderinc"
 #include "res://scripts/view/colours.gdshaderinc"
 
+uniform float single = 40.0;  // metres from which fewer pictures of each tree are drawn
+
 varying float hue;
 varying flat float gaps;
 varying flat float gone;
@@ -23,7 +25,7 @@ void vertex() {
 	hue = chance(root.xz);
 #ifdef FURTHER  // several kinds share a mesh: see Growth._far_mesh
 	gaps = UV2.y;
-	vec2 between = vec2(INSTANCE_CUSTOM.y, INSTANCE_CUSTOM.y * 1.2);
+	vec2 between = INSTANCE_CUSTOM.y * fade;  // `fade` is only a share here
 	float bends = INSTANCE_CUSTOM.z;
 #else
 	gaps = airy;
@@ -32,7 +34,15 @@ void vertex() {
 #endif
 	gone = smoothstep(between.x, between.y, distance(eye, root));
 #ifdef FURTHER
-	bool none = gone <= 0.0 || abs(UV2.x - INSTANCE_CUSTOM.x) > 0.5;
+	float faces = fract(UV2.x);
+	vec3 from = eye - root;
+	if (UV2.y > 0.5 && faces < 0.92) {  // of a tree's three crossed pictures one or two are enough from far away: those that face the eye
+		faces *= 3.14159265 / 0.9;
+		vec2 out_ = normalize((MODEL_MATRIX * vec4(cos(faces), 0.0, sin(faces), 0.0)).xz);
+		float turned = abs(dot(out_, from.xz) / max(length(from.xz), 0.1));
+		gone *= mix(1.0, smoothstep(0.70, 0.86, turned), smoothstep(single, single * 1.5, length(from)));
+	}
+	bool none = gone <= 0.0 || abs(floor(UV2.x) - INSTANCE_CUSTOM.x) > 0.5;
 #else
 	bool none = gone >= 1.0;
 #endif
