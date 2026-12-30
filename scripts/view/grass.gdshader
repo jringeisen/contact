@@ -12,7 +12,7 @@ uniform vec4 area;  // the corner of the cover, and its size
 uniform float across = 800.0;
 uniform float step_ = 2.0;
 uniform float reach = 44.0;  // metres to the last of it
-uniform float tall = 1.0;
+uniform float tall = 0.6;  // any higher and it would hide people who lie down, from players only and not with every setting
 
 #include "res://scripts/view/growth.gdshaderinc"
 #include "res://scripts/view/colours.gdshaderinc"
@@ -20,18 +20,23 @@ uniform float tall = 1.0;
 varying vec3 tone;
 varying flat float gone;
 
-float height_at(vec2 p) {
+// The height of the ground, and how it slopes there.
+float height_at(vec2 p, out vec3 up) {
 	vec2 at = (p + across * 0.5) / step_;
 	ivec2 k = ivec2(floor(at));
 	vec2 f = at - vec2(k);
 	float a = texelFetch(heights, k, 0).r;
 	float d = texelFetch(heights, k + ivec2(1, 1), 0).r;
+	vec2 rise;
 	if (f.x > f.y) {
 		float b = texelFetch(heights, k + ivec2(1, 0), 0).r;
-		return a + (b - a) * f.x + (d - b) * f.y;
+		rise = vec2(b - a, d - b);
+	} else {
+		float c = texelFetch(heights, k + ivec2(0, 1), 0).r;
+		rise = vec2(d - c, c - a);
 	}
-	float c = texelFetch(heights, k + ivec2(0, 1), 0).r;
-	return a + (c - a) * f.y + (d - c) * f.x;
+	up = normalize(vec3(-rise.x, step_, -rise.y));
+	return a + dot(rise, f);
 }
 
 void vertex() {
@@ -53,7 +58,8 @@ void vertex() {
 		VERTEX = vec3(0.0, -100.0, 0.0);
 		tone = vec3(0.0);
 	} else {
-		float y = height_at(root);
+		vec3 ground;
+		float y = height_at(root, ground);
 		// Which strip of the sheet: short turf on lawns, tall where nobody mows, dry on the dunes; now and then a weed.
 		float kind = covered.b + (patches.r - 0.5) * 0.5 + (other - 0.5) * 0.25;
 		float size = mix(0.55, 1.0, smoothstep(0.15, 0.6, covered.b)) * mix(0.75, 1.2, fract(luck * 91.7));
@@ -65,7 +71,7 @@ void vertex() {
 		}
 		UV = (UV * vec2(8.0, 4.0) + cell) / vec2(8.0, 4.0);
 		size *= 0.55 + 0.45 * smoothstep(0.1, 0.5, grows - max(luck, 0.0) * 0.5);  // small where little grows
-		VERTEX.xz *= min(1.0, size * 1.15) * (1.0 + 0.5 * smoothstep(12.0, reach, far));
+		VERTEX.xz *= min(1.0, size * 1.15) * 0.82 * (1.0 + 0.5 * smoothstep(12.0, reach, far));
 		VERTEX.y *= size * tall * (1.0 - 0.5 * gone);
 		float high = VERTEX.y;
 		vec3 by = sway(root, high, 0.16 * COLOR.g * size, 0.012 * COLOR.b);
@@ -74,7 +80,6 @@ void vertex() {
 		}
 		VERTEX += by * mat3(MODEL_MATRIX);
 		VERTEX.y += y;
-		vec3 ground = normalize(vec3(height_at(root - vec2(1.0, 0.0)) - height_at(root + vec2(1.0, 0.0)), 2.0, height_at(root - vec2(0.0, 1.0)) - height_at(root + vec2(0.0, 1.0))));
 		NORMAL = ground * mat3(MODEL_MATRIX);
 		tone = mix(vec3(1.0, 0.98, 0.78), vec3(0.74, 0.95, 0.68), smoothstep(0.35, 0.65, patches.r)) * mix(0.8, 1.15, patches.b) * mix(0.82, 1.18, other) * mix(1.05, 1.0, COLOR.g) * (luck < 0.0 ? 1.7 : 1.22);
 	}

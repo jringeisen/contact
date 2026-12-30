@@ -7,32 +7,32 @@ extends Node3D
 ## What can hide someone is there at every distance and with every setting for graphics, and stops the eyes of bots
 ## (`Soldier.LAYER_LEAVES`), though no bullets. Grass and ferns, which come and go, are too low for that.
 
-const CELL := 50.0
+const CELL := 32.0
 const PATH := "res://models/plants/%s.glb"
 const SHEETS := "res://textures/plants/%s.%s"
 ## For each kind of plant: its sheet of pictures, its bark, how far from the eye it turns into the kind for further away,
 ## how far its top moves in the wind, the radius of its trunk, how high that is solid, and the part that hides
 ## someone behind it: [middle, half its size], or none.
 const KINDS := {
-	"pine_a": {"sheet": "pine", "bark": "bark", "near": 58.0, "give": .42, "trunk": .21, "crown": [Vector3(.3, 8.6, 0), Vector3(2.5, 2.2, 2.5)]},
-	"pine_b": {"sheet": "pine", "bark": "bark", "near": 58.0, "give": .38, "trunk": .21, "crown": [Vector3(.3, 7.6, 0), Vector3(2.5, 2.0, 2.5)]},
-	"pine_c": {"sheet": "pine", "bark": "bark", "near": 58.0, "give": .46, "trunk": .21, "crown": [Vector3(.3, 9.4, 0), Vector3(2.4, 2.3, 2.4)]},
-	"fir_a": {"sheet": "fir", "bark": "bark", "near": 58.0, "give": .26, "trunk": .15, "crown": [Vector3(0, 5.0, 0), Vector3(1.5, 2.2, 1.5)]},
-	"fir_b": {"sheet": "fir", "bark": "bark", "near": 58.0, "give": .24, "trunk": .14, "crown": [Vector3(0, 4.6, 0), Vector3(1.2, 2.0, 1.2)]},
-	"fir_c": {"sheet": "fir", "bark": "bark", "near": 58.0, "give": .2, "trunk": .11, "crown": [Vector3(0, 3.6, 0), Vector3(1.1, 1.5, 1.1)]},
-	"fir_young": {"sheet": "fir", "bark": "bark", "near": 45.0, "give": .2, "trunk": 0.0, "crown": [Vector3(0, 1.7, 0), Vector3(1.0, 1.6, 1.0)]},
-	"rowan_a": {"sheet": "rowan", "bark": "rowan_bark", "near": 52.0, "give": .3, "trunk": .15, "crown": [Vector3(0, 5.6, .4), Vector3(2.0, 1.6, 2.2)]},
-	"rowan_b": {"sheet": "rowan", "bark": "rowan_bark", "near": 52.0, "give": .34, "trunk": .15, "crown": [Vector3(.8, 6.2, 0), Vector3(2.1, 1.8, 2.0)]},
-	"rowan_c": {"sheet": "rowan", "bark": "rowan_bark", "near": 52.0, "give": .26, "trunk": .17, "crown": [Vector3(0, 4.7, .4), Vector3(2.1, 1.4, 2.2)]},
-	"thorn_a": {"sheet": "thorn", "bark": "thorn_bark", "near": 45.0, "give": .12, "trunk": .26, "crown": [Vector3(.9, 2.7, 0), Vector3(1.6, .7, 1.4)]},
-	"thorn_b": {"sheet": "thorn", "bark": "thorn_bark", "near": 45.0, "give": .12, "trunk": .26, "crown": [Vector3(1.0, 2.5, 0), Vector3(1.6, .6, 1.3)]},
-	"bush_a": {"sheet": "bush", "bark": "bush_bark", "near": 34.0, "give": .1, "trunk": 0.0, "crown": [Vector3(0, .72, 0), Vector3(.62, .68, .62)]},
-	"bush_b": {"sheet": "bush", "bark": "bush_bark", "near": 34.0, "give": .1, "trunk": 0.0, "crown": [Vector3(0, .6, 0), Vector3(.5, .56, .5)]},
-	"bush_c": {"sheet": "bush", "bark": "bush_bark", "near": 34.0, "give": .08, "trunk": 0.0, "crown": [Vector3(0, .5, 0), Vector3(.45, .46, .45)]},
-	"fern_a": {"sheet": "low", "near": 40.0, "give": .06, "trunk": 0.0, "alone": true},
-	"fern_b": {"sheet": "low", "near": 40.0, "give": .06, "trunk": 0.0, "alone": true},
-	"nettles": {"sheet": "low", "near": 40.0, "give": .08, "trunk": 0.0, "alone": true},
-	"weeds": {"sheet": "low", "near": 32.0, "give": .05, "trunk": 0.0, "alone": true},
+	"pine_a": {"sheet": "pine", "bark": "bark", "near": 36.0, "give": .42, "trunk": .21, "crown": [Vector3(.3, 8.6, 0), Vector3(2.5, 2.2, 2.5)]},
+	"pine_b": {"sheet": "pine", "bark": "bark", "near": 36.0, "give": .38, "trunk": .21, "crown": [Vector3(.3, 7.6, 0), Vector3(2.5, 2.0, 2.5)]},
+	"pine_c": {"sheet": "pine", "bark": "bark", "near": 36.0, "give": .46, "trunk": .21, "crown": [Vector3(.3, 9.4, 0), Vector3(2.4, 2.3, 2.4)]},
+	"fir_a": {"sheet": "fir", "bark": "bark", "near": 36.0, "give": .26, "trunk": .15, "crown": [Vector3(0, 5.0, 0), Vector3(1.5, 2.2, 1.5)]},
+	"fir_b": {"sheet": "fir", "bark": "bark", "near": 36.0, "give": .24, "trunk": .14, "crown": [Vector3(0, 4.6, 0), Vector3(1.2, 2.0, 1.2)]},
+	"fir_c": {"sheet": "fir", "bark": "bark", "near": 36.0, "give": .2, "trunk": .11, "crown": [Vector3(0, 3.6, 0), Vector3(1.1, 1.5, 1.1)]},
+	"fir_young": {"sheet": "fir", "bark": "bark", "near": 30.0, "give": .2, "trunk": 0.0, "crown": [Vector3(0, 1.7, 0), Vector3(1.0, 1.6, 1.0)]},
+	"rowan_a": {"sheet": "rowan", "bark": "rowan_bark", "near": 34.0, "give": .3, "trunk": .15, "crown": [Vector3(0, 5.6, .4), Vector3(2.0, 1.6, 2.2)]},
+	"rowan_b": {"sheet": "rowan", "bark": "rowan_bark", "near": 34.0, "give": .34, "trunk": .15, "crown": [Vector3(.8, 6.2, 0), Vector3(2.1, 1.8, 2.0)]},
+	"rowan_c": {"sheet": "rowan", "bark": "rowan_bark", "near": 34.0, "give": .26, "trunk": .17, "crown": [Vector3(0, 4.7, .4), Vector3(2.1, 1.4, 2.2)]},
+	"thorn_a": {"sheet": "thorn", "bark": "thorn_bark", "near": 30.0, "give": .12, "trunk": .26, "crown": [Vector3(.9, 2.7, 0), Vector3(1.6, .7, 1.4)]},
+	"thorn_b": {"sheet": "thorn", "bark": "thorn_bark", "near": 30.0, "give": .12, "trunk": .26, "crown": [Vector3(1.0, 2.5, 0), Vector3(1.6, .6, 1.3)]},
+	"bush_a": {"sheet": "bush", "bark": "bush_bark", "near": 24.0, "give": .1, "trunk": 0.0, "crown": [Vector3(0, .72, 0), Vector3(.62, .68, .62)]},
+	"bush_b": {"sheet": "bush", "bark": "bush_bark", "near": 24.0, "give": .1, "trunk": 0.0, "crown": [Vector3(0, .6, 0), Vector3(.5, .56, .5)]},
+	"bush_c": {"sheet": "bush", "bark": "bush_bark", "near": 24.0, "give": .08, "trunk": 0.0, "crown": [Vector3(0, .5, 0), Vector3(.45, .46, .45)]},
+	"fern_a": {"sheet": "low", "near": 32.0, "give": .06, "trunk": 0.0, "alone": true, "crown": [Vector3(0, .2, 0), Vector3(.45, .19, .45)]},
+	"fern_b": {"sheet": "low", "near": 32.0, "give": .06, "trunk": 0.0, "alone": true, "crown": [Vector3(0, .2, 0), Vector3(.45, .19, .45)]},
+	"nettles": {"sheet": "low", "near": 32.0, "give": .08, "trunk": 0.0, "alone": true, "crown": [Vector3(0, .2, 0), Vector3(.45, .19, .45)]},
+	"weeds": {"sheet": "low", "near": 26.0, "give": .05, "trunk": 0.0, "alone": true},
 }
 const LOOKS := {  ## of the leaves on each sheet: how bright, how loosely they hang, their fresh and dry tints
 	"pine": [1.5, .012, Color(.80, .95, .72), Color(1.05, 1.02, .70)],
@@ -43,13 +43,15 @@ const LOOKS := {  ## of the leaves on each sheet: how bright, how loosely they h
 	"low": [1.0, .012, Color(.85, 1.0, .75), Color(1.20, 1.05, .75)],
 }
 const BARKS := {"bark": [Color(.72, .74, .74), .55], "rowan_bark": [Color(.9, .9, .88), .5], "thorn_bark": [Color(.62, .62, .62), .7], "bush_bark": [Color(.7, .7, .7), .2]}
+const SHADE_CELL := 20.0
+const SHADE := 44  ## triangles that cast the shadow of a tree's crown
 const PUSHERS := 12
 
 const SQUARE := 8.0  ## metres of grass laid out as one
 const TUFTS := 640  ## in each, close by
 const THIN := [[13.0, 1.0], [22.0, .55], [34.0, .28], [INF, .14]]  ## [metres away, the share of them that is drawn]
-const REACH := [26.0, 38.0, 52.0]  ## metres of grass around the eye for each setting for graphics
-const SHARE := [.45, .75, 1.0]  ## and how much of it
+const REACH := [24.0, 34.0, 50.0]  ## metres of grass around the eye for each setting for graphics
+const SHARE := [.4, .62, 1.0]  ## and how much of it
 
 static var _meshes := {}
 
@@ -63,6 +65,8 @@ var _solid: Callable  ## makes trunks solid: (place, shape)
 var _leaves: StaticBody3D
 var _mats: Array[ShaderMaterial] = []  ## those that give way to people
 var _cache := {}
+var _outlines := {}
+var _shades := {}  ## square -> [places, foot of the plant, how far it gives and how high it is]
 var _grass: ShaderMaterial
 var _squares: Array[MultiMeshInstance3D] = []
 var _beds: Array[MultiMesh] = []
@@ -144,12 +148,87 @@ func finish() -> void:
 				node.visibility_range_begin = maxf(0.0, about.near - r - 4.0)
 			else:
 				node.visibility_range_end = about.near * 1.22 + r + 4.0
-			if about.get("alone", false):
-				node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			if about.trunk <= 0.0 or further:  # no bullet marks on leaves
 				node.add_to_group("overlay")
 			add_child(node)
+		if not about.get("alone", false):
+			for xf: Transform3D in all:
+				_cast(key[0], xf)
+	_finish_shade()
 	_groups.clear()
+
+
+## What casts the shadow of a plant: a few whole triangles in the places of its leaves, and a plain trunk. Leaves with
+## holes cut out of them are far dearer to draw in a shadow. All plants of a small square share one mesh, so that
+## little is drawn for the shadows close by. [places, how far each gives and flutters]
+func _outline(kind: String) -> Array:
+	if _outlines.has(kind):
+		return _outlines[kind]
+	var about: Dictionary = KINDS[kind]
+	var from: Mesh = shape(kind)
+	var leaves := from.surface_get_arrays(from.get_surface_count() - 1)
+	var at: PackedVector3Array = leaves[Mesh.ARRAY_VERTEX]
+	var bend: PackedColorArray = leaves[Mesh.ARRAY_COLOR]
+	var by: PackedInt32Array = leaves[Mesh.ARRAY_INDEX]
+	var many := by.size() / 3
+	var every := maxf(1.0, many / float(SHADE if about.trunk > 0.0 else SHADE / 2))
+	var wide := clampf(sqrt(every * .2), .5, 1.2)  # as much shade in all as the leaves give
+	var places := PackedVector3Array()
+	var gives := PackedFloat32Array()
+	var k := 0.0
+	while int(k) < many:
+		var t := int(k) * 3
+		var middle := (at[by[t]] + at[by[t + 1]] + at[by[t + 2]]) / 3
+		for j in 3:
+			places.append(middle + (at[by[t + j]] - middle) * wide)
+			gives.append(about.give * bend[by[t + j]].g)
+		k += every
+	if about.trunk > 0.0:
+		var top: float = about.crown[0].y
+		for i in 4:
+			var a: Vector3 = Vector3.RIGHT.rotated(Vector3.UP, i * PI / 2) * about.trunk
+			var b: Vector3 = Vector3.RIGHT.rotated(Vector3.UP, (i + 1) * PI / 2) * about.trunk
+			for v: Vector3 in [a, b, Vector3.UP * top]:
+				places.append(v)
+				gives.append(about.give * v.y / top)
+	_outlines[kind] = [places, gives]
+	return _outlines[kind]
+
+
+func _cast(kind: String, xf: Transform3D) -> void:
+	var key := Vector2i((Vector2(xf.origin.x, xf.origin.z) / SHADE_CELL).floor())
+	if not _shades.has(key):
+		_shades[key] = [PackedVector3Array(), PackedVector2Array(), PackedVector2Array()]
+	var outline := _outline(kind)
+	var root := Vector2(xf.origin.x, xf.origin.z)
+	var to: Array = _shades[key]
+	for i in outline[0].size():
+		var p: Vector3 = xf * outline[0][i]
+		to[0].append(p)
+		to[1].append(root)
+		to[2].append(Vector2(outline[1][i], p.y - xf.origin.y))
+
+
+func _finish_shade() -> void:
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://scripts/view/shade.gdshader")
+	for all: Array in _shades.values():
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = all[0]
+		arrays[Mesh.ARRAY_TEX_UV] = all[1]
+		arrays[Mesh.ARRAY_TEX_UV2] = all[2]
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		mesh.surface_set_material(0, m)
+		var node := MeshInstance3D.new()
+		node.mesh = mesh
+		node.name = "Shade"
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		node.add_to_group("overlay")
+		add_child(node)
+	_shades.clear()
 
 
 func _dressed(kind: String, further: bool) -> Mesh:

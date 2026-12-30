@@ -3,9 +3,11 @@ extends Node3D
 ## Run: LEVEL=crash godot --path . --resolution 960x540 res://tests/look.tscn -- <folder> [name=x,y,z>x,y,z[@fov] ...]
 ## Each view goes from the first point towards the second. `plan` looks straight down on everything.
 ## A height that starts with + is above the ground there. QUALITY is the setting for graphics, 0 to 2.
+## PEOPLE="x,z,prone;x,z,crouch;x,z,stand" puts enemies there, to see how well each is hidden.
 ## TICK shows the level as it is at that tick of a round. In a level with a train, TRAIN=<z> puts its front there.
 
 var _level: Level
+var _game: Match
 
 
 func _ready() -> void:
@@ -29,6 +31,8 @@ func _ready() -> void:
 		var to := float(OS.get_environment("TRAIN"))
 		var way := level.train.way(0)
 		level.train.be(level.train.starts(0) + (to * way + level.train.edge) / Train.SPEED * 60.0, 0)
+	for one: String in OS.get_environment("PEOPLE").split(";", false):
+		_person(float(one.get_slice(",", 0)), float(one.get_slice(",", 1)), one.get_slice(",", 2))
 	RenderingServer.render_loop_enabled = true
 	for i in 12:  # reflections are drawn one side a frame
 		await RenderingServer.frame_post_draw
@@ -56,3 +60,23 @@ func _ready() -> void:
 func _point(text: String) -> Vector3:
 	var v := text.split_floats(",")
 	return Vector3(v[0], v[1] + (_level.floor_at(Vector3(v[0], 0, v[2])) if text.get_slice(",", 1).begins_with("+") else 0.0), v[2])
+
+
+func _person(x: float, z: float, how: String) -> void:
+	var effects := Effects.new()
+	add_child(effects)
+	if _game == null:
+		_game = Match.new()
+		_game.level = _level
+		add_child(_game)
+		_game.process_mode = Node.PROCESS_MODE_DISABLED
+	var s := _game.add_soldier("Voss", 1, false)
+	s.spawn(Vector3(x, _level.floor_at(Vector3(x, 0, z)), z), 0.0)
+	s.state.crouch_amount = float(how != "stand")
+	s.state.prone_amount = float(how == "prone")
+	var v := SoldierView.new()
+	v.setup(s, effects, "russia")
+	add_child(v)
+	v.set_process(false)
+	for i in 97:
+		v._process(1 / 60.0)

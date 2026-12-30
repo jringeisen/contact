@@ -72,6 +72,7 @@ void fragment() {
 	vec2 at = place.xz;
 	vec2 dx = dFdx(at);
 	vec2 dy = dFdy(at);
+	bool close = VERTEX.z > -45.0;  // further away nobody sees the bumps
 	vec2 on = (at - area.xy) / area.zw;
 	vec4 covered = vec4(0.0);
 	if (on.x > 0.0 && on.y > 0.0 && on.x < 1.0 && on.y < 1.0) {
@@ -84,7 +85,9 @@ void fragment() {
 	if (covered.a > 0.01) {
 		fine = texture(wear, at / 9.0).rgb;
 		covered.a = smoothstep(0.35, 0.65, covered.a + (patches.b - 0.5) * 0.5);
-		edge += covered.a * ((fine.r - 0.5) * 1.1 + (texture(wear, at / 2.3).b - 0.5) * 0.35);  // the road crumbles at its sides
+		if (abs(edge) < 1.2) {  // the road crumbles at its sides
+			edge += covered.a * ((fine.r - 0.5) * 1.1 + (close ? textureLod(wear, at / 2.3, 1.0).b - 0.5 : 0.0) * 0.35);
+		}
 	}
 	float road = 1.0 - smoothstep(-0.12, 0.12, edge);
 	float yard = smoothstep(0.35, 0.6, known.g + (patches.r - 0.5) * 0.6);
@@ -104,10 +107,12 @@ void fragment() {
 			float worn = smoothstep(-1.3, 0.0, edge) * 0.6 + smoothstep(0.52, 0.75, fine.r) * 0.35;
 			tar = mix(tar, vec3(0.105, 0.092, 0.075) * (0.6 + 0.8 * fine.b), worn * covered.a);
 			tar *= mix(1.0, 0.72 + 0.5 * patches.r, covered.a);
-			vec4 hurt = broken(at, dx, dy);
-			tar *= mix(vec3(1.0), hurt.rgb * 2.0, hurt.a * covered.a * 0.85);
-			pool = covered.a * road * smoothstep(0.66, 0.72, texture(wear, at / 23.0 + 0.37).b) * smoothstep(0.0, 1.0, -edge);
-			bumps = mix(bumps, textureGrad(asphalt_bumps, at / 4.0, dx / 4.0, dy / 4.0).rgb, road * covered.a);
+			if (VERTEX.z > -90.0) {
+				vec4 hurt = broken(at, dx, dy);
+				tar *= mix(vec3(1.0), hurt.rgb * 2.0, hurt.a * covered.a * 0.85);
+			}
+			pool = covered.a * road * smoothstep(0.66, 0.72, textureLod(wear, at / 23.0 + 0.37, 0.0).b) * smoothstep(0.0, 1.0, -edge);
+			if (close) bumps = mix(bumps, textureGrad(asphalt_bumps, at / 4.0, dx / 4.0, dy / 4.0).rgb, road * covered.a);
 		}
 		c += tar * road;
 		left -= road;
@@ -132,9 +137,9 @@ void fragment() {
 	share = covered.a * left * smoothstep(0.35, 0.65, covered.g + (fine.g - 0.5) * 0.35 + (patches.b - 0.5) * 0.2);
 	if (share > 0.01) {
 		vec3 earth = to_linear(textureGrad(mud, at / 2.2, dx / 2.2, dy / 2.2).rgb) * vec3(0.72, 0.60, 0.46);
-		pool = max(pool, share * smoothstep(0.90, 0.97, covered.g) * smoothstep(0.50, 0.60, texture(wear, at / 17.0).b));
+		pool = max(pool, share * smoothstep(0.90, 0.97, covered.g) * smoothstep(0.50, 0.60, textureLod(wear, at / 17.0, 0.0).b));
 		c += earth * share;
-		bumps = mix(bumps, textureGrad(mud_bumps, at / 2.2, dx / 2.2, dy / 2.2).rgb, share);
+		if (close) bumps = mix(bumps, textureGrad(mud_bumps, at / 2.2, dx / 2.2, dy / 2.2).rgb, share);
 		left -= share;
 	}
 	share = covered.a * left * smoothstep(0.30, 0.62, covered.r + (fine.r - 0.5) * 0.5 + (patches.g - 0.5) * 0.3);
@@ -148,7 +153,7 @@ void fragment() {
 		float moss = smoothstep(0.55, 0.70, fine.r) * smoothstep(0.45, 0.6, patches.b);
 		fallen = mix(fallen, vec3(0.075, 0.095, 0.028) * (0.5 + 3.0 * fallen.g), moss * 0.85);
 		c += fallen * share;
-		bumps = mix(bumps, textureGrad(needles_bumps, at / 2.7, dx / 2.7, dy / 2.7).rgb, share);
+		if (close) bumps = mix(bumps, textureGrad(needles_bumps, at / 2.7, dx / 2.7, dy / 2.7).rgb, share);
 		left -= share;
 	}
 	if (left > 0.01) {
@@ -160,7 +165,7 @@ void fragment() {
 			turf = mix(turf, mix(turf, turned, smoothstep(0.42, 0.58, fine.b)) * mix(0.95, 0.74, covered.b), covered.a);
 		}
 		c += turf * tone * left;
-		bumps = mix(bumps, textureGrad(grass_bumps, at / 3.0, dx / 3.0, dy / 3.0).rgb, left);
+		if (close) bumps = mix(bumps, textureGrad(grass_bumps, at / 3.0, dx / 3.0, dy / 3.0).rgb, left);
 	}
 	c *= mix(0.8, 1.15, patches.b);
 	float wet = 1.0 - smoothstep(0.05, 0.45, place.y);  // where the waves reach

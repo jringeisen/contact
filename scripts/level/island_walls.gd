@@ -5,7 +5,7 @@ extends RefCounted
 
 const SIZE := Vector3(4.05, 1.3, .5)
 const KINDS := 4
-const NEAR := 55.0
+const NEAR := 40.0
 
 var _level: Level
 var _walls := {}  ## [kind, square] -> Array of Transform3D
@@ -47,7 +47,8 @@ func finish() -> void:
 	for i in KINDS:
 		near.append(_pile(i))
 	for key: Array in _walls:
-		for further: bool in [false, true]:
+		for part in 3:  # near by, further away, and the shadow of the near one, for which the plain one does
+			var further := part > 0
 			var many := MultiMesh.new()
 			many.transform_format = MultiMesh.TRANSFORM_3D
 			many.mesh = far if further else near[key[0]]
@@ -58,10 +59,11 @@ func finish() -> void:
 			node.multimesh = many
 			node.name = "Walls"
 			node.lod_bias = 100.0
-			if further:
+			if part == 1:
 				node.visibility_range_begin = NEAR
 			else:
 				node.visibility_range_end = NEAR
+				node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if further else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			_level.add_child(node)
 	_gate(Vector2(34.0, 95.0), Vector2(38.2, 95.0))
 	_fence(Vector2(21.0, 71.0), Vector2(29.0, 72.4))
@@ -69,14 +71,18 @@ func finish() -> void:
 
 
 ## A stone: a box with its corners pushed about, shaded as if it were round.
-func _stone(st: SurfaceTool, at: Vector3, size: Vector3, rng: RandomNumberGenerator, turn := Basis.IDENTITY) -> void:
+func _stone(st: SurfaceTool, at: Vector3, size: Vector3, rng: RandomNumberGenerator, turn := Basis.IDENTITY, hidden := -1) -> void:
 	var corner: Array[Vector3] = []
 	for i in 8:
 		var c := Vector3(1 if i & 1 else -1, 1 if i & 2 else -1, 1 if i & 4 else -1)
 		c *= Vector3(rng.randf_range(.72, 1.0), rng.randf_range(.76, 1.0), rng.randf_range(.76, 1.0))
 		corner.append(c * size / 2)
 	var shift := Vector2(rng.randf() * 7, rng.randf() * 7)
-	for f: Array in [[0, 1, 3, 2], [5, 4, 6, 7], [4, 0, 2, 6], [1, 5, 7, 3], [2, 3, 7, 6], [4, 5, 1, 0]]:
+	const FACES := [[0, 1, 3, 2], [5, 4, 6, 7], [4, 0, 2, 6], [1, 5, 7, 3], [2, 3, 7, 6], [4, 5, 1, 0]]
+	for k in 6:
+		if k == hidden:
+			continue
+		var f: Array = FACES[k]
 		var a := corner[f[0]]
 		var u := (corner[f[1]] - a).normalized()
 		var n := (corner[f[2]] - a).cross(corner[f[1]] - a).normalized()
@@ -108,7 +114,7 @@ func _pile(kind: int) -> ArrayMesh:
 				var long := minf(rng.randf_range(.17, .52), SIZE.x / 2 + .05 - x)
 				var deep := rng.randf_range(.24, .32)
 				var out := lerpf(.25, .215, (y + .65) / 1.3) + rng.randf_range(-.02, .025)
-				_stone(st, Vector3(x + long / 2, y + high / 2, side * (out - deep / 2)), Vector3(long * 1.09, high * 1.13, deep), rng, Basis(Vector3.BACK, rng.randf_range(-.06, .06)))
+				_stone(st, Vector3(x + long / 2, y + high / 2, side * (out - deep / 2)), Vector3(long * 1.09, high * 1.13, deep), rng, Basis(Vector3.BACK, rng.randf_range(-.06, .06)), 0 if side > 0 else 1)
 				x += long
 		y += high
 	var x := -SIZE.x / 2

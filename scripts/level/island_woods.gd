@@ -121,7 +121,7 @@ func build(houses: Array) -> void:
 	for i in 5200:
 		var p := _some()
 		var inside := thick(p)
-		if made < 430 and inside > .12 + _rng.randf() * .8 and _free(p, 3.4, 1.7) and _gap(p) > lerpf(3.6, WIDE, inside):
+		if made < 300 and inside > .12 + _rng.randf() * .8 and _free(p, 3.4, 1.7) and _gap(p) > lerpf(3.6, WIDE, inside):
 			_tree(p, inside)
 			made += 1
 	_undergrowth()

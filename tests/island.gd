@@ -1,7 +1,8 @@
 extends Node3D
 ## Gannet Island: how long it takes to build, whether its places and roads can be walked, houses entered and
 ## climbed, windows jumped out of, towers climbed, and whether the sea stops people. Run: godot --headless --fixed-fps 60 --path . res://tests/island.tscn
-## With `-- climb` it does the windows and towers instead of the roads and stairs.
+## With `-- climb` it does the windows and towers instead of the roads and stairs, and with `-- plants` whether bushes
+## hide people the same for everyone, what the ground is, and whether people and jeeps get along its paths.
 
 ## Runs from one point to the next, sprinting.
 class Walker extends RefCounted:
@@ -150,11 +151,91 @@ func _ready() -> void:
 
 	if "climb" in OS.get_cmdline_user_args():
 		await _climbing()
+	elif "plants" in OS.get_cmdline_user_args():
+		await _plants()
 	else:
 		await _walking()
 	check(game.rescues == 0, "nobody fell out of the island (%d)" % game.rescues)
 	print("%d failures" % fails)
 	get_tree().quit(1 if fails else 0)
+
+
+func _plants() -> void:
+	var land: IslandGround = level.land
+	var growth: Growth = level.growth
+	var space := get_world_3d().direct_space_state
+	# Someone crouching behind a bush, looked at from further away and from next to it.
+	var hidden := 0
+	var near := 0
+	var tried := 0
+	var done := {}
+	for all: Array in growth._bushes.values():
+		for b: Array in all:
+			if done.has(b[0]) or b[1] < .85 or tried >= 60:
+				continue
+			done[b[0]] = true
+			for way: Vector3 in [Vector3.RIGHT, Vector3.BACK, Vector3.LEFT, Vector3.FORWARD]:
+				var at := land.on(Vector2(b[0].x, b[0].z)) + Vector3.UP * .55
+				var eye := at + way * 14.0
+				eye.y = land.height(Vector2(eye.x, eye.z)) + 1.2
+				var behind: Vector3 = at - way * (b[1] + .1)
+				if not game.clear(eye, behind) or not game.clear(eye, at):
+					continue
+				tried += 1
+				hidden += int(not game.sees(eye, behind))
+				near += int(game.sees(at + way * 1.2, behind))
+				break
+	check(tried > 20 and hidden >= tried * .9, "%d of %d people crouching behind a bush are hidden from bots, and no bullet is stopped" % [hidden, tried])
+	check(near == tried, "from next to it %d of %d are seen" % [near, tried])
+	# With every setting for graphics the same plants stand there, but for grass too low to hide in.
+	var drawn := []
+	for q in 3:
+		growth.scale_to(q)
+		await _ticks(2)
+		var n := 0
+		for m: Node in growth.get_children():
+			if m.get_meta("prop", "") == "plant":
+				n += m.multimesh.instance_count if m.visible else 0
+		drawn.append(n)
+	check(drawn[0] > 0 and drawn[0] == drawn[1] and drawn[1] == drawn[2], "as many plants with Low, Medium and High graphics %s" % [drawn])
+	var tall := {"grass": Growth.shape("grass_meadow").get_aabb().end.y * 1.2 * .6}  # as in grass.gdshader
+	for kind: String in Growth.KINDS:
+		if not Growth.KINDS[kind].has("crown"):
+			tall[kind] = Growth.shape(kind).get_aabb().end.y
+	check(tall.values().max() < Soldier.PRONE_EYE * .75, "what bots see through is too low to hide in %s" % [tall])
+	# What the ground is.
+	var found := {}
+	for x in range(-70, 86, 2):
+		for z in range(62, 176, 2):
+			var kind: String = Sfx.earth("dirt", land.on(Vector2(x, z)))
+			found[kind] = found.get(kind, 0) + 1
+	check(found.has_all(["grass", "leaves", "mud", "gravel", "hard"]), "the ground is of many kinds %s" % [found])
+	check(Sfx.earth("dirt", land.on(Vector2(-200, 200))) == "dirt" and Sfx.earth("wood", land.on(Vector2(-37, 92))) == "wood", "elsewhere it is dirt, and wood stays wood")
+	# People along every footpath, both ways round the bends, and a jeep's width along the track.
+	var walkers := {}
+	for i in level.cover._paths.size():
+		walkers[i] = walker(level.cover._paths[i], INF, 1.2)
+	for t in 60 * 60:
+		await get_tree().physics_frame
+		if walkers.values().all(func(w: Walker) -> bool: return w.i >= w.way.size()):
+			break
+	var bad := []
+	for i: int in walkers:
+		if walkers[i].i < walkers[i].way.size() or walkers[i].stuck:
+			bad.append([i, walkers[i].me.global_position.snappedf(.1), walkers[i].stuck])
+	check(bad.is_empty(), "every footpath and the track can be walked %s" % [bad])
+	bad = []
+	var track: PackedVector2Array = level.cover._paths[-1]
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = BoxShape3D.new()
+	q.shape.size = Vector3(1.8, 1.0, 3.4)
+	q.collision_mask = Soldier.LAYER_WORLD
+	for i in track.size() - 1:
+		var way := (track[i + 1] - track[i]).normalized()
+		q.transform = Transform3D(Basis(Vector3.UP, atan2(-way.x, -way.y)), land.on(track[i]) + Vector3.UP * 1.1)
+		for hit in space.intersect_shape(q, 4):
+			bad.append([track[i], hit.collider.name, hit.collider.get_meta("surface", "")])
+	check(bad.is_empty(), "a jeep fits along the track %s" % [bad])
 
 
 func _walking() -> void:
