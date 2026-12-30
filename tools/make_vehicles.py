@@ -1,8 +1,9 @@
 """Makes the vehicles of Closing Ground in models/vehicles/ from two downloaded models (see CREDITS.md):
-jeep: "Willys Jeep US Army" by SpatialNeglect, slimmed down, without its machine gun, its many pictures packed into two.
+jeep: "Willys Jeep US Army" by SpatialNeglect, slimmed down, without its machine gun, its many pictures packed into two,
+and cut into the parts that a crash can bend or tear off.
 transport: "Blackhawk helicopter" by Tankboi2468, both doors slid open, and painted here, as it comes without pictures.
 Each part is a mesh with its own origin; lengths are metres, pointing along -z. Where things are on them is printed.
-Run: NODE_MODULES=<folder with meshoptimizer> python3 tools/make_vehicles.py <jeep.glb> <helicopter.glb>
+Run: NODE_MODULES=<folder with meshoptimizer> python3 tools/make_vehicles.py <jeep.glb> [helicopter.glb]
 (needs numpy, scipy and Pillow), then: godot --headless --import"""
 import io
 import json
@@ -96,6 +97,33 @@ def thin(jobs):
         return out
 
 
+def fine(p, most):
+    """Cuts every edge longer than `most` in two until none is left, so that a dent has corners to move."""
+    P, N, U, I = p
+    while True:
+        E = np.sort(np.stack([I, np.roll(I, -1, 1)], 2).reshape(-1, 2), 1)
+        E, at = np.unique(E, axis=0, return_inverse=True)
+        long = np.linalg.norm(P[E[:, 0]] - P[E[:, 1]], axis=1) > most
+        if not long.any():
+            return [P, N, U, I]
+        mid = np.where(long, len(P) + np.cumsum(long) - 1, -1)[at.ravel()].reshape(-1, 3)
+        a, b = E[long].T
+        n = N[a] + N[b]
+        P, N, U = np.vstack([P, (P[a] + P[b]) / 2]), np.vstack([N, n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)]), np.vstack([U, (U[a] + U[b]) / 2])
+        out = []
+        for t, m in zip(I.tolist(), mid.tolist()):
+            cut = [k for k in range(3) if m[k] >= 0]
+            if len(cut) == 0:
+                out.append(t)
+            elif len(cut) == 3:
+                out += [[t[0], m[0], m[2]], [m[0], t[1], m[1]], [m[2], m[1], t[2]], m]
+            else:  # turned so that the edges cut are the first, or the first and second
+                k = cut[0] if len(cut) == 1 or cut == [0, 1] or cut == [1, 2] else 2
+                t, m = t[k:] + t[:k], m[k:] + m[:k]
+                out += [[t[0], m[0], t[2]], [m[0], t[1], t[2]]] if len(cut) == 1 else [[m[0], t[1], m[1]], [t[0], m[0], m[1]], [t[0], m[1], t[2]]]
+        I = np.array(out, np.int64)
+
+
 def write(path, meshes):
     """meshes: {name: {material: part}}"""
     g = {"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": []}], "nodes": [], "meshes": [], "materials": [], "accessors": [], "bufferViews": [], "buffers": []}
@@ -151,7 +179,7 @@ def jeep(path):
     g = Glb(path)
     rows = {}
     for name, m, P, N, U, I in g.parts():
-        if m in (1, 7, 8, 6, 4, 11):  # spent cases, the machine gun and its post, the glass, and a mirror's face
+        if m in (1, 7, 8, 6, 11):  # spent cases, the machine gun and its post, and a mirror's face
             continue
         # Theirs points along +x.
         P = np.stack([P[:, 2], P[:, 1] + TYRE, -(P[:, 0] - MIDDLE)], 1) * SCALE
@@ -213,15 +241,43 @@ def jeep(path):
         pbr = mats[m]["pbrMetallicRoughness"]
         picture(g.image(pbr["baseColorTexture"]["index"]).resize((across, across), Image.LANCZOS), name, "colour")
         picture(arms(g.image(pbr["metallicRoughnessTexture"]["index"]).resize((across // 2, across // 2), Image.LANCZOS)), name, "arm")
-    tools = joined([packed(m, p) for m in (15, 16) for _, p in rows[m]])
-    small = joined([packed(m, p) for m in (3, 5, 10, 9, 0) for _, p in rows[m]])
-    body, seats, glass, tools, small, wheel, steer = thin([(joined([p for _, p in rows[14]]), 9000), (packed(12, rows[12][0][1]), 3200),
-        (packed(13, rows[13][0][1]), 600), (tools, 700), (small, 900), (wheel, 2600), (packed(12, steer), 420)])
-    last = [wheel[0][:, [0, 1, 2]], wheel[1], wheel[2], wheel[3]]
+    def of(*ms):
+        return joined([packed(m, p) for m in ms for _, p in rows[m]])
+
+    # Cut into what can come off. In a crash each keeps its place on the jeep, so all are in the jeep's own space.
+    shell = joined([p for _, p in rows[14]])
+    x, y, z = shell[0][shell[3]].mean(1).T
+    cut = np.full(len(x), "body", object)
+    cut[(z < -1.60) & (y < .75)] = "bumper"
+    cut[(z > -1.485) & (z < -.52) & (y > 1.03)] = "hood"
+    wing = (z < -.70) & (z > -1.60) & (y < .93) & (np.abs(x) > .545)
+    cut[wing & (x < 0)] = "fender_l"
+    cut[wing & (x > 0)] = "fender_r"
+    goals = {"body": 6400, "bumper": 260, "hood": 700, "fender_l": 800, "fender_r": 800}
+    lamps = of(10, 3)
+    lx, _, lz = lamps[0][lamps[3]].mean(1).T
+    lights = of(5, 3)
+    rz = lights[0][lights[3]].mean(1)[:, 2]
+    jobs = [(only(shell, cut == n), goal) for n, goal in goals.items()]
+    jobs += [(packed(12, rows[12][0][1]), 3200), (packed(13, rows[13][0][1]), 600), (of(15, 16), 700), (of(9), 300), (wheel, 2600), (packed(12, steer), 420), (of(0), 300)]
+    jobs += [(only(lamps, (lx < 0) & (lz < 0)), 160), (only(lamps, (lx > 0) & (lz < 0)), 160)]
+    done = thin(jobs)
+    skin = {n: fine(p, {"body": .24, "hood": .14}.get(n, .18)) for n, p in zip(goals, done)}
+    seats, screen, tools, under, wheel, steer, winch, lamp_l, lamp_r = done[len(goals):]
     turn = np.array([[0, 0, 1], [0, 1, 0], [-1, 0, 0]], float)  # the spare lies against the back
-    last = [last[0] @ turn.T + mids[spare], last[1] @ turn.T, last[2], last[3]]
-    write(os.path.join(OUT, "jeep.glb"), {"body": {"jeep_body": body, "jeep_things": joined([seats, glass, tools, small]), "jeep_wheel": last},
-        "wheel": {"jeep_wheel": wheel}, "steer": {"jeep_things": steer}})
+    last = [wheel[0] @ turn.T + mids[spare], wheel[1] @ turn.T, wheel[2], wheel[3]]
+    # The panes, with a picture of cracks to come: one unit is a metre.
+    pane = fine(joined([p for _, p in rows[4]]), .12)
+    pane[2] = np.stack([pane[0][:, 0], pane[0][:, 2]], 1)
+    out = {"body": {"jeep_body": skin["body"], "jeep_things": joined([seats, under, only(lights, rz > 0)])},
+        "hood": {"jeep_body": skin["hood"]}, "bumper": {"jeep_body": skin["bumper"], "jeep_things": winch},
+        "fender_l": {"jeep_body": skin["fender_l"]}, "fender_r": {"jeep_body": skin["fender_r"]},
+        "screen": {"jeep_things": fine(screen, .34)}, "glass": {"jeep_glass": pane}, "lamp_l": {"jeep_things": lamp_l}, "lamp_r": {"jeep_things": lamp_r},
+        "tools": {"jeep_things": tools}, "spare": {"jeep_wheel": last}, "wheel": {"jeep_wheel": wheel}, "steer": {"jeep_things": steer}}
+    for n, by in out.items():
+        v = np.vstack([q[0] for q in by.values()])
+        print("  %-9s" % n, v.min(0).round(2), v.max(0).round(2))
+    write(os.path.join(OUT, "jeep.glb"), out)
 
 
 def arms(im):
@@ -374,4 +430,5 @@ def paint():
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     jeep(sys.argv[1])
-    hawk(sys.argv[2])
+    if len(sys.argv) > 2:
+        hawk(sys.argv[2])

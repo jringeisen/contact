@@ -96,6 +96,9 @@ var _tipped := 0.0  ## shotgun rolled over for loading
 var _reload_left := 0.0
 var _fresh := true  ## another gun has just come up, so there is no pose to fade from
 var watched: Soldier  ## who the view goes with once the player is out of the round, in Closing Ground
+var _jolt := 0.0  ## of a crash, 1 the hardest
+var _jolted := 1.0  ## seconds since
+var _jolt_way := Vector3.ZERO  ## which way it throws the view, as the camera sees it
 var _out := 0.0  ## seconds since they died
 var _chase := Vector3.INF  ## where the camera behind a car or someone else is
 var _reload_at := 0.0  ## progress on the last frame, to time the sounds
@@ -185,6 +188,7 @@ func on_killed(victim: Soldier, killer: Soldier, headshot: bool, how: String) ->
 func _fall(eye: Vector3) -> void:
 	var st := soldier.state
 	_fallen = Ragdoll.new()
+	_fallen.own = true
 	add_child(_fallen)
 	_fallen.start(Ragdoll.standing(soldier.get_global_transform_interpolated().origin, st.yaw, st.crouch_amount, soldier.lie() if soldier.lying() else Vector3.ZERO), soldier.velocity)
 	var head := _fallen.at("head")
@@ -198,6 +202,27 @@ func _fall(eye: Vector3) -> void:
 ## A blast this many metres away shakes the view.
 func blast(distance: float) -> void:
 	_shake = minf(1.0, _shake + clampf(1.3 - distance / 16.0, 0, 1))
+
+
+## A crash, 0 to 1, that the car or the person was thrown by that way.
+func crash(strength: float, way: Vector3) -> void:
+	if strength < _jolt * (1.0 - _jolted / Tuning.crash().shake_time):
+		return
+	_jolt = strength
+	_jolted = 0.0
+	_jolt_way = camera.global_basis.inverse() * way.normalized()
+
+
+## Shifts and rolls the camera for a moment after a crash. It never turns the line of fire.
+func _show_jolt(delta: float) -> void:
+	var t := Tuning.crash()
+	_jolted += delta
+	if _jolted >= t.shake_time:
+		return
+	var left := pow(1.0 - _jolted / t.shake_time, 2) * _jolt
+	var swing := cos(_jolted * 34.0)
+	camera.position += (_jolt_way * swing + Vector3(sin(_time * 83), cos(_time * 71), 0) * .35) * t.shake * left
+	camera.rotation.z += deg_to_rad(t.shake_tilt) * left * swing * (1.0 if _jolt_way.x > 0.0 else -1.0)
 
 
 func _set_layer(n: Node) -> void:
@@ -383,6 +408,7 @@ func _process(delta: float) -> void:
 	camera.position = Vector3(sin(_time * 39 + 1), sin(_time * 47), 0) * .008 * _shake * (1 - aim)
 	camera.position += Vector3(-.012 * absf(_heave), -.010 * maxf(0, -_heave), .022 * _heave) * Tuning.feedback().poses
 	camera.rotation = Vector3(0, 0, sin(_bob) * .0035 * _bob_amount + _tilt + sin(_time * 31) * .008 * _shake + _roll)
+	_show_jolt(delta)
 
 	if not st.alive:
 		if _fallen == null:
@@ -464,6 +490,7 @@ func _go_along(delta: float) -> bool:
 		wide = 1.0 + clampf(c.speed() / 23.0, 0, 1) * .12
 		_follow_from(at + Vector3.UP * 1.45, 6.0, .85, delta)
 		camera.position = Vector3(sin(_time * 39 + 1), sin(_time * 47), 0) * (.02 * _shake + .0012 * c.speed() / 23.0)
+		_show_jolt(delta)
 	else:
 		var fast := clampf(soldier.velocity.length() / 60.0, 0, 1)
 		var shiver := .012 * fast * fast if st.move == PlayerState.Move.FALL else .004 if st.move == PlayerState.Move.RIDE else .002

@@ -27,7 +27,7 @@ extends Resource
 ## Seconds until someone knocked down can move again.
 @export_range(.2, 5, .1) var knock_time := 1.5
 ## Share of the jeep's speed that a person knocked down takes on.
-@export_range(0, 1.5, .05) var knock_push := .65
+@export_range(0, 1.5, .05) var knock_push := 1.05
 ## Share of its speed the jeep loses for each person hit hard.
 @export_range(0, .5, .01) var person_slows := .07
 ## Damage to the jeep for each m/s, where they hit it.
@@ -35,7 +35,7 @@ extends Resource
 
 @export_group("Bodies")
 ## Share of the jeep's speed that a body takes on where it was struck.
-@export_range(0, 2, .05) var body_push := 1.0
+@export_range(0, 2, .05) var body_push := 1.12
 ## Upwards, as a share of the same.
 @export_range(0, 1, .02) var body_lift := .16
 ## Bodies on the ground at once; then the oldest goes.

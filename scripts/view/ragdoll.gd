@@ -20,7 +20,7 @@ const PARTS := {
 	"upper_arm": [2.6, "rod", Vector2(.052, .30), Vector3(0, -.15, 0)],
 	"forearm": [2.2, "rod", Vector2(.045, .34), Vector3(0, -.17, 0)],
 }
-const LIMP := {"shot": .30, "head": .04, "melee": .22, "grenade": .06}  ## seconds the legs still hold
+const LIMP := {"shot": .30, "head": .04, "melee": .22, "grenade": .06, "car": .03}  ## seconds the legs still hold
 
 const STAGGER_RATE := 2.0  ## how fast a recording is shown until they drop, so that nobody dead stands about
 const DROP_RATE := 1.25  ## and from then on
@@ -28,6 +28,9 @@ const TOO_FAST := 3.0  ## m/s; someone running is thrown forward instead
 
 var bodies := {}  ## part, with _l or _r -> RigidBody3D
 var time := 0.0
+var put_away := false  ## taken off the level, to spare the computer; there is nothing left to show
+var own := false  ## the player's own, which is never put away
+var bumped := 0.0  ## seconds until a car is felt to drive over it again
 var acting := ""  ## the recording that moves it, until it goes limp
 
 var _at := 0.0  ## seconds into that
@@ -49,6 +52,8 @@ var _second_knee := randf_range(.04, .22)  ## how much later the other does
 var _side := 0.0  ## and to which side of itself
 var _first_knee := 0  ## the leg that gives way first
 
+static var lying: Array[Ragdoll] = []  ## every one there is, the oldest first
+
 
 ## `from` is where each part of the body is, `speed` how fast it was going.
 func start(from: Dictionary, speed: Vector3) -> void:
@@ -56,6 +61,7 @@ func start(from: Dictionary, speed: Vector3) -> void:
 	top_level = true
 	global_transform = Transform3D.IDENTITY
 	_first_knee = randi() % 2
+	lying.append(self)
 	for part: String in from:
 		var spec: Array = PARTS[part.trim_suffix("_l").trim_suffix("_r")]
 		var b := RigidBody3D.new()
@@ -171,6 +177,21 @@ func hit(push: Vector3, how: String, blast: Vector3) -> void:
 			for part: String in bodies:
 				bodies[part].linear_velocity += turn.cross(bodies[part].global_position - middle)
 				bodies[part].angular_velocity += turn
+		"car":  # what the hood and the bumper meet takes on the speed of the car, and the rest is dragged after it
+			var t := Tuning.crash()
+			_slack = minf(_slack, .25)
+			var full := push * t.body_push
+			var rise := clampf(push.length() * t.body_lift, 0.0, 4.5)
+			for part: String in bodies:
+				var b: RigidBody3D = bodies[part]
+				var above := b.global_position.y - blast.y
+				var share := lerpf(1.0, .45, smoothstep(.15, .85, above))
+				b.linear_velocity = b.linear_velocity.lerp(full, share) + Vector3.UP * rise * lerpf(1.0, .55, share)
+			var over := Vector3.UP.cross(_way) * -clampf(push.length() * .22, 0.0, 4.0)  # the head goes back over the hood
+			for part: String in bodies:
+				bodies[part].angular_velocity += over + Vector3(0, randf_range(-2, 2), 0)
+			# Struck at one point, so that whoever is met by a corner is spun aside.
+			bodies.pelvis.apply_impulse(push * bodies.pelvis.mass * .15, (blast - bodies.pelvis.global_position).limit_length(.35))
 		"head":
 			bodies.head.linear_velocity += push * 1.5
 			bodies.torso.linear_velocity += push * .35
@@ -185,7 +206,7 @@ func hit(push: Vector3, how: String, blast: Vector3) -> void:
 ## once limp.
 func _act(push: Vector3, how: String) -> bool:
 	var speed: Vector3 = bodies.torso.linear_velocity
-	if not _stood or time > .1 or how == "grenade" or _way == Vector3.ZERO or speed.length() > TOO_FAST or not Motions.on():
+	if not _stood or time > .1 or how in ["grenade", "car"] or _way == Vector3.ZERO or speed.length() > TOO_FAST or not Motions.on():
 		return false
 	acting = Motions.death(_stand.basis.inverse() * push, how == "head", _crouched, _lay)
 	if acting == "":
@@ -254,8 +275,37 @@ func _go_limp() -> void:
 		l[2] = ((l[0] as RigidBody3D).basis.inverse() * (l[1] as RigidBody3D).basis).get_rotation_quaternion()
 
 
+## Takes the oldest bodies away when there are too many, or after some time: at once if nobody is looking.
+func _tidy() -> void:
+	var t := Tuning.crash()
+	var after := 0
+	for r in lying:
+		after += int(not r.own)
+	var late := time - t.body_time
+	if lying.find(self) < after - int(t.most_bodies):
+		late = maxf(late, time - 4.0)
+	if late <= 0.0:
+		return
+	var eye := get_viewport().get_camera_3d()
+	var to: Vector3 = bodies.pelvis.global_position - eye.global_position if eye else Vector3.INF
+	if late > 10.0 or eye == null or to.length() > 60.0 or to.normalized().dot(-eye.global_basis.z) < .3:
+		put_away = true
+		lying.erase(self)
+		set_physics_process(false)
+		for c in get_children():
+			if c is RigidBody3D:
+				c.freeze = true
+				c.collision_layer = 0
+				c.collision_mask = 0
+
+
 func _physics_process(delta: float) -> void:
 	time += delta
+	bumped -= delta
+	if not own and Engine.get_physics_frames() % 30 == 0:
+		_tidy()
+		if put_away:
+			return
 	if acting:
 		_follow(delta)
 		return
@@ -349,6 +399,12 @@ static func blow(victim: Soldier, killer: Soldier, headshot: bool, how: String) 
 	if how == "train" and train:
 		var ahead := train.way_at(victim.game.now())
 		return [(ahead + Vector3.UP * .25 + Vector3.RIGHT * signf(victim.global_position.x - train.x) * .35).normalized() * 6.5, "grenade", chest - ahead]
+	var ram: Impact = victim.game.last_ram
+	if how == "car" and ram and ram.victim == victim.state.id:
+		# Off to the side they were struck on: onto the hood from its middle, away from it at a corner.
+		var side := ram.velocity.cross(Vector3.UP).normalized() * clampf(ram.local.x / Car.HALF.x, -1, 1)
+		var push_ := ram.velocity if ram.zone in [Impact.Zone.FRONT, Impact.Zone.REAR] else -ram.normal * ram.into
+		return [push_ + side * push_.length() * .28 * float(ram.zone == Impact.Zone.FRONT), "car", ram.at]
 	var push := chest - killer.eye()
 	push.y *= .4
 	push = push.normalized() if killer != victim and push.length() > .1 else Vector3.ZERO
@@ -395,5 +451,6 @@ static func standing(feet: Vector3, yaw: float, crouch: float, lay := Vector3.ZE
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE:
+		lying.erase(self)
 		for j in _joints:
 			PhysicsServer3D.free_rid(j)
