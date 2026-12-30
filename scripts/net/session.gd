@@ -41,6 +41,7 @@ var _round := 0
 var _info := {}
 var _match: Match
 var _replica: Replica
+var _settled := false  ## a round has been going for a while, so nobody is still building its level
 
 
 static func version() -> String:
@@ -419,6 +420,15 @@ func _tell_all(what: Array) -> void:
 			_tell(peer, what)
 
 
+## How long someone may be silent before they count as gone. While a level is built, a computer answers nothing for
+## some seconds, and an old one for longer.
+func _wait_for(peer: ENetPacketPeer) -> void:
+	if _settled:
+		peer.set_timeout(32, 4000, 8000)
+	else:
+		peer.set_timeout(32, 15000, 30000)
+
+
 func _physics_process(delta: float) -> void:
 	if _net == null:
 		return
@@ -427,12 +437,19 @@ func _physics_process(delta: float) -> void:
 		if _waited > PATIENCE:
 			_give_up("No answer. Check the code, and that the host's game is still open.")
 			return
+	var game_on: Match = _match if hosting else _replica
+	var settled := game_on != null and game_on.tick > 600
+	if settled != _settled:
+		_settled = settled
+		for peer: ENetPacketPeer in (_people.keys() if hosting else [_host]):
+			if peer:
+				_wait_for(peer)
 	for i in 500:  # everything that has arrived, within reason
 		var news := _net.service(0)
 		var peer: ENetPacketPeer = news[1]
 		match news[0]:
 			ENetConnection.EVENT_CONNECT:
-				peer.set_timeout(32, 4000, 8000)
+				_wait_for(peer)
 				if hosting:
 					_people[peer] = {"name": "", "team": 1, "loadout": [], "seat": -1, "brain": null, "age": 0.0, "known": false, "ready": false, "brought": Operation.allowed_brought(null)}
 				else:

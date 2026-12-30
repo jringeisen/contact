@@ -87,7 +87,6 @@ func _init(level: Level, solid: Callable) -> void:
 	_leaves.name = "Leaves"
 	_leaves.collision_layer = Soldier.LAYER_LEAVES
 	_leaves.collision_mask = 0
-	add_child(_leaves)
 
 
 static func shape(kind: String) -> Mesh:
@@ -156,6 +155,7 @@ func finish() -> void:
 			for xf: Transform3D in all:
 				_cast(key[0], xf)
 	_finish_shade()
+	add_child(_leaves)  # only now: a body in the world is made anew for every shape that it gets
 	_groups.clear()
 
 

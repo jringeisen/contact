@@ -193,6 +193,7 @@ The large map (800 m across) for Closing Ground, below. It can also be walked ro
 - Leaves with holes cut out are dear in shadows: they were half of a whole picture's cost. So plants cast none. `Growth._outline` makes a few whole triangles for each that do, and the plants of a square share one mesh of them.
 - Grass is the same few squares of tufts laid round the eye again and again. In the vertex shader each tuft reads the height of the ground and what grows there.
 - One wind moves everything: the global shader values `gusts` and `eye`, and `Growth.gust` for what is heard. Whatever is in the group `pushes` (soldiers, cars) bends what is near it aside, `washes` (helicopters) does so from above, and `Growth.blow` for a blast.
+- The body with all their shapes joins the world last: one that is already there is made anew for every shape it gets, and the island took three times as long to load.
 - New scattering has its own random seed, so that nothing else on the island moves.
 
 ### The ground of Gannet Island

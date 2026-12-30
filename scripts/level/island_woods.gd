@@ -13,6 +13,7 @@ var _growth: Growth
 var _rng := RandomNumberGenerator.new()
 var _woods := FastNoiseLite.new()
 var _stands := {}  ## square of 4 m -> places of trees
+var _hulls := {}
 var _old: Array[Transform3D] = []
 
 
@@ -134,7 +135,7 @@ func build(houses: Array) -> void:
 
 
 func _free(p: Vector2, road: float, path: float) -> bool:
-	return _level._free(p, road) and _cover.path(p) > path
+	return _cover.path(p) > path and _level._free(p, road)
 
 
 func _undergrowth() -> void:
@@ -197,14 +198,15 @@ func _dead(kind: String, p: Vector2) -> void:
 	if kind.begins_with("stick"):
 		return  # too small to stop a foot
 	_note(p)
-	var mesh := Props.shape(kind)
-	_level._shell(p).shape("wood", xf, _hull(mesh))
+	_level._shell(p).shape("wood", xf, _hull(kind))
 	for i in 2:
 		_growth.plant("fern_a", _stand(p + Vector2(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1)), .7))
 
 
-static func _hull(mesh: Mesh) -> Shape3D:
-	return mesh.create_convex_shape(true, true)
+func _hull(kind: String) -> Shape3D:
+	if not _hulls.has(kind):
+		_hulls[kind] = Props.shape(kind).create_convex_shape(true, true)
+	return _hulls[kind]
 
 
 ## Weeds at the foot of its walls, nettles behind it, and earth trodden bare before its doors.

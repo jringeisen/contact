@@ -29,6 +29,7 @@ var _data: PackedByteArray
 var _land: IslandGround
 var _noise := FastNoiseLite.new()
 var _paths: Array[PackedVector2Array] = []
+var _near := {}  ## square of 4 m -> pieces of paths, each from (x, y) to (z, w)
 
 
 func _init(land: IslandGround) -> void:
@@ -42,10 +43,10 @@ func _init(land: IslandGround) -> void:
 	_grass.fill(.62)
 	for p: Array in PATHS:
 		var line := IslandGround._curve(p[1], 8)
-		_paths.append(line)
+		_keep(line)
 		_stroke(line, p[0], .9)
 	var track := IslandGround._curve(TRACK, 8)
-	_paths.append(track)
+	_keep(track)
 	for side: float in [-TRACK_GAUGE, TRACK_GAUGE]:
 		_stroke(_beside(track, side), .2, 1.0)
 
@@ -58,13 +59,24 @@ static func _beside(line: PackedVector2Array, by: float) -> PackedVector2Array:
 	return out
 
 
-## Metres to the middle of the nearest path or track.
+## Metres to the middle of the nearest path or track, up to 4.
 func path(p: Vector2) -> float:
-	var least := INF
-	for line in _paths:
-		for i in line.size() - 1:
-			least = minf(least, p.distance_squared_to(Geometry2D.get_closest_point_to_segment(p, line[i], line[i + 1])))
+	var least := 16.0
+	for part: Vector4 in _near.get(Vector2i((p / 4.0).floor()), []):
+		least = minf(least, p.distance_squared_to(Geometry2D.get_closest_point_to_segment(p, Vector2(part.x, part.y), Vector2(part.z, part.w))))
 	return sqrt(least)
+
+
+## Notes every piece of a path in all squares of 4 m that it comes near: thousands of places are asked about.
+func _keep(line: PackedVector2Array) -> void:
+	_paths.append(line)
+	for i in line.size() - 1:
+		var box := Rect2(line[i], Vector2.ZERO).expand(line[i + 1]).grow(4.0)
+		var from := Vector2i((box.position / 4.0).floor())
+		var to := Vector2i((box.end / 4.0).floor())
+		for x in range(from.x, to.x + 1):
+			for y in range(from.y, to.y + 1):
+				_near.get_or_add(Vector2i(x, y), []).append(Vector4(line[i].x, line[i].y, line[i + 1].x, line[i + 1].y))
 
 
 ## Bare earth along a line, ragged at its edges.
