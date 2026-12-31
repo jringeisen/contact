@@ -80,6 +80,8 @@ func _footprints() -> Array:
 			var ground: float = game.level.floor_at(box.get_center())
 			if box.end.y < ground + .8 or box.position.y > ground + 1.7:  # underfoot, or overhead like a roof
 				continue
+			if maxf(box.size.x, box.size.z) * _scale < .4:  # less than half a dot, such as a young tree: nothing to see, and too small to be drawn
+				continue
 			var points := PackedVector2Array()
 			for x: float in [-1.0, 1.0]:
 				for y: float in [-1.0, 1.0]:
