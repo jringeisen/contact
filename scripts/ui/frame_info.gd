@@ -90,7 +90,7 @@ func _process(delta: float) -> void:
 	for ms in _times:
 		late += int(ms > 1000.0 / 60 * 1.25)
 		longest = maxf(longest, ms)
-	text = "%d fps, limit %d   %.1f ms, worst %.1f\n%d x %d drawn, %d x %d shown\n%s graphics, %s\nlast %d frames: %d late, longest %.0f ms" % [Engine.get_frames_per_second(), Engine.max_fps,
+	text = "%d fps, limit %s   %.1f ms, worst %.1f\n%d x %d drawn, %d x %d shown\n%s graphics, %s\nlast %d frames: %d late, longest %.0f ms" % [Engine.get_frames_per_second(), Engine.max_fps if Engine.max_fps > 0 else "the screen's",
 			delta * 1000, worst, drawn.x, drawn.y, full.x, full.y, Settings.QUALITY_NAMES[Settings.quality], RenderingServer.get_current_rendering_driver_name(), _times.size(), late, longest]
 	if _player == null or not is_instance_valid(_player):
 		return

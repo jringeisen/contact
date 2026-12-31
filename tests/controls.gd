@@ -118,9 +118,26 @@ func _ready() -> void:
 	var p := game.player
 	var from := p.global_position
 	var yaw := p.state.yaw
+	Settings.smooth_mouse = false  # all of the movement at once
 	look(Vector2(-200, 50))
 	await ticks(3)
 	check(wrapf(p.state.yaw - yaw, -PI, PI) > .3 and p.state.pitch < -.05, "mouse turns the view the right way")
+	Settings.smooth_mouse = true
+	var steps := []
+	var was: float = game.input.yaw
+	var began := was
+	for i in 12:  # as a mouse does that reports 90 times a second
+		look(Vector2(-20 if i % 2 else -10, 0))
+		Input.flush_buffered_events()  # in this frame, not whenever they are next read
+		await get_tree().process_frame
+		steps.append(wrapf(game.input.yaw - was, -PI, PI))
+		was = game.input.yaw
+	await ticks(3)
+	Settings.smooth_mouse = false
+	var turned := wrapf(game.input.yaw - began, -PI, PI)
+	steps = steps.slice(3)
+	check(steps.max() - steps.min() < .0001 and absf(turned - 180 * LocalInput.BASE_SENSITIVITY * Settings.sensitivity) < .0001,
+			"a smoothed mouse turns evenly and as far (%.4f to %.4f a frame, %.4f in all)" % [steps.min(), steps.max(), turned])
 	for s in game.current.soldiers:
 		if s != p and s.state.team == p.state.team:
 			s.spawn(Vector3(40, .05, 20 + s.state.id), 0)  # out of the way

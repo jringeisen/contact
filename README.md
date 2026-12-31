@@ -38,6 +38,8 @@ and `PLACES` in `scripts/view/rifle_model.gd` says where hands, sights and attac
 
 The keys at first follow the PC defaults of Call of Duty: right click aims, left click fires, C crouches or slides, Ctrl lies down, E throws a grenade, Q smoke or flash, V strikes, R reloads, 3 to 6 call in rewards, Tab held shows the scores. Z, G and F, the keys before 0.26.0, still work for lying down and the two grenades.
 
+- Half of each mouse movement is shown a frame later (`LocalInput._later`, `Settings.smooth_mouse`). Now and then a frame still gets no report from the mouse and the next one two, and this evens that out for about 8 ms of delay. It is always on, as are the limit of 60 frames a second (`Settings.max_fps`) and the drop in sharpness that holds it (`Settings.steady`); none of the three is in the menu or saved, since a wrong value only made the game choppy.
+- The mouse is read twice in a frame while playing with vsync: once by the engine as the frame begins, and again 4 ms later (`Game._process`). macOS hands out the mouse's reports just after the screen has shown a picture, so the first reading missed the report in up to half of all frames, and turning stood still and jumped. `MOUSE_LATE=0` before the command turns the second reading off, `LOOK_LOG=1` writes every frame's reports to `user://look_log.csv`, and `tests/mouse.tscn` (with `-- game` in the game) measures how evenly reports arrive while someone moves the mouse.
 - "Aim" is set to "Click" at first: one right click aims until the next one, or until Shift. Apple's Magic Mouse cannot hold right while clicking left, so it needs this. "Hold" aims only while right is held, as Call of Duty does at first.
 - macOS turns Ctrl and a left click into a right click. `LocalInput._button` turns it back, so firing works while Ctrl is held. Once the player takes Ctrl off everything, it is left as a right click.
 - So on a trackpad, Ctrl and a click does not aim. A click with two fingers does, and so does X, for which no button is needed at all.
@@ -188,6 +190,16 @@ The large map (800 m across) for Closing Ground, below. It can also be walked ro
 
       godot --headless --fixed-fps 60 --path . res://tests/island.tscn
       LEVEL=island godot --path . res://tests/bench.tscn -- 1
+
+- `pace` (needs a screen) checks that frames come evenly, as the game is played: full screen, with vsync and the game's own frame limit. The player goes round a fixed route from the Town through the Woods to the Holiday camp, running and then at the speed of a car, while the bots play, and every frame is timed for a minute. More than 3 frames over 20 ms fail. The number after `--` is the graphics level, `LEVEL=crash` tries another level with a bot for the player, and `SECONDS=20` is shorter. Run it three times, and leave the computer alone meanwhile; a run that says NOT MEASURED lost the window or the round and counts for nothing:
+
+      godot --path . res://tests/pace.tscn -- 1
+
+  Drawing is not what drops frames here (about 6 ms each on an M2 Max), spare time on the graphics card is: held to 60 frames a second it slows down to save power. So on a screen more than 2500 pixels high `BigScreen` (`scripts/view/big_screen.gd`), which `boot.tscn` starts the game through, draws the whole game in a picture of half the window's size each way and stretches it over the window; smaller screens, a laptop's among them, are filled pixel for pixel. `Game._scale_view` draws 3D with 800, 1080 or 1440 lines of that. `big_screen` (needs a screen, and the window in front) checks that the layout, the mouse, sound and pausing are the same either way, and saves pictures to compare; `BIG_SCREEN=1` or `0` forces the half-size picture on or off:
+
+      godot --path . res://tests/big_screen.tscn -- <folder>
+
+  `Game._limit_frames` leaves the pace to vsync alone while playing, when the limit is no lower than what the screen shows.
 
 ### Plants
 
