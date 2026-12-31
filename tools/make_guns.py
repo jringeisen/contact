@@ -1,6 +1,6 @@
 """Turns the credited gun models (see CREDITS.md) into models/guns/*.glb and their textures.
 
-    node tools/read_gltf.mjs <download>/scene.gltf <work>/<gun>     # once for each gun
+    node tools/read_gltf.mjs <download>/scene.gltf <work>/<gun>     # once for each gun; also takes a .glb
     python3 tools/make_guns.py <work> [gun ...]                     # needs numpy, scipy, Pillow; the Barrett and the RPG-7 also xatlas, trimesh, embreex
 
 Only the outside of each gun is kept. Every gun ends up on the game's axes: bore on x = y = 0, muzzle
@@ -32,13 +32,21 @@ def box(z=(-9, 9), y=(-9, 9)):
 
 # turn, real length, trigger piece, barrel piece, and what each part is made of (first match wins; the rest is "body").
 # "cut" slices a piece in two at a distance behind the muzzle: piece, metres, node behind the cut or in front of it.
+# "upright" swings pieces that lie folded back a quarter turn up, about the middle of a pin.
+# "seat" is how high a magazine that reaches far up into the gun is held and stretched from.
+# "pack" puts the pictures of up to four materials on one sheet: each one's corner there.
 GUNS = {
     "ak47": dict(turn=AS_IS, length=.880, trigger="0.23", bore="0.13", drop=["0.0"],
                  parts=dict(magazine=["0.5"], bolt=["0.28", "0.29"], barrel=["0.13"], front=["0.16", "0.17", "0.26"]),
                  cut=[("0.2", .668, "stock", "behind")]),
-    "m4": dict(turn=MUZZLE_MINUS_X, length=.840, trigger="1.30", bore="1.1",
-               parts=dict(magazine=["0.1"], device=["1.0"], barrel=["1.1"], front=["1.2", "1.3", "1.4", "1.5"],
-                          bolt=["1.52", "1.48"], sight=["0.4", "1.10", "1.32", box((-.12, .08), (.0225, 1))], stock=["0.5", box((.17, 1))])),
+    "m4": dict(turn=FLIP, length=.8485, trigger="18.3", bore="30.3", seat=-.0445,  # its rail has a slot every 10 mm at this length
+               drop=["%d.*" % i for i in range(8, 16)] + ["1.1", "2.8", "5.4", "7.14", "7.15"] + ["7.%d" % i for i in range(3, 10)]  # holographic sight and foregrip, which are attachments here
+                   + "1.0 2.0 2.1 2.6 2.7 3.0 3.1 3.3 4.0 4.1 4.7 5.0 5.1 5.2 5.3 5.6 5.7 5.8 6.0 6.1 6.2 6.5 6.6 6.7 6.8 6.9 7.0 7.1 7.2 7.13 7.16 7.17 7.18".split(),  # a laser, in the way of the sights
+               parts=dict(magazine=["1.5", "2.3", "2.5", "3.2", "4.4"], device=["31.3"], barrel=["29.1", "30.3"], bolt=["22.3", "23.3", "24.3"],
+                          sight=["0.*", "1.2", "1.4", "2.2", "2.4", "2.9", "2.10", "2.11", "4.2", "4.3", "4.5", "4.6", "5.5", "6.3", "6.4", "7.10", "7.11", "7.12"],
+                          stock=["21.*", "22.*", "23.*", "24.*"]),
+               upright=[("4.2", ["7.11"]), ("2.4", ["5.5", "6.3", "6.4", "7.10", "7.12"])],
+               pack=dict(lambert1=(0, 0), material_2=(2048, 0), material_3=(0, 2048), material_4=(2048, 2048))),
     "mp5": dict(turn=AS_IS, length=.700, trigger="0.29", bore="0.20", drop=["1.*"],
                 parts=dict(rail=["2.0"], magazine=["0.15"], barrel=["0.20"], bolt=["0.0"], stock=["0.3", "0.6", "0.36"])),
     "shotgun": dict(turn=MUZZLE_PLUS_X, length=.970, trigger="0.3", bore="0.7",
@@ -190,6 +198,13 @@ def shape(gun, folder):
         for f in found:
             f[2][..., :3] = f[2][..., :3] @ np.stack([x, np.cross(z, x), z]).T
             f[2][..., 3:6] = f[2][..., 3:6] @ np.stack([x, np.cross(z, x), z]).T
+    for pin, folded in spec.get("upright", []):
+        lo, hi = reach(next(f[2] for f in found if f[0] == pin))
+        swing = np.array([[1.0, 0, 0], [0, 0, 1], [0, -1, 0]])
+        for f in found:
+            if f[0] in folded:
+                f[2][..., :3] = (f[2][..., :3] - (lo + hi) / 2) @ swing.T + (lo + hi) / 2
+                f[2][..., 3:6] = f[2][..., 3:6] @ swing.T
     ends = reach(np.concatenate([f[2] for f in found]))
     k = spec["length"] / (ends[1][2] - ends[0][2])
     piece = {f[0]: f[2] for f in found}
@@ -246,6 +261,30 @@ def textures(gun, folder, names, used):
         save(gun, i, shrink(base, size), orm, shrink(bump, size))
 
 
+def pack(gun, folder, nodes, names):
+    """Puts the pictures of all materials on one sheet, so that each part is drawn in one go."""
+    side, size = 4096, 2048
+    sheets = [Image.new("RGB", (side, side)) for _ in range(3)]
+    where = {}
+    for p in load(folder):
+        m = p["mat"]
+        i = names.index(sheet(m, GUNS[gun]))
+        if m["name"] not in GUNS[gun]["pack"] or i in where:
+            continue
+        where[i] = GUNS[gun]["pack"][m["name"]]
+        for on, name in zip(sheets, (m["base"], m["mr"], m["nrm"])):
+            on.paste(shrink(picture(folder, name, None), size), where[i])
+    save(gun, 0, *sheets, 2048)
+    out = {}
+    for node, mats in nodes.items():
+        for m, tri in mats.items():
+            uv = tri[..., 6:]
+            uv -= np.floor(uv.min(1, keepdims=True) + 1e-4)  # mirrored halves lie one picture further along
+            tri[..., 6:] = (uv.clip(0, 1) * size + where[m]) / side
+        out[node] = {0: np.concatenate(list(mats.values()))}
+    return out, ["all"]
+
+
 def picture(folder, name, plain):
     """A material's picture, or a small plain one where it has none."""
     if name is None:
@@ -257,9 +296,9 @@ def shrink(im, size):
     return im.resize((size, size), Image.LANCZOS) if im.width > size else im
 
 
-def save(gun, i, base, orm, bump):
+def save(gun, i, base, orm, bump, gloss=1024):
     base.save(f"{OUT}/{gun}_{i}_base.jpg", quality=93)
-    shrink(orm, 1024).save(f"{OUT}/{gun}_{i}_orm.jpg", quality=93)
+    shrink(orm, gloss).save(f"{OUT}/{gun}_{i}_orm.jpg", quality=93)
     bump.save(f"{OUT}/{gun}_{i}_normal.jpg", quality=95)
 
 
@@ -305,6 +344,8 @@ def main():
         if gun in ("m82", "rpg7"):
             import paint_barrett
             nodes, names = paint_barrett.paint(nodes, lambda i, *maps: save(gun, i, *maps), gun, names)
+        elif "pack" in GUNS[gun]:
+            nodes, names = pack(gun, os.path.join(work, gun), nodes, names)
         else:
             textures(gun, os.path.join(work, gun), names, {m for mats in nodes.values() for m in mats})
         out = {}
@@ -312,7 +353,7 @@ def main():
             lo, hi = reach(np.concatenate(list(mats.values())))
             origin = np.zeros(3)
             if n == "magazine":
-                origin = np.array([0, hi[1] - .012, (lo[2] + hi[2]) / 2])
+                origin = np.array([0, GUNS[gun].get("seat", hi[1] - .012), (lo[2] + hi[2]) / 2])
             elif n in ("barrel", "bolt"):
                 origin[2] = hi[2] if n == "barrel" else 0
             out[n] = (origin.round(4), mats)

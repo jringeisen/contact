@@ -8,7 +8,7 @@ That license allows changing them and using them in a game that is shared or sol
 | --- | --- | --- | --- | --- |
 | Glock 19 | [G18](https://sketchfab.com/3d-models/g18-fdd5cdd7b31c49f2b16a868ebdf4a75f) | [IVA](https://sketchfab.com/dxmhl) | Shortened to Glock 19 size, recolored black, selector switch and loose round removed | github.com/OpenSCCT/OpenSCCT |
 | Desert Eagle | [Desert Eagle](https://sketchfab.com/3d-models/desert-eagle-cabde59f5cf24effaf80536e35d04e95) | [ELIZION](https://sketchfab.com/ELIZION) | Split into moving parts, loose round removed, smaller textures | github.com/OpenSCCT/OpenSCCT |
-| M4 | [M4A1](https://sketchfab.com/3d-models/m4a1-33107f38b23c45cc8103768c0e961cdf) | TORI106 | Split into moving parts | github.com/YagizCK/OpenGL_Engine |
+| M4 | [Assault rifle M4A1](https://sketchfab.com/3d-models/assault-rifle-m4a1-1b858701dd7142d9b82bbe3fd121a97b) | [bobeer](https://sketchfab.com/bobeer) | Split into moving parts, sights folded up, holographic sight, laser and foregrip removed, pictures joined into one | Sketchfab, by Jon, 2026-12-31 |
 | M16 | [M16 Assault Rifle](https://sketchfab.com/3d-models/m16-assault-rifle-339d0f7b21024387853dd926a5d51b50) | [Mateusz Woliński](https://sketchfab.com/jeandiz) | Straightened and split into parts, shown with the M4's magazine | github.com/jasperpell/tac-force |
 | AK-47 | [Ak47](https://sketchfab.com/3d-models/ak47-831519a097d84e079fd8bc4b15e5b57d) | [wburton](https://sketchfab.com/wburton95) | Split into moving parts | github.com/Night677/Project |
 | MP5 | [MP5 \| PBR \| High Poly](https://sketchfab.com/3d-models/mp5-pbr-high-poly-60ec470e41ff47368c792dd6caa74529) | [Stein Games](https://sketchfab.com/jvitor17) | Split into moving parts | github.com/dmoney25632/tgf |

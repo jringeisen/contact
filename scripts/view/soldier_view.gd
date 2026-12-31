@@ -965,6 +965,8 @@ func _hold(delta: float, left: Vector3, right: Vector3, chest: Transform3D) -> v
 	if _prone > 0.0:  # elbows on the ground, not in it
 		elbow = _rested(left, hands[0].transform * HandModel.WRIST, elbow.lerp(Vector3(-.7, -1, 0), _prone))
 		other = _rested(right, hands[1].transform * HandModel.WRIST, other.lerp(Vector3(.7, -1, .1), _prone))
+	if not rifle.pistol and _climb <= 0.0:  # out to the side, or the wrist would bend further than a real one goes
+		other = other.normalized().lerp(Vector3(1, -.25, .35).normalized(), .75 * (1 - _prone))
 	_reach(_limbs[2], left, hands[0].transform * HandModel.WRIST, elbow, SoldierBody.UPPER_ARM, SoldierBody.FOREARM)
 	_reach(_limbs[3], right, hands[1].transform * HandModel.WRIST, other, SoldierBody.UPPER_ARM, SoldierBody.FOREARM)
 

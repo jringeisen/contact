@@ -17,11 +17,11 @@ const SCOPE_Y := .0790
 ##   heel: top, back and bottom of the butt. tube: height of the bare tube left without a stock.
 ##   under: underside where grips clamp on. hand: middle of the left hand along the fore-end, as in tools/pose_hands.py.
 ##   aside: how far right of the bore the sights are. ahead: how much further from the eye it is aimed. travel: how far the action moves. port: where empty cases come out.
-const OWN_RAIL := ["mp5", "m249", "scar", "m1014"]  ## a sight clamps straight onto these
+const OWN_RAIL := ["m4", "mp5", "m249", "scar", "m1014"]  ## a sight clamps straight onto these
 
 const PLACES := {
-	"m4": {"iron": [.0621, .055, .0654, -.322], "rail": [.0315, -.098, .070, -.010], "tip": -.463, "own": .031, "under": -.0290, "hand": -.225,
-			"travel": .050, "heel": [.0225, .3440, -.108], "tube": -.0020, "port": Vector3(.020, .004, -.040)},
+	"m4": {"iron": [.0656, .0475, .0600, -.3994], "rail": [.0308, -.098, .070, -.010], "tip": -.4495, "own": .0472, "under": -.0256, "hand": -.225,
+			"travel": .050, "heel": [.0184, .3518, -.110], "tube": .0010, "port": Vector3(.020, .004, -.045)},
 	"m16": {"iron": [.0816, .090, .0655, -.388], "rail": [.0480, -.105, .080, -.010], "tip": -.507, "own": .050, "under": -.0290, "hand": -.235,
 			"travel": .050, "heel": [.0310, .4400, -.104], "tube": -.0030, "port": Vector3(.018, .010, -.060)},
 	"ak47": {"iron": [.0495, -.170, .0465, -.500], "rail": [.0520, -.090, .060, -.020], "tip": -.530, "own": .022, "under": -.0190, "hand": -.245,
@@ -273,7 +273,7 @@ func _build() -> void:
 	var longer: float = {"long": .070, "short": -.060}.get(barrel, 0.0)
 	if pistol:
 		longer = .030 if barrel == "long" else 0.0
-	elif id in ["mp5", "scorpion"]:  # hardly any barrel to take off
+	elif id in ["m4", "mp5", "scorpion"]:  # hardly any barrel to take off
 		longer = maxf(longer, -.020)
 	var gone := []
 	gone.append_array(["sight", "scope"] if optic else ["rail"])
