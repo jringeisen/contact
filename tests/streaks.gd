@@ -152,10 +152,11 @@ func recon() -> void:
 	game.use_reward(a, 0)
 	await ticks(3)
 	check(map.pings.size() == 2, "and are during, at any distance")
+	check(map.found.size() == 2, "and the sweep has found both, for the markers over them")
 	await ticks(60 * 19)
 	check(map.pings.size() == 2, "19 s later too")
 	await ticks(60 * 4)
-	check(map.pings.is_empty() and game.supports.is_empty(), "and it ends")
+	check(map.pings.is_empty() and map.found.is_empty() and game.supports.is_empty(), "and it ends")
 	map.queue_free()
 	input.queue_free()
 
