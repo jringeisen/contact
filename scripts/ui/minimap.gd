@@ -80,8 +80,6 @@ func _footprints() -> Array:
 			var ground: float = game.level.floor_at(box.get_center())
 			if box.end.y < ground + .8 or box.position.y > ground + 1.7:  # underfoot, or overhead like a roof
 				continue
-			if maxf(box.size.x, box.size.z) * _scale < .4:  # less than half a dot, such as a young tree: nothing to see, and too small to be drawn
-				continue
 			var points := PackedVector2Array()
 			for x: float in [-1.0, 1.0]:
 				for y: float in [-1.0, 1.0]:
@@ -117,7 +115,9 @@ class Plan extends Control:
 		for r: Array in roads:
 			draw_polyline(Transform2D(0, Vector2.ONE * scale_, 0, middle) * (r[1] as PackedVector2Array), Color(.30, .33, .35), r[0] * 2 * scale_)
 		for s: Array in shapes:
-			draw_colored_polygon(s[0], Color(.36, .39, .41) if s[1] < 1.7 else Color(.58, .61, .62))
+			# From its own corner: far from the corner of the map, one of a quarter of a dot is lost in rounding and gives an error.
+			draw_set_transform(s[0][0])
+			draw_colored_polygon(Transform2D(0, -s[0][0]) * (s[0] as PackedVector2Array), Color(.36, .39, .41) if s[1] < 1.7 else Color(.58, .61, .62))
 
 
 func _process(delta: float) -> void:
