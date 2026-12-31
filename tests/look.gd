@@ -22,6 +22,7 @@ func _ready() -> void:
 	_level = level
 	if "growth" in level:
 		level.growth.scale_to(int(OS.get_environment("QUALITY")) if OS.has_environment("QUALITY") else 2)
+		level.ground_for(int(OS.get_environment("QUALITY")) if OS.has_environment("QUALITY") else 2)
 	var cam := Camera3D.new()
 	add_child(cam)
 	cam.make_current()

@@ -22,6 +22,7 @@ const FIELDS := [[Vector2(-170, 80), .2, 5, 3], [Vector2(-110, 130), -.1, 4, 3],
 
 const ROOMS := "res://data/light/island_rooms.res"  ## the light in the houses
 const WAYS := "res://models/island_ways.res"
+const _GROUND := preload("res://scripts/view/island_ground.gdshader")
 
 var land: IslandGround
 static var bare := false  ## for tools/plant_island.gd: nothing grows, and `cover` is empty
@@ -43,6 +44,7 @@ var houses := []  ## [where, width, depth, floors]
 var windows := []  ## of the houses: [the floor below the middle of it, the way out]
 var _in_sea: Array[Vector3] = []  ## rocks that the waves reach: [x, z, how large]
 var _plaster: Array[Material] = []
+var _ground: ShaderMaterial
 var _hulls := {}
 
 
@@ -165,9 +167,20 @@ func on_blast(at: Vector3, size: float) -> void:
 	air.scare(at)
 
 
+## Low leaves out the bumps, the road damage and the second reading of each photograph.
+func ground_for(quality: int) -> void:
+	if quality > 0:
+		_ground.shader = _GROUND
+		return
+	var plain := Shader.new()
+	plain.code = _GROUND.code.replace("shader_type spatial;", "shader_type spatial;\n#define PLAIN")
+	_ground.shader = plain
+
+
 func _ground_look() -> ShaderMaterial:
 	var m := ShaderMaterial.new()
-	m.shader = preload("res://scripts/view/island_ground.gdshader")
+	_ground = m
+	m.shader = _GROUND
 	m.set_shader_parameter("map", land.picture())
 	m.set_shader_parameter("grass", load("res://textures/island/grass_colour.jpg"))
 	m.set_shader_parameter("grass_bumps", load("res://textures/island/grass_normal.jpg"))

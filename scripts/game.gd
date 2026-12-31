@@ -151,6 +151,7 @@ func apply_quality() -> void:
 	level.b.wear.show(q >= (2 if Materials.simple() else 1))  # Intel Macs have the least to spare
 	if "growth" in level:
 		level.growth.scale_to(q)
+		level.ground_for(q)
 	level.sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if q >= 1 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	# Soft shadows and contact shading are the two dearest effects per pixel.
 	RenderingServer.directional_soft_shadow_filter_set_quality([RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW,

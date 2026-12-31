@@ -79,13 +79,25 @@ void fragment() {
 	vec2 at = place.xz;
 	vec2 dx = dFdx(at);
 	vec2 dy = dFdy(at);
-	bool close = VERTEX.z > -32.0;  // further away nobody sees the bumps
+	// Further away than these nobody sees the bumps, the damage and the second reading of a photograph.
+	// PLAIN is for Low: see GannetIsland.ground_for.
+#ifdef PLAIN
+	const bool close = false;
+	const float DAMAGE = 0.0;
+	const float TWICE = 0.0;
+	const float FINE = 45.0;
+#else
+	bool close = VERTEX.z > -32.0;
+	const float DAMAGE = 50.0;
+	const float TWICE = 60.0;
+	const float FINE = 110.0;
+#endif
 	vec4 covered = textureLod(cover, at / across + 0.5, 0.0);
 	vec2 known = textureLod(map, at / across + 0.5, 0.0).rg;
 	vec3 patches = textureLod(wear, at / 61.0, 0.0).rgb;
 	float edge = (known.r - 0.5) * 8.0 + (patches.g - 0.5) * 0.5;
 	vec3 fine = patches.brg;
-	if (VERTEX.z > -110.0) {
+	if (VERTEX.z > -FINE) {
 		fine = textureGrad(wear, at / 9.0, dx / 9.0, dy / 9.0).rgb;
 	}
 	if (abs(edge) < 1.2) {  // the road crumbles at its sides
@@ -107,9 +119,9 @@ void fragment() {
 		// Grit gathers at its sides and between the wheels, and rain stands where it has sunk.
 		float worn = smoothstep(-1.3, 0.0, edge) * 0.6 + smoothstep(0.52, 0.75, fine.r) * 0.35;
 		tar = mix(tar, vec3(0.105, 0.092, 0.075) * (0.6 + 0.8 * fine.b), worn) * (0.72 + 0.5 * patches.r);
-		if (VERTEX.z > -70.0) {
+		if (VERTEX.z > -DAMAGE) {
 			vec4 hurt = broken(at, dx, dy);
-			tar *= mix(vec3(1.0), hurt.rgb * 2.0, hurt.a * 0.85);
+			tar *= mix(vec3(1.0), hurt.rgb * 2.0, hurt.a * 0.85 * smoothstep(-50.0, -38.0, VERTEX.z));
 		}
 		pool = road * smoothstep(0.70, 0.75, textureLod(wear, at / 23.0 + 0.37, 0.0).b) * smoothstep(0.0, 1.0, -edge);
 		if (close) bumps = mix(bumps, textureGrad(asphalt_bumps, at / 4.0, dx / 4.0, dy / 4.0).rgb, road);
@@ -184,7 +196,7 @@ void fragment() {
 	}
 	share = left * smoothstep(0.12, 0.80, covered.r + (fine.r - 0.5) * 0.75 + (patches.g - 0.5) * 0.4);
 	if (share > 0.01) {
-		float other = VERTEX.z > -60.0 ? smoothstep(0.44, 0.56, fine.b) : 0.0;
+		float other = VERTEX.z > -TWICE ? smoothstep(0.44, 0.56, fine.b) : 0.0;
 		vec3 fallen = vec3(0.0);
 		if (other < 1.0) fallen = to_linear(textureGrad(needles, at / 2.7, dx / 2.7, dy / 2.7).rgb) * (1.0 - other);
 		if (other > 0.0) fallen += to_linear(textureGrad(needles, vec2(at.y, -at.x) / 4.1, dx / 4.1, dy / 4.1).rgb) * other;
@@ -203,7 +215,7 @@ void fragment() {
 		tone *= mix(vec3(0.78, 0.86, 0.80), vec3(1.16, 1.08, 0.92), smoothstep(0.35, 0.65, wide.g));
 		tone = mix(tone, tone * vec3(0.72, 0.60, 0.62), 0.6 * smoothstep(0.55, 0.72, wide.b) * smoothstep(0.4, 0.7, covered.b));  // heather
 		// The photograph twice, at two sizes and turned; most places need to read only one.
-		float other = VERTEX.z > -60.0 ? smoothstep(0.47, 0.53, fine.b) : 0.0;
+		float other = VERTEX.z > -TWICE ? smoothstep(0.47, 0.53, fine.b) : 0.0;
 		vec3 turf = vec3(0.0);
 		if (VERTEX.z < -110.0) turf = to_linear(textureLod(grass, vec2(0.5), 9.0).rgb);  // from there it is one colour
 		else if (other < 1.0) turf = to_linear(textureGrad(grass, at / 3.0, dx / 3.0, dy / 3.0).rgb) * (1.0 - other);
