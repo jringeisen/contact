@@ -56,6 +56,8 @@ def bake(folder):
     weight /= weight.sum(0)
 
     # Each ray either sees the sky or lands somewhere; only the light there changes per bounce.
+    turn = np.array(about.get("turn", np.eye(3)), np.float32)  # a house's own axes, as rows, in those of the sky
+    ours, dirs = dirs, dirs @ turn
     face = (dirs @ FACES.T).argmax(1)
     up = np.where(np.abs(FACES[face, 1:2]) > 0, [[0, 0, 1]], [[0, 1, 0]])
     right = np.cross(FACES[face], up)
@@ -63,6 +65,7 @@ def bake(folder):
     u = ((dirs * right).sum(1) / ahead * .5 + .5) * across
     v = (.5 - (dirs * up).sum(1) / ahead * .5) * across
     sky_seen = sky[face, np.clip(v, 0, across - 1).astype(int), np.clip(u, 0, across - 1).astype(int)]
+    dirs = ours
 
     lamps = about["lamps"]
     parts = np.array_split(np.arange(len(probes)), max(1, len(probes) // 2000))
@@ -144,7 +147,7 @@ def bake(folder):
 
             light = spread(first + np.concatenate(list(pool.map(gather, traced))), solid, n)
             print(f"bounce {bounce}: average {light[~solid].mean():.3f}")
-    light = light + own
+    light = (light + own) * about.get("gain", 1.0)  # an eye gets used to a dim room beside a bright day; the game's does not
     fill = about["fill"]  # what the darkest corner gets, so that nobody has to play in the black
     light = light + fill * np.exp(-light.mean(2, keepdims=True) / fill)
     out = light.reshape(*n, 6, 3).transpose(2, 1, 3, 0, 4).reshape(n[2], n[1], 6 * n[0], 3)
@@ -187,6 +190,13 @@ def spread(values, solid, n):
 if __name__ == "__main__":
     for level in sys.argv[1:] or ["kestrel"]:
         with tempfile.TemporaryDirectory() as folder:
+            if level == "island":  # a volume for each house, see scripts/level/room_light.gd
+                godot(level, "dump_rooms", folder)
+                houses = sorted(os.listdir(folder), key=int)
+                for house in houses:
+                    bake(os.path.join(folder, house))
+                godot(level, "pack_rooms", folder, str(len(houses)), "res://data/light/island_rooms.res")
+                continue
             godot(level, "dump", folder)
             bake(folder)
             godot(level, "pack", folder, f"res://data/light/{level}.res")

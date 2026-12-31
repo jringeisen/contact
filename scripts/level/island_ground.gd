@@ -27,7 +27,7 @@ const PLACES := {
 	"Farm": [Vector2(-222, 222), Vector2(44, 40), 7.0, .5, .5],
 	"Quarry": [Vector2(-292, -14), Vector2(38, 44), 2.6, 1.0, .28],
 	"Radar hill": [Vector2(-125, -150), Vector2(22, 20), 31.0, .6, .5],
-	"Town": [Vector2(-5, 8), Vector2(82, 66), 8.0, .6, .5],
+	"Town": [Vector2(-5, 8), Vector2(82, 66), 8.0, .45, .5],
 }
 ## [half the width, points]
 const ROADS := [

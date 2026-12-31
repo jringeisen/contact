@@ -27,6 +27,12 @@ const LOOKS := {
 	"sand": [3, .26, Color(1.0, .83, .60), Color(.64, .52, .37, .85)],
 	"snow": [3, .22, Color(1.0, 1.0, 1.0), Color(.86, .89, .94, .85)],
 	"slush": [3, .24, Color(.90, .90, .90), Color(.74, .75, .76, .85)],
+	"harl": [0, .24, Color(.86, .84, .78), Color(.70, .67, .60, .8)],
+	"paper": [0, .24, Color(.98, .92, .82), Color(.74, .68, .58, .85)],
+	"slate": [0, .17, Color(.55, .58, .62), Color(.40, .42, .45, .7)],
+	"boards": [2, .16, Color(.68, .66, .64), Color(.40, .33, .26, .7)],
+	"peeling": [2, .16, Color(.68, .66, .64), Color(.45, .34, .22, .7)],
+	"stones": [0, .20, Color(.70, .66, .60), Color(.56, .52, .46, .75)],
 	"glass": [4, .34, Color.WHITE, Color(.80, .84, .86, .4)],
 	"fabric": [5, .17, Color.WHITE, Color(.50, .43, .32, .7)],
 }
@@ -66,10 +72,10 @@ func _init() -> void:
 ## Before the first mark: the level they are in.
 func use(level: Level) -> void:
 	_drawn = DrawnSurfaces.of(level)
-	var plain := not level.scanned.known()
+	var plain := "ROOMS" if level.scanned.rooms else "" if level.scanned.known() else "PLAIN_LIGHT"
 	if not _shaders.has(plain):
 		var s := Shader.new()
-		s.code = "shader_type spatial;\n%s#include \"res://scripts/view/hit_marks.gdshaderinc\"\n" % ("#define PLAIN_LIGHT\n" if plain else "")
+		s.code = "shader_type spatial;\n%s#include \"res://scripts/view/hit_marks.gdshaderinc\"\n" % ("#define %s\n" % plain if plain else "")
 		_shaders[plain] = s
 	var m := ShaderMaterial.new()
 	m.shader = _shaders[plain]

@@ -383,6 +383,8 @@ func _process(delta: float) -> void:
 			Sfx.play_at(Sfx.step_on(on), global_position, (-2.0 if loud else -16.0) + _loudness(), 40 if loud else 14)
 		else:
 			Sfx.play_at(Sfx.step_on(on), global_position, (-4 if st.sprinting else -9) + _loudness(), 26)
+		if soldier.game.level.brushes(global_position):
+			Sfx.play_at("bush", global_position, (-4 if st.sprinting else -9) + _loudness(), 26)
 	if absf(global_position.y - _rung_y) > Ladder.RUNG * 2:
 		if climbing:
 			Sfx.play_at(Sfx.step_on("metal"), global_position, -7 + _loudness(), 26)

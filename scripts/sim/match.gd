@@ -35,6 +35,7 @@ signal traded(soldier: Soldier, kind: int)  ## two rewards for this one, see tra
 signal ticked  ## after everyone has moved
 
 const STRIDE := 1.3  ## metres waded for each splash
+const LEAFY := 3.0  ## metres within which leaves hide nobody
 const WADE_QUIET := 1.7  ## m/s through water that nobody hears
 
 const PLATES := 2  ## of armor that someone with that tool of an operation has in each life, and can carry
@@ -585,6 +586,13 @@ func hurt_support(sup: Support, amount: float, by: Soldier) -> void:
 
 func clear(from: Vector3, to: Vector3) -> bool:
 	return get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, to, Soldier.LAYER_WORLD)).is_empty()
+
+
+## Whether someone at one place can make out what is at the other: no wall, no smoke, and no leaves thick enough to
+## hide a person. Leaves do not count within arm's reach.
+func sees(from: Vector3, to: Vector3) -> bool:
+	var mask := Soldier.LAYER_WORLD | (Soldier.LAYER_LEAVES if from.distance_to(to) > LEAFY else 0)
+	return get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, to, mask)).is_empty() and not smoky(from, to)
 
 
 func open_sky(from: Vector3) -> bool:

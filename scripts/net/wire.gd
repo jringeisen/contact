@@ -102,7 +102,7 @@ static func pack_match(round_id: int, m: Match, me: Soldier, done: int) -> Packe
 		b.put_u8((p.team + 1) | int(p.here[0] > 0) << 2 | int(p.here[1] > 0) << 3)
 		b.put_half(p.hold)
 	b.put_u32(done)
-	b.put_var([me.life, me.state.health, me.state.since_damage, me.state.respawn_in, me.save(), me.state.streak, me.state.rewards, me.state.armor])
+	_write(b, [me.life, me.state.health, me.state.since_damage, me.state.respawn_in, me.save(), me.state.streak, me.state.rewards, me.state.armor])
 	return b.data_array
 
 
@@ -146,5 +146,87 @@ static func unpack_match(data: PackedByteArray, round_id: int, count: int) -> Di
 		var bits := b.get_u8()
 		out.points.append({"team": mini((bits & 3) - 1, 1), "here": [bits >> 2 & 1, bits >> 3 & 1], "hold": clampf(b.get_half(), -1, 1)})
 	out.done = b.get_u32()
-	out.me = b.get_var()
+	out.me = _read(b)
 	return out
+
+
+enum Kind { NONE, NO, YES, NAUGHT, SMALL, WHOLE, ZERO, ONE, FLOAT, DOUBLE, NOWHERE, VECTOR, LIST, OTHER }
+const DEEP := 4  ## lists within lists that are read
+
+
+## Any value, exactly, in fewer bytes than `put_var` takes: that pads each to four and spends four more on its kind,
+## and most of what a soldier's own state holds is false, 0 or a small number.
+static func _write(b: StreamPeerBuffer, v: Variant) -> void:
+	match typeof(v):
+		TYPE_NIL:
+			b.put_u8(Kind.NONE)
+		TYPE_BOOL:
+			b.put_u8(Kind.YES if v else Kind.NO)
+		TYPE_INT:
+			if v == 0:
+				b.put_u8(Kind.NAUGHT)
+			elif v > 0 and v < 256:
+				b.put_u8(Kind.SMALL)
+				b.put_u8(v)
+			else:
+				b.put_u8(Kind.WHOLE)
+				b.put_64(v)
+		TYPE_FLOAT:
+			if v == 0.0:
+				b.put_u8(Kind.ZERO)
+			elif v == 1.0:
+				b.put_u8(Kind.ONE)
+			elif PackedFloat32Array([v])[0] == v:
+				b.put_u8(Kind.FLOAT)
+				b.put_float(v)
+			else:
+				b.put_u8(Kind.DOUBLE)
+				b.put_double(v)
+		TYPE_VECTOR3:
+			if v == Vector3.ZERO:
+				b.put_u8(Kind.NOWHERE)
+			else:
+				b.put_u8(Kind.VECTOR)
+				b.put_float(v.x)
+				b.put_float(v.y)
+				b.put_float(v.z)
+		TYPE_ARRAY when v.size() < 256:
+			b.put_u8(Kind.LIST)
+			b.put_u8(v.size())
+			for one: Variant in v:
+				_write(b, one)
+		_:
+			b.put_u8(Kind.OTHER)
+			b.put_var(v)
+
+
+## What `_write` wrote, or null where the packet ends too soon or holds something else.
+static func _read(b: StreamPeerBuffer, depth := 0) -> Variant:
+	if b.get_available_bytes() < 1:
+		return null
+	var kind := b.get_u8()
+	if b.get_available_bytes() < {Kind.SMALL: 1, Kind.WHOLE: 8, Kind.FLOAT: 4, Kind.DOUBLE: 8, Kind.VECTOR: 12, Kind.LIST: 1, Kind.OTHER: 8}.get(kind, 0):
+		return null
+	match kind:
+		Kind.NO: return false
+		Kind.YES: return true
+		Kind.NAUGHT: return 0
+		Kind.SMALL: return b.get_u8()
+		Kind.WHOLE: return b.get_64()
+		Kind.ZERO: return 0.0
+		Kind.ONE: return 1.0
+		Kind.FLOAT: return b.get_float()
+		Kind.DOUBLE: return b.get_double()
+		Kind.NOWHERE: return Vector3.ZERO
+		Kind.VECTOR: return Vector3(b.get_float(), b.get_float(), b.get_float())
+		Kind.LIST:
+			if depth >= DEEP:
+				return null
+			var out := []
+			for i in b.get_u8():
+				if b.get_available_bytes() < 1:
+					return null
+				out.append(_read(b, depth + 1))
+			return out
+		Kind.OTHER: return b.get_var()
+	return null

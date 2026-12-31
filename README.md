@@ -173,15 +173,57 @@ The large map (800 m across) for Closing Ground, below. It can also be walked ro
 
 - `IslandGround` is the shape of the land: the coast, the level places and the roads are lists of points at the top. Heights are kept every 2 m. `height` gives the ground anywhere, exactly as it is drawn and stood on.
 - The ground is drawn in pieces of 100 m, the far ones with a twenty-fifth of the triangles. `island_ground.gdshader` picks grass, sand, rock, gravel or asphalt for each spot.
-- `gannet_island.gd` gathers buildings, walls and rocks in squares of 50 m, so that what is behind the player is not drawn. Only small things and what is inside a building stop being drawn, at `DETAIL` metres. Trees have fewer leaves from `TREE_NEAR` on. Nothing solid ever goes away.
+- `gannet_island.gd` gathers buildings, walls and rocks in squares of 50 m, so that what is behind the player is not drawn. Only small things and what is inside a building stop being drawn, at `DETAIL` metres. Nothing solid ever goes away.
 - `measured` is off, so nobody works out cover for bots, and it has no baked light. Where bots can walk is worked out beforehand and kept in `models/island_ways.res`. **Make it again after moving anything solid there**, which takes about 40 seconds; `tests/royale` fails if that was forgotten:
 
       godot --headless --path . res://tools/bake_ways.tscn
+
+- What grows is planted once by a tool and kept in `models/island_plants.res`, as are the ways of bots. After moving anything solid there, in this order (each takes under a minute, the light of the rooms only if a house changed):
+
+      godot --headless --path . res://tools/plant_island.tscn
+      godot --headless --path . res://tools/bake_ways.tscn
+      python3 tools/bake_light.py island
 
 - `island` runs along every road, up the stairs of every house that has them, up every ladder (`-- climb`), out of the windows, and into the sea, and `bench` knows its places:
 
       godot --headless --fixed-fps 60 --path . res://tests/island.tscn
       LEVEL=island godot --path . res://tests/bench.tscn -- 1
+
+### Plants
+
+`Growth` (`scripts/level/growth.gd`) draws trees, bushes, ferns and grass, `IslandWoods` says where they stand, and `tools/make_plants.py` makes them out of Poly Haven's plants.
+
+- Firs and pines come from grown trees (`grown` in the tool): each bough is a picture of a real bough. Do not enlarge young ones, their needles come out too big.
+- Smaller pictures of leaves run together, and a bough turns into a solid mat. So further off `plant.gdshader` draws only a part of the dots (`airy`). Bushes do without, as people hide behind them.
+- Leaves are flat cards. Every tree has a kind for near by and one of four pictures for further away, and the one turns into the other bit by bit between `near` and 1.2 times `near` metres. No plant ever goes away.
+- **What can hide someone must hide them from everyone.** It is there with every setting for graphics, and its `crown` in `KINDS` stops the eyes of bots (`Soldier.LAYER_LEAVES`, asked by `Match.sees`), though not bullets. Grass comes and goes with the setting, so it must stay too low to hide in (`tall` in `grass.gdshader`). `island -- plants` checks this.
+- Leaves with holes cut out are dear in shadows: they were half of a whole picture's cost. So plants cast none. `Growth._outline` makes a few whole triangles for each that do, and the plants of a square share one mesh of them.
+- Grass is the same few squares of tufts laid round the eye again and again. In the vertex shader each tuft reads the height of the ground and what grows there.
+- One wind moves everything: the global shader values `gusts` and `eye`, and `Growth.gust` for what is heard. Whatever is in the group `pushes` (soldiers, cars) bends what is near it aside, `washes` (helicopters) does so from above, and `Growth.blow` for a blast.
+- The body with all their shapes joins the world last: one that is already there is made anew for every shape it gets, and the island took three times as long to load.
+- New scattering has its own random seed, so that nothing else on the island moves.
+
+### The ground of Gannet Island
+
+`IslandCover` paints one picture of what covers the ground: needles, bare earth, and which grass grows. The ground is drawn from it, grass grows by it, and `kind_at` says what a step or a bullet there sounds like, so all three agree. `PATHS` and `TRACK` are lists of points at the top. Cracks, holes and patches in the road are in the ground's shader (`broken`), so they follow the ground. On Low the ground is drawn without bumps, damage and the second reading of each photograph (`PLAIN`, see `GannetIsland.ground_for`).
+
+`island_sea.gdshader` draws waves that run up the beach and foam at the rocks. `clouds.gdshaderinc` moves the shadows of clouds over everything alike. Patches of mist are drawn on High only, and never with OpenGL.
+
+### Houses on Gannet Island
+
+`IslandHouse` dresses the plain houses: rendered walls, slates, window frames with broken glass, shutters, doors, gutters and chimneys, and `use` furnishes each for what it was used for. The solid parts and the openings are the old ones, so every window can still be climbed through. `IslandWalls` fills the boxes of the old field walls with stones, and builds the fences and the gate, which cars can break. `IslandShed` does the same for sheds, hangars and workshops.
+
+`IslandLife` lays out what people left: signs, cars, boats, crab pots, washing, power lines. All names on signs are made up. `IslandMotion` moves what the wind and the sea move (flags, washing, boats, buoys, birds, the lamp of the lighthouse) and knows where each stands, so that it can also be heard.
+
+The rooms have baked light of their own (`RoomLight`). Make it again after changing these houses:
+
+      python3 tools/bake_light.py island
+
+### The sounds of Gannet Island
+
+`IslandAir` plays surf from the side of the sea, wind over open ground and in the trees, and birds, each as loud as the place says (`mix`). Under a roof all of it is muffled, on a bus of its own. Birds fall silent after a blast. The gulls and small birds are stand-ins, named so.
+
+`THINGS` are heard from where they stand and at no fixed time: creaking cranes and boats, buoy bells, flag ropes, signs, shutters. `STEADY` go on all the time at the nearest place: humming transformers and water against boats. They are all quieter than steps and shots. `GannetIsland.echo` says how a shot rings out: short in a room, long in a shed, dull in the woods, sharp in the town and the quarry. Steps on every surface are equally loud, which `sounds` checks.
 
 ## Closing Ground
 
@@ -447,7 +489,7 @@ Most sounds are cut out of three CC0 libraries by `tools/make_recordings.py`, wh
 - Each sound is saved at a set loudness, in the script. Keep steps as loud as each other: hearing an enemy is part of the game.
 - `tests/sounds.tscn` checks that every gun and surface has its sounds, and how loud they are.
 
-`Sfx.own_shot` layers the player's own shots: the shot, the action, a thump, and an echo that depends on a roof overhead. Everything else goes through `Sfx.play_at`, which dulls sounds from behind a wall. What a surface is made of comes from the `surface` mark on the level's bodies.
+`Sfx.own_shot` layers the player's own shots: the shot, the action, a thump, and an echo that depends on a roof overhead. Everything else goes through `Sfx.play_at`, which dulls sounds from behind a wall. What a surface is made of comes from the `surface` mark on the level's bodies. Where that says dirt, `Sfx.earth` asks the level what kind.
 
 ## Playing together
 

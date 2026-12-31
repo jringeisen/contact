@@ -1,6 +1,7 @@
 extends Node3D
 ## Reports what a frame costs at fixed viewpoints, one line per viewpoint.
-## After `--`: quality levels to try (0 1 2). BENCH_AT=corner,wall tries only those viewpoints, and MODE=points draws the points too. GPU time is 0 on Metal, which does not report it.
+## After `--`: quality levels to try (0 1 2). BENCH_AT=corner,wall tries only those viewpoints, MODE=points draws the points too,
+## and VIEWS="wood,-45,112,-170;edge,-20,86,30" adds places of one's own: name, x, z and degrees. GPU time is 0 on Metal, which does not report it.
 
 const PLACES := {"yard": [Vector3(-24.5, .05, 14), -PI / 2 - .5], "rail": [Vector3(-22, .05, -22), -PI / 2 + .1],
 		"inside": [Vector3(-11.5, .05, 1), -PI / 2 - .1], "open": [Vector3(-34, .05, 5), -PI / 2],
@@ -50,6 +51,14 @@ func _ready() -> void:
 			game.input.yaw = to[2]
 			game.input.pitch = 0.0
 			await measure("%s q%s" % [to[0].left(10), q])
+		for one: String in OS.get_environment("VIEWS").split(";", false):  # name,x,z,degrees
+			var v := one.split(",")
+			var at := Vector3(float(v[1]), 0, float(v[2]))
+			at.y = game.level.floor_at(at) + .05
+			game.player.spawn(at, deg_to_rad(float(v[3])))
+			game.input.yaw = deg_to_rad(float(v[3]))
+			game.input.pitch = 0.0
+			await measure("%s q%s" % [v[0], q])
 		var i := 0
 		for s in game.current.soldiers:
 			if s != game.player:

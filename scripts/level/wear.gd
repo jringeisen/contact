@@ -17,6 +17,7 @@ const WALLS := {
 	"concrete": {"leaks": .42, "rust": .30, "cracks": .075, "stains": .20},
 	"brick": {"leaks": .34, "rust": .15, "cracks": .024, "stains": .16},
 	"plaster": {"leaks": .34, "rust": .12, "cracks": .075, "stains": .12},
+	"harl": {"leaks": .42, "rust": .22, "cracks": .05, "stains": .30},
 }
 ## For floors, what lies in a square of `STEP` metres: the share of squares that get each.
 const FLOORS := {

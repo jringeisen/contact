@@ -27,8 +27,11 @@ func _ready() -> void:
 	for n: String in names:
 		if n != "metal":  # a surface, not a sound
 			check(there(n), "asked for in the code: " + n)
-	for kind: String in ["hard", "metal", "wood", "dirt", "water", "body"]:
+	for kind: String in ["hard", "metal", "wood", "dirt", "gravel", "water", "body"]:
 		check((there("impact_" + kind) or kind == "water") and (kind == "body" or there(Sfx.step_on(kind))), "impacts and steps on " + kind)
+
+	for about: Array in IslandAir.THINGS + IslandAir.STEADY:
+		check(there(about[0]) and IslandMotion.new(null).get(about[1]) is Array, "on the island: %s at its %s" % [about[0], about[1]])
 
 	var twice := 0
 	for sound: String in Sfx._takes:
@@ -41,7 +44,7 @@ func _ready() -> void:
 
 	# Steps are how an enemy is heard coming, so no surface and no take may give one away.
 	var steps: Array[float] = []
-	for kind: String in ["hard", "metal", "wood", "dirt", "water", "snow"]:
+	for kind: String in ["hard", "metal", "wood", "dirt", "water", "snow", "grass", "leaves", "gravel", "mud", "sand"]:
 		var each: Array[float] = []
 		for t: String in Sfx._takes[Sfx.step_on(kind)]:
 			each.append(loudness(t))

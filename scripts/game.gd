@@ -149,6 +149,9 @@ func apply_quality() -> void:
 	# Without glow, OpenGL sets colours before adding up the lights, and soldiers turn nearly black.
 	env.glow_enabled = q >= 1 or Materials.simple()
 	level.b.wear.show(q >= (2 if Materials.simple() else 1))  # Intel Macs have the least to spare
+	if "growth" in level:
+		level.growth.scale_to(q)
+		level.ground_for(q)
 	level.sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if q >= 1 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	# Soft shadows and contact shading are the two dearest effects per pixel.
 	RenderingServer.directional_soft_shadow_filter_set_quality([RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW,
@@ -233,7 +236,7 @@ func _begin(info: Dictionary) -> void:
 	effects = Effects.new()
 	_round.add_child(effects)
 	effects.marks.use(level)
-	if level.water > -INF:
+	if level.surface() > -INF:
 		effects.wet(level)
 
 	_earned = 0
@@ -397,6 +400,8 @@ func _rehearse() -> void:
 			ground.rehearse(eye.origin - eye.basis.z * 4.0)
 			if field:
 				field.rehearse(eye.origin - eye.basis.z * 2.5, eye.basis.x)
+			if "growth" in level:
+				level.growth.rehearse(eye.origin - eye.basis.z * 9.0)
 			if level.train:
 				level.train.rehearse(eye.origin - eye.basis.z * 14.0)
 		view.rehearse(true)
@@ -405,6 +410,8 @@ func _rehearse() -> void:
 		view.rehearse(false)
 		air.rehearsed()
 		ground.rehearsed()
+		if "growth" in level:
+			level.growth.rehearsed()
 		if level.train:
 			level.train.rehearsed()
 		shown.clear()
@@ -480,11 +487,14 @@ func _connect_session() -> void:
 
 func _on_fired(from: Vector3, hits: Array, s: Soldier) -> void:
 	for h: Dictionary in hits:
-		if h.point.y < level.water and from.y > level.water:  # the water stops the eye, not the bullet
-			effects.splash(from.lerp(h.point, (from.y - level.water) / (from.y - h.point.y)), .5, h == hits[0])
+		var top := level.surface()
+		if h.point.y < top and from.y > top:  # the water stops the eye, not the bullet
+			effects.splash(from.lerp(h.point, (from.y - top) / (from.y - h.point.y)), .5, h == hits[0])
 			if h.kind != "body":
 				continue
 		effects.impact(h.point, h.normal, h.kind, true, h == hits[0])
+	if hits and "growth" in level:
+		effects.through_leaves(from, hits[0].point)
 	var gun := s.weapon
 	var quiet := gun.heard_from < WeaponStats.HEARD_FROM
 	if s != player:  # their own is played with the rest of the shot, in FirstPersonView
@@ -508,10 +518,11 @@ func _on_struck(at: Vector3, normal: Vector3, kind: String, s: Soldier) -> void:
 
 func _on_exploded(at: Vector3, size := 1.0) -> void:
 	effects.explode(at, size, not current.clear(at, at + Vector3.DOWN * 3.0))  # high up there is no dirt to throw
+	level.on_blast(at, size)
 	var d := at.distance_to(player.eye())
 	Sfx.play_at("explosion", at, 4, 90 * size, 1.0 / size)
 	view.blast(d / size)
-	if at.y < level.water + .6:
+	if at.y < level.surface() + .6:
 		effects.splash(at, 5.0 * size)
 
 

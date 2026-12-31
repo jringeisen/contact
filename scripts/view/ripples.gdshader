@@ -35,7 +35,7 @@ void fragment() {
 	ALBEDO = mix(vec3(0.10, 0.115, 0.10), vec3(0.55, 0.58, 0.55), foam);
 	ROUGHNESS = 0.12;
 	vec3 light = light_at(place, vec3(0.0, 1.0, 0.0), vec3(0.0, 1.0, 0.0));
-	float known = known_at(place);
+	float known = known_at(place, vec3(0.0, 1.0, 0.0));
 	IRRADIANCE = vec4(light, known);
 	SPECULAR = 0.5 * mix(1.0, smoothstep(0.0, 0.3, light.g), known);
 	ALPHA = fade * clamp(abs(wave) * (0.36 + 0.10 * rough) + foam * 0.40, 0.0, 0.6);

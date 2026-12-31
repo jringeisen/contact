@@ -45,6 +45,7 @@ const REGEN_RATE := 40.0
 const LAYER_WORLD := 1
 const LAYER_SOLDIER := 2
 const LAYER_BOUNDS := 4  ## stops people, not bullets
+const LAYER_LEAVES := 64  ## stops the eyes of bots, nothing else
 
 var state := PlayerState.new()
 var weapon: WeaponStats  ## the gun in hand
@@ -95,6 +96,8 @@ func _ready() -> void:
 	_collider.shape = _shape
 	add_child(_collider)
 	_set_height(STAND_HEIGHT)
+	add_to_group("pushes")  # plants give way: see Growth
+	set_meta("pushes", .75)
 
 
 func height() -> float:

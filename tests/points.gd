@@ -173,6 +173,17 @@ func wire() -> void:
 	var got := Wire.unpack_match(data, 9, 1)
 	check(got.points.size() == 3 and got.points[0].team == 1 and got.points[0].hold == -1.0 and got.points[2].here == [1, 0]
 			and absf(got.points[2].hold - game.points[2].hold) < .001 and got.done == 4 and got.me.size() == 8, "the points arrive as they are (%d bytes)" % data.size())
+	var own: Array = [a.life, a.state.health, a.state.since_damage, a.state.respawn_in, a.save(), a.state.streak, a.state.rewards, a.state.armor]
+	check(var_to_bytes(got.me) == var_to_bytes(own), "one's own state arrives exactly")
+	var odd := [null, -3, 255, 256, .1, -0.5, 1.0, Vector3(1, -2, .3), [], [[true]], "words", Vector2(1, 2), {"a": 1}]
+	var b := StreamPeerBuffer.new()
+	Wire._write(b, odd)
+	b.seek(0)
+	check(var_to_bytes(Wire._read(b)) == var_to_bytes(odd), "and so would anything else")
+	var cut := StreamPeerBuffer.new()
+	cut.data_array = b.data_array.slice(0, 20)
+	Wire._read(cut)
+	check(true, "a list cut short does no harm")
 	check(Wire.unpack_match(data.slice(0, 48), 9, 1).is_empty(), "a packet cut short is thrown away")
 
 

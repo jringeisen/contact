@@ -16,7 +16,8 @@ static var _meshes := {}  ## name -> Mesh, without materials
 var _root: Node3D
 var _area: ScannedArea
 var _rng := RandomNumberGenerator.new()
-var _groups := {}  ## [name, whether it casts a shadow, region] -> Array of Transform3D
+var reach := 0.0  ## metres from which the next things are drawn, or 0 for any distance
+var _groups := {}  ## [name, whether it casts a shadow, region, reach] -> Array of Transform3D
 var _drawn := {}  ## name -> Mesh with this level's materials
 
 
@@ -41,10 +42,20 @@ static func size(name: String) -> Vector3:
 ## One of them, standing on the origin of `xf`.
 func put(name: String, xf: Transform3D, casts := true) -> void:
 	var at := (xf.origin / REGION).round()
-	var key := [name, casts, Vector2(at.x, at.z)]
+	var key := [name, casts, Vector2(at.x, at.z), reach]
 	if not _groups.has(key):
 		_groups[key] = []
 	_groups[key].append(xf)
+
+
+## One of them on something that moves.
+func on(what: Node3D, name: String, xf := Transform3D.IDENTITY) -> void:
+	var node := MeshInstance3D.new()
+	node.mesh = _dressed(name)
+	node.transform = xf
+	node.set_meta("prop", name)
+	node.visibility_range_end = reach if reach else 0.0
+	what.add_child(node)
 
 
 ## Fills a box standing on the origin of `xf` with a tidy stack of them, stretched a little to fit.
@@ -91,6 +102,9 @@ func finish() -> void:
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if key[1] else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.set_meta("prop", key[0])  # for tests/parts
 		node.lod_bias = COARSEST if key[0].begins_with("wreck") and not key[1] else COARSE
+		if key[3]:
+			node.visibility_range_end = key[3] + REGION / 2
+			node.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 		_root.add_child(node)
 	_groups.clear()
 
@@ -102,8 +116,9 @@ func _dressed(name: String) -> Mesh:
 			var file := PATH % name + ("_%d" % (i + 1) if i else "")
 			var m := StandardMaterial3D.new()
 			m.albedo_texture = load(file + "_colour.jpg")
-			m.normal_enabled = true
-			m.normal_texture = load(file + "_normal.jpg")
+			m.normal_enabled = ResourceLoader.exists(file + "_normal.jpg")
+			if m.normal_enabled:
+				m.normal_texture = load(file + "_normal.jpg")
 			m.roughness_texture = load(file + "_arm.jpg")
 			m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
 			m.metallic = 1.0

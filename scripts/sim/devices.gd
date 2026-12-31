@@ -123,7 +123,7 @@ func _in_sights(s: Soldier) -> Soldier:
 		if off < least and off < deg_to_rad(rule("spotter").within_deg) + atan(.45 / maxf(.5, to.length())):
 			best = foe
 			least = off
-	if best and [best.heart(.6), best.eye()].any(func(at: Vector3) -> bool: return _game.clear(eye, at) and not _game.smoky(eye, at)):
+	if best and [best.heart(.6), best.eye()].any(func(at: Vector3) -> bool: return _game.sees(eye, at)):
 		return best
 	return null
 

@@ -83,6 +83,8 @@ func _build() -> void:
 		model.queue_free()
 	model = FieldModels.car()
 	add_child(model)
+	model.add_to_group("pushes")
+	model.set_meta("pushes", 2.0)
 	_skins.clear()
 	_hung.clear()
 	_dents.clear()

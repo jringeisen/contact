@@ -73,6 +73,7 @@ func _ready() -> void:
 		var n: Node3D = _models.transport.duplicate()
 		add_child(n)
 		_flyers.append(n)
+		n.add_to_group("washes")
 		sound(n, "rotor", -5.0 if royale.berth(player)[0] == i else -1.0, 45.0)
 	for c in royale.cars:
 		var n := CarView.new()

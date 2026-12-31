@@ -319,7 +319,7 @@ func _look_around() -> void:
 		var reach := NAME_REACH * (soldier.weapon.zoom if soldier.looks_through_scope() else 1.0)
 		var ray := PhysicsRayQueryParameters3D.create(eye, eye + soldier.view_basis() * Vector3.FORWARD * reach, Soldier.LAYER_WORLD | Soldier.LAYER_SOLDIER, [soldier.get_rid()])
 		var hit := space.intersect_ray(ray)
-		if hit and hit.collider is Soldier and not game.smoky(eye, hit.position):
+		if hit and hit.collider is Soldier and game.sees(eye, hit.position):
 			_pointed = hit.collider
 
 
@@ -540,7 +540,7 @@ func _draw_fuse(c: Vector2, st: PlayerState) -> void:
 
 ## Whether nothing, smoke included, is in the way.
 func _plain(from: Vector3, to: Vector3) -> bool:
-	return game.clear(from, to) and not game.smoky(from, to)
+	return game.sees(from, to)
 
 
 ## Points at any grenade close enough to hurt.

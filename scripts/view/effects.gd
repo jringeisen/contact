@@ -2,6 +2,7 @@ class_name Effects
 extends Node3D
 ## Short-lived visuals: tracers, flashes, impact dust, bullet marks, shell cases.
 
+const SOIL := {"grass": Color(.27, .22, .15, .8), "leaves": Color(.25, .19, .13, .8), "mud": Color(.17, .13, .09, .85), "gravel": Color(.42, .39, .35, .8), "sand": Color(.62, .54, .42, .85), "hard": Color(.36, .35, .34, .7)}  ## what a bullet throws up there
 const SHELL_LIFE := 2.5
 const TRAIL_PUFFS := 420
 const TRAIL_LIFE := 1.7
@@ -30,6 +31,7 @@ var _loose := []  ## pieces lying about: [body, age, what is seen of it], the ol
 var _trail: MultiMeshInstance3D  ## the smoke behind rockets, all in one
 var _trail_puffs := []  ## [where, drift, age, size, a number of its own], one for each instance in turn
 var _trail_next := 0
+var _leaves_at := 0  ## when leaves were last shot down, in milliseconds
 
 
 func _ready() -> void:
@@ -176,16 +178,20 @@ func impact(point: Vector3, normal: Vector3, kind: String, bullet := true, heard
 	else:
 		var what := marks.hole(point, normal, kind) if bullet else HitMarks.BY_KIND.get(kind, "concrete") as String
 		var look: Array = HitMarks.LOOKS[what]
-		_puff(point, normal, look[3], 12, .9)
+		var earth := Sfx.earth(kind, point)
+		_puff(point, normal, SOIL.get(earth, look[3]), 12, .9)
 		if not bullet:
 			return
 		match what:
 			"metal":
 				_sparks(point, normal)
 			"gravel", "sand", "snow", "slush":  # clods thrown up
-				_puff(point, normal, Color(look[3].darkened(.2), .9), 6, .5, 4.5, .45)
-			"wood":  # splinters
+				_puff(point, normal, Color((SOIL.get(earth, look[3]) as Color).darkened(.2), .9), 6, .5, 4.5, .45)
+				if earth == "leaves":
+					_chips(point, normal, Color(.34, .24, .13))
+			"wood", "boards", "peeling":  # splinters
 				_chips(point, normal, Color(.62, .47, .30))
+				_bits(point, normal, Color(.16, .12, .09), 4, Vector3(.030, .010, .016), 2.6, Vector3.ZERO, .7)  # and bark or old paint
 			"fabric":
 				pass
 			_:
@@ -193,7 +199,27 @@ func impact(point: Vector3, normal: Vector3, kind: String, bullet := true, heard
 	if not bullet:
 		return
 	if heard:
-		Sfx.play_at("impact_" + (kind if kind in ["body", "metal", "wood", "dirt"] else "dirt" if kind == "snow" else "hard"), point, -9, 32)
+		var earth := Sfx.earth(kind, point)
+		if earth in ["gravel", "sand"]:
+			kind = earth
+		Sfx.play_at("impact_" + (kind if kind in ["body", "metal", "wood", "dirt", "gravel", "sand"] else "dirt" if kind == "snow" else "hard"), point, -9, 32)
+
+
+## A bullet that goes through a bush or the top of a tree brings some leaves down.
+func through_leaves(from: Vector3, to: Vector3) -> void:
+	var eye := get_viewport().get_camera_3d()
+	var now := Time.get_ticks_msec()
+	if eye == null or now - _leaves_at < 90:
+		return
+	var ray := PhysicsRayQueryParameters3D.create(from.move_toward(to, 1.5), to, Soldier.LAYER_LEAVES)
+	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+	if hit.is_empty() or eye.global_position.distance_to(hit.position) > 45.0:
+		return
+	_leaves_at = now
+	var at: Vector3 = hit.position + (to - from).normalized() * .35
+	Sfx.play_at("bush", at, -14, 22, 1.15)
+	for i in 2:
+		_bits(at, Vector3.UP, [Color(.17, .20, .06), Color(.26, .20, .08)][i], 4, Vector3(.045, .003, .030), .7, (to - from).normalized() * .8, 1.6, -2.2)
 
 
 ## For a level with water, before the first splash.
@@ -575,7 +601,7 @@ func _chips(point: Vector3, normal: Vector3, color: Color) -> void:
 
 
 ## Small pieces that fly off and fall. `along` is the speed they have anyway.
-func _bits(point: Vector3, normal: Vector3, color: Color, amount: int, size: Vector3, speed: float, along: Vector3, life := .9) -> void:
+func _bits(point: Vector3, normal: Vector3, color: Color, amount: int, size: Vector3, speed: float, along: Vector3, life := .9, pull := -9.8) -> void:
 	var p := CPUParticles3D.new()
 	p.local_coords = true
 	p.one_shot = true
@@ -587,6 +613,7 @@ func _bits(point: Vector3, normal: Vector3, color: Color, amount: int, size: Vec
 	p.spread = 40
 	p.initial_velocity_min = way.length() * .45
 	p.initial_velocity_max = way.length() * 1.4
+	p.gravity = Vector3(0, pull, 0)
 	p.angle_max = 360
 	p.scale_amount_min = .5
 	p.scale_amount_max = 1.3

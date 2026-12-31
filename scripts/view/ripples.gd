@@ -13,7 +13,7 @@ var _now := 0.0  ## rather than TIME in the shader, so that it stops while the g
 
 
 func _init(level: Level) -> void:
-	_surface = level.water
+	_surface = level.surface()
 	multimesh = MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	multimesh.use_custom_data = true

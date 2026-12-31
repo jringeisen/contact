@@ -19,10 +19,18 @@ uniform float damp = 0.0;  // how far the damp patches on the ground show
 
 varying vec3 place;
 varying vec3 facing;
+#ifdef ROOMS  // Gannet Island, where clouds pass
+global uniform vec4 gusts;
+#include "res://scripts/view/clouds.gdshaderinc"
+varying float sunny;
+#endif
 
 void vertex() {
 	place = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	facing = MODEL_NORMAL_MATRIX * NORMAL;
+#ifdef ROOMS
+	sunny = sunlit(place.xz);
+#endif
 }
 
 // OpenGL (Intel Macs) hands over colours as sRGB and expects ALBEDO that way; the others are linear.
@@ -74,8 +82,11 @@ void fragment() {
 	METALLIC = arm.b * (1.0 - grime);
 
 	vec3 light = light_at(place, n, n);
-	float known = known_at(place);
+	float known = known_at(place, n);
 	IRRADIANCE = vec4(light * arm.r, known);
+#ifdef ROOMS
+	ALBEDO *= mix(sunny, 1.0, known);
+#endif
 	// Dark places have little sky in sight to shine back.
 	SPECULAR = 0.5 * mix(1.0, smoothstep(0.0, 0.16, light.g), known) * arm.r;
 }

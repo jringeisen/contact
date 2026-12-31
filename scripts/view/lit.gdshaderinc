@@ -98,7 +98,7 @@ void fragment() {
 	vec3 faces = normalize(mix(NORMAL, TANGENT * fine.x + BINORMAL * fine.y + NORMAL * fine.z, bump));
 	vec3 off = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
 	vec3 light = light_at(place, off, normalize((INV_VIEW_MATRIX * vec4(faces, 0.0)).xyz));
-	float known = known_at(place);
+	float known = known_at(place, off);
 	IRRADIANCE = vec4(light, known);
 	// Dark places have little sky in sight to shine back; metal shows the room there instead.
 	float open = mix(1.0, smoothstep(0.0, 0.16, light.g), known);

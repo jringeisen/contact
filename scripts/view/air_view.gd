@@ -122,6 +122,8 @@ func _on_called(sup: Support) -> void:
 		_:
 			return
 	add_child(n)
+	if sup.kind == Support.Kind.HELICOPTER:
+		n.add_to_group("washes")
 	_craft[sup] = n
 	_place(sup, n)
 

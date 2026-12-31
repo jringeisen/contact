@@ -26,6 +26,14 @@ common/physics_interpolation=true
 
 [shader_globals]
 
+eye={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+gusts={
+"type": "vec4",
+"value": Vector4(1, 0, 0, 0)
+}
 lightning={
 "type": "float",
 "value": 0.0

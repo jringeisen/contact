@@ -44,7 +44,7 @@ void fragment() {
 	ROUGHNESS = mix(0.07, 0.5, scum);
 	vec3 up = vec3(0.0, 1.0, 0.0);
 	vec3 light = light_at(place, up, up);
-	float known = known_at(place);
+	float known = known_at(place, up);
 	IRRADIANCE = vec4(light, known);
 	// Under a roof there is little sky to shine back.
 	SPECULAR = 0.5 * mix(1.0, smoothstep(0.0, 0.3, light.g), known);

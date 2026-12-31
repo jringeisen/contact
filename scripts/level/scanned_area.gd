@@ -22,6 +22,16 @@ const LOOKS := {
 	"plaster": {"tile": 3.2, "bump": 1.0, "coat": true, "hue": Color(.90, .84, .73)},
 	"paint": {"tile": 2.0, "bump": .8, "coat": true},
 	"metal": {"from": "paint", "tile": 1.5, "bump": .6, "coat": true},
+	"harl": {"tile": 3.6, "bump": .8, "tone": 1.25},  # rough plaster that decades of rain have stained
+	"paper": {"tile": 2.6, "bump": .7, "coat": true},  # on the walls of rooms, faded and torn
+	"slate": {"tile": 2.5, "bump": 1.0, "tone": .62, "hue": Color(.95, .97, 1.0)},
+	"boards": {"tile": 1.5, "bump": 1.0, "tone": 2.1, "hue": Color(1.0, .86, .70)},
+	"peeling": {"tile": 1.1, "bump": 1.0, "coat": true},
+	"stones": {"tile": 1.7, "bump": 1.0, "tone": 3.2, "hue": Color(.92, .97, 1.02)},
+	"sheet": {"tile": 7.0, "bump": .7, "coat": true},  # corrugated iron, painted once
+	"container": {"from": "sheet", "tile": 7.0, "bump": 1.2, "coat": true},
+	"siding": {"tile": 2.2, "bump": 1.0, "coat": true},
+	"tiles": {"tile": 1.7, "bump": .6, "tone": .8},
 	"fabric": {"tile": .45, "bump": 1.0, "coat": true, "hue": Color(.88, .88, .86)},
 }
 
@@ -29,6 +39,7 @@ var area: AABB
 var lowest := 0.0  ## the height of the lowest floor, where walls get dirty at their foot too
 var damp := 1.0  ## 0 in a dry place
 var _light: Texture3D
+var rooms: RoomLight  ## the light inside the houses of a level too large to have it all worked out
 var _mine := {}  ## plain material -> the one drawn
 var _from_above := {}  ## the same for floors
 
@@ -62,7 +73,7 @@ func _photographed(from: StandardMaterial3D, set_name: String) -> Material:
 		tint = tint * (look.get("tone", 1.0) / maxf(1.0, maxf(tint.r, maxf(tint.g, tint.b)))) * (look.get("hue", Color.WHITE) as Color)
 		tint = Color(tint.r, tint.g, tint.b).linear_to_srgb()
 	var m := ShaderMaterial.new()
-	m.shader = SHADER
+	m.shader = RoomLight.shader() if rooms else SHADER
 	m.set_meta("made_of", set_name)
 	for map: String in ["colour", "normal", "arm"]:
 		m.set_shader_parameter(map + "_map", load(Materials.SCANS % [look.get("from", set_name), map]))
@@ -85,6 +96,8 @@ func known() -> bool:
 
 ## Tells a material that draws with the baked light where to find it.
 func light(m: ShaderMaterial) -> void:
+	if rooms:
+		rooms.light(m)
 	if _light == null:
 		return
 	m.set_shader_parameter("bounce", _light)

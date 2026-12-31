@@ -62,9 +62,10 @@ static func get_material(set_name: String, tint := Color.WHITE, tile := 2.5, met
 		m.normal_texture = load("res://textures/%s_normal.png" % set_name)
 		m.roughness_texture = load("res://textures/%s_rough.png" % set_name)
 	else:
-		m.albedo_texture = load(SCANS % [set_name, "colour"])
-		m.normal_texture = load(SCANS % [set_name, "normal"])
-		m.roughness_texture = load(SCANS % [set_name, "arm"])
+		var from: String = ScannedArea.LOOKS.get(set_name, {}).get("from", set_name)
+		m.albedo_texture = load(SCANS % [from, "colour"])
+		m.normal_texture = load(SCANS % [from, "normal"])
+		m.roughness_texture = load(SCANS % [from, "arm"])
 		m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
 	m.set_meta("set", set_name)
 	m.metallic = metal
@@ -99,6 +100,7 @@ static func file_colours(m: StandardMaterial3D) -> Material:
 ## A gun's own material with a finish over it (see Shop). `mat` may be shared, so it is copied.
 static func finished(mat: StandardMaterial3D, finish: String) -> ShaderMaterial:
 	var m: StandardMaterial3D = mat.duplicate()
+	m.remove_meta("lit_rooms")
 	m.remove_meta("lit")  # the copy has the bare gun's stand-in
 	m.set_meta("finish", finish)
 	var s := _stand_in(m, false, true)
@@ -130,23 +132,24 @@ static func _lit(mat: Material) -> Material:
 	var m := mat.get_meta("plain", mat) as StandardMaterial3D
 	if m == null or m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or m.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED or m.emission_enabled:
 		return mat
-	var s: ShaderMaterial = m.get_meta("lit") if m.has_meta("lit") else _stand_in(m, mat != m and not m.has_meta("finish"))
-	m.set_meta("lit", s)
+	var kept := "lit_rooms" if area.rooms else "lit"  # a level with light for each house has a shader of its own
+	var s: ShaderMaterial = m.get_meta(kept) if m.has_meta(kept) else _stand_in(m, mat != m and not m.has_meta("finish"), false, area.rooms != null)
+	m.set_meta(kept, s)
 	area.light(s)
 	return s
 
 
 ## For something that stands in a level for good: drawn with the light baked for that level.
 static func placed(m: StandardMaterial3D, where: ScannedArea) -> ShaderMaterial:
-	var s := _stand_in(m, false, not where.known())
+	var s := _stand_in(m, false, not where.known() and where.rooms == null, where.rooms != null)
 	where.light(s)
 	return s
 
 
-static func _stand_in(m: StandardMaterial3D, file_colours: bool, plain_light := false) -> ShaderMaterial:
+static func _stand_in(m: StandardMaterial3D, file_colours: bool, plain_light := false, rooms := false) -> ShaderMaterial:
 	var kind := ""
 	var finish: String = m.get_meta("finish", "")
-	for d: Array in [["TRIPLANAR", m.uv1_triplanar], ["PAINTED", m.vertex_color_use_as_albedo], ["FILE_COLOURS", file_colours], ["NEAR", m.use_z_clip_scale], ["FINISH", finish != ""], ["PLAIN_LIGHT", plain_light]]:
+	for d: Array in [["TRIPLANAR", m.uv1_triplanar], ["PAINTED", m.vertex_color_use_as_albedo], ["FILE_COLOURS", file_colours], ["NEAR", m.use_z_clip_scale], ["FINISH", finish != ""], ["PLAIN_LIGHT", plain_light], ["ROOMS", rooms]]:
 		if d[1]:
 			kind += "#define %s\n" % d[0]
 	if not _lit_shaders.has(kind):
