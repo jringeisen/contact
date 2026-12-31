@@ -3,8 +3,8 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cjrmty3a1xdt0"
-path.s3tc="res://.godot/imported/glock_0_base.jpg-e78e2ee141c7a14cddeea1d7517454c2.s3tc.ctex"
-path.etc2="res://.godot/imported/glock_0_base.jpg-e78e2ee141c7a14cddeea1d7517454c2.etc2.ctex"
+path.bptc="res://.godot/imported/glock_0_base.jpg-e78e2ee141c7a14cddeea1d7517454c2.bptc.ctex"
+path.astc="res://.godot/imported/glock_0_base.jpg-e78e2ee141c7a14cddeea1d7517454c2.astc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -13,12 +13,12 @@ metadata={
 [deps]
 
 source_file="res://models/guns/glock_0_base.jpg"
-dest_files=["res://.godot/imported/glock_0_base.jpg-e78e2ee141c7a14cddeea1d7517454c2.s3tc.ctex", "res://.godot/imported/glock_0_base.jpg-e78e2ee141c7a14cddeea1d7517454c2.etc2.ctex"]
+dest_files=["res://.godot/imported/glock_0_base.jpg-e78e2ee141c7a14cddeea1d7517454c2.bptc.ctex", "res://.godot/imported/glock_0_base.jpg-e78e2ee141c7a14cddeea1d7517454c2.astc.ctex"]
 
 [params]
 
 compress/mode=2
-compress/high_quality=false
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

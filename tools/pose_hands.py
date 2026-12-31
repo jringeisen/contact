@@ -344,11 +344,7 @@ def left_hands(gun, parts, solid, right):
         out["hold"] = solve(body, (.006, -.052, .222), (-.40, -.05, -.90), (-1, 0, -.2), shape=[0, .9, 1.0, .5] * 4 + WRAP[16:], touch=ALL)
         out["mag"] = solve(mirrored(surface(parts["magazine"])), (.046, -.020, -.250), (-.62, .12, -.78), (-.15, .98, .1), shape=WRAP, touch=ALL)
         return out
-    elif gun == "scorpion":  # nothing ahead of the magazine to hold, so that is what the hand takes
-        mag = mirrored(surface(parts["magazine"]))
-        out["hold"] = solve(mag, (.014, -.052, -.022), (-.30, .10, -.95), (-1, 0, -.1), shape=[0, .45, .7, .35] * 4 + WRAP[16:], touch=ALL)
-        out["mag"] = out["hold"]
-    else:
+    else:  # the pistols, and the Skorpion, which has nothing ahead of the magazine to hold: round the other hand
         other = HAND.skin(np.array(right))
         glove = surface(other[HAND.faces])
         y, z = RIGHT[gun]["web"][1], RIGHT[gun]["web"][0]
@@ -357,7 +353,10 @@ def left_hands(gun, parts, solid, right):
         m = parts["magazine"].reshape(-1, 3)
         low, high = m.min(0), m.max(0)
         mag = mirrored(surface(parts["magazine"]))
-        out["mag"] = solve(mag, (.012, low[1] + .012, high[2] + .002), (-.45, .35, -.80), (-.75, .65, 0), shape=[0, .5, .6, .3] * 4 + WRAP[16:], touch=ALL)
+        if gun == "scorpion":
+            out["mag"] = solve(mag, (.014, -.052, -.022), (-.30, .10, -.95), (-1, 0, -.1), shape=[0, .45, .7, .35] * 4 + WRAP[16:], touch=ALL)
+        else:
+            out["mag"] = solve(mag, (.012, low[1] + .012, high[2] + .002), (-.45, .35, -.80), (-.75, .65, 0), shape=[0, .5, .6, .3] * 4 + WRAP[16:], touch=ALL)
     # Working the action.
     body = mirrored(solid)
     over = dict(fingers=(-.72, -.28, -.55), palm=(-.35, -.93, .0), shape=[0, .6, .7, .4] * 4 + WRAP[16:], touch=FINGERS + ["Thumb"])

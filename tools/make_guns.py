@@ -66,7 +66,7 @@ GUNS = {
                    parts=dict(magazine=["23.*", "24.*", "25.*"], bolt=["%d.*" % i for i in range(15, 23)])),
     "glock18": dict(black=[], turn=FLIP, length=.204, trigger="2.7", bore="2.5", drop=["0.*"],
                     parts=dict(magazine=["1.*"], bolt=["2.2", "2.4", "2.10", "2.3", "2.13", "2.9"], barrel=["2.5"])),
-    "m249": dict(black=[], turn=FLIP, length=.920, trigger="0.94", bore="0.83", drop=["0.126", "0.128"],  # the carrying handle stands in the way of the sights
+    "m249": dict(black=["0.1"], turn=FLIP, length=.920, trigger="0.94", bore="0.83", drop=["0.126", "0.128"],  # the carrying handle stands in the way of the sights
                  parts=dict(magazine=["0.0", "0.1"], barrel=["0.83"], sight=["0.59", "0.80", "0.7"]), cut=[("0.83", .050, "device", "ahead")]),
     "m1014": dict(black=[], keep="colors", split=80, turn=AS_IS, level=(.0522, -.0689, 1), move=(0, -.017), length=.885, trigger="1.22", bore="0.1",
                   parts=dict(bolt=["0.11", "0.13"], device=["0.1"], loader=["1.%d" % i for i in range(1, 16)])),
@@ -414,6 +414,7 @@ LOOK = {"glock": black_glock, "glock18": black_glock, "famas": black_famas, "m24
 
 
 def main():
+    import shine_guns
     work = sys.argv[1]
     os.makedirs(OUT, exist_ok=True)
     for gun in sys.argv[2:] or GUNS:
@@ -446,6 +447,7 @@ def main():
             out[n] = (origin.round(4), mats)
             print(gun, n.ljust(9), sum(map(len, mats.values())), "from", (lo * 1000).round(1).tolist(), "to", (hi * 1000).round(1).tolist())
         write_glb(f"{OUT}/{gun}.glb", out, names)
+        shine_guns.shine(gun, OUT)
 
 
 if __name__ == "__main__":

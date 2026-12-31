@@ -218,6 +218,7 @@ static func surface(gun: String, sheet: String, close: bool, finish := "") -> Ma
 		m.albedo_texture = load(path % "base")
 		m.normal_enabled = true
 		m.normal_texture = load(path % "normal")
+		m.normal_scale = .5 if gun == "m249" else 1.0  # its dents are drawn far too deep
 		m.roughness_texture = orm
 		m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
 		m.metallic = 1.0
@@ -322,6 +323,11 @@ func _build() -> void:
 		_done()
 	elif id == "famas" and not optic:
 		_channel_sights()
+	elif id == "shotgun":  # its own bead is too small to aim with
+		_holder(Vector3(0, _place.iron[2], _place.iron[3] - longer))
+		_box(Vector3(.0024, .0050, .0036), .0005, _anodised, Vector3(0, -.0034, 0))
+		_spun([[-.0028, .0005], [-.0023, .0016], [-.0013, .0025], [0, .0028], [.0013, .0025], [.0023, .0016], [.0028, .0005]], _mat(Color(.78, .60, .28), .9, .5))
+		_done()
 	elif id == "m24":  # the rest of the bolt, seen when it is drawn back
 		_holder(Vector3.ZERO, 1.0, bolt)
 		_spun([[-.092, .0070], [-.090, .0082], [-.004, .0082]], _screw)
@@ -351,13 +357,12 @@ func _borrow_magazine(from: String, shift: Vector3) -> void:
 func _channel_sights() -> void:
 	var iron: Array = _place.iron
 	_holder(Vector3(0, iron[0], iron[1]))
-	for s: float in [-1.0, 1.0]:  # a plate with a hole to look through
-		_box(Vector3(.0070, .0120, .0016), .0003, _black, Vector3(s * .0056, -.0020, 0))
-	_box(Vector3(.0050, .0060, .0016), .0002, _black, Vector3(0, -.0051, 0))
-	_box(Vector3(.0050, .0014, .0016), .0002, _black, Vector3(0, .0032, 0))
+	Parts.add(_into, Parts.lathe([[0, .0027], [0, .0040], [.0004, .0044], [.0016, .0044], [.0020, .0040], [.0020, .0027], [0, .0027]], 32 if _near else 14), _anodised, Vector3.ZERO, Vector3.ZERO, not _near)
+	_box(Vector3(.0056, .0080, .0020), .0004, _anodised, Vector3(0, -.0076, .0010))
+	_box(Vector3(.0150, .0030, .0070), .0006, _anodised, Vector3(0, -.0112, .0010))
 	_done()
 	_holder(Vector3(0, iron[2], iron[3]))
-	_box(Vector3(.0017, .0080, .0020), .0002, _black, Vector3(0, -.0040, 0))
+	_box(Vector3(.0017, .0080, .0020), .0002, _anodised, Vector3(0, -.0040, 0))
 	_done()
 
 
