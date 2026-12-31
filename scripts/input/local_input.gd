@@ -344,8 +344,8 @@ func _rest_sight(tick: float) -> void:
 	if followed:
 		_sight = eye + look * eye.distance_to(_followed_at)
 	else:
-		var hit := soldier.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(eye, eye + look * 200.0, Soldier.LAYER_WORLD))
-		_sight = hit.position if hit else eye + look * 200.0
+		var hit := soldier.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(eye, eye + look * soldier.game.level.eye_reach, Soldier.LAYER_WORLD))
+		_sight = hit.position if hit else eye + look * soldier.game.level.eye_reach
 	_sight_tick = tick
 	_rested = Vector2(yaw, pitch)
 

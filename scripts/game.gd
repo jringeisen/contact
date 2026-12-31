@@ -390,6 +390,13 @@ func _rehearse() -> void:
 	_cover = cover
 	var shown := effects
 	await get_tree().process_frame
+	if field:
+		var guns := field.guns_about()
+		for id: String in guns:
+			RifleModel.prepare(id, guns[id])
+			await get_tree().process_frame
+			if effects != shown or not is_instance_valid(shown):
+				break
 	for i in 5:
 		if effects != shown or not is_instance_valid(shown):
 			break

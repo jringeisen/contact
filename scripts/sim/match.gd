@@ -69,7 +69,7 @@ var was_now := 0.0  ## what `now` was a tick ago
 var salt := randi()  ## makes the scatter of shots differ between rounds
 var _support_count := 0
 var _until_score := 0.0
-var past := {}  ## Soldier -> their last [feet, height], newest last
+var past := {}  ## Soldier -> their last [feet, height, lie, head], newest last
 var _strides := {}  ## Soldier -> metres waded since the last splash
 var rescues := 0  ## times the out-of-bounds safety net was needed (should stay 0)
 
@@ -144,14 +144,14 @@ func respawn(s: Soldier) -> void:
 func where(s: Soldier, at: float) -> Array:
 	var trail: Array = past.get(s, [])
 	if at < 0.0 or trail.is_empty():
-		return [s.feet(), s.height(), s.lie()]
+		return [s.feet(), s.height(), s.lie(), s.head()]
 	var i := clampf(trail.size() - 1 - (tick - 1 - at), 0, trail.size() - 1)
 	var a: Array = trail[floori(i)]
 	var b: Array = trail[ceili(i)]
 	if a[0].distance_to(b[0]) > 3.0:  # a spawn, not a step
 		return b
 	var lay: Vector3 = b[2] if i - floorf(i) >= .5 else a[2]
-	return [a[0].lerp(b[0], i - floorf(i)), lerpf(a[1], b[1], i - floorf(i)), lay]
+	return [a[0].lerp(b[0], i - floorf(i)), lerpf(a[1], b[1], i - floorf(i)), lay, a[3].lerp(b[3], i - floorf(i))]
 
 
 func _physics_process(delta: float) -> void:
@@ -164,7 +164,7 @@ func _physics_process(delta: float) -> void:
 		level.keep_time(tick)
 		_step(delta)
 		for s: Soldier in past:
-			past[s].append([s.feet(), s.height(), s.lie()])
+			past[s].append([s.feet(), s.height(), s.lie(), s.head()])
 			if past[s].size() > REMEMBER:
 				past[s].pop_front()
 	ticked.emit()

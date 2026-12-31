@@ -57,6 +57,8 @@ const PLACES := {
 }
 
 static var _surfaces := {}
+static var _mats := {}  ## one of each kind of _mat()
+static var _ready_made := {}  ## the models that prepare() has loaded, so that they stay in memory
 
 var id := "m4"
 var fitted := {}  ## slot -> attachment id
@@ -115,10 +117,18 @@ func _part(slot: String) -> String:
 	return fitted.get(slot, "")
 
 
-func _mat(tint: Color, metal: float, rough: float, grain := .3, tile := .10) -> StandardMaterial3D:
+func _mat(tint: Color, metal: float, rough: float, grain := .3, tile := .10, shine := .4) -> StandardMaterial3D:
+	var key := [tint, metal, rough, grain, tile, shine, _near]
+	if not _mats.has(key):
+		_mats[key] = _make_mat(tint, metal, rough, grain, tile, shine)
+	return _mats[key]
+
+
+func _make_mat(tint: Color, metal: float, rough: float, grain: float, tile: float, shine: float) -> StandardMaterial3D:
 	var m: StandardMaterial3D = Materials.get_material("metal", tint, tile, metal, false).duplicate()
 	m.vertex_color_use_as_albedo = true
 	m.normal_scale = grain
+	m.metallic_specular = shine
 	m.roughness = rough
 	return near(m) if _near else m
 
@@ -233,8 +243,7 @@ func _ready() -> void:
 	_anodised = _mat(Color(.17, .172, .18), .35, .85)
 	_steel = _mat(Color(.22, .22, .222), .75, .75, .4)
 	_polymer = _mat(Color(.13, .13, .132), 0, 1.0, .8, .03)
-	_black = _mat(Color(.018, .018, .02), 0, 1.0)
-	(_black as StandardMaterial3D).metallic_specular = .08
+	_black = _mat(Color(.018, .018, .02), 0, 1.0, .3, .10, .08)
 	_screw = _mat(Color(.42, .42, .43), .9, .7)
 	launcher = Armory.launcher(id)
 	pistol = Armory.sidearm(id) and not launcher
@@ -261,11 +270,28 @@ func _ready() -> void:
 	locks_open = id in ["m16", "m82", "glock", "deagle", "glock18", "svd", "scar", "scorpion", "m249", "m1014"]
 	for n: Node3D in [magazine, bolt, muzzle, eject]:
 		add_child(n)
+	Parts.keeping = true
 	_build()
+	Parts.keeping = false
 	magazine.position = mag_rest
 	magazine.visible = not by_shell  # a loose shell, seen only while loading
 	muzzle.position = Vector3(0, 0, muzzle_z)
 	eject.position = _place.port
+
+
+## Loads a gun as others hold it and shapes all that fits on it, so that the first one to turn up in a fight
+## does not hold up the picture.
+static func prepare(p_id: String, builds: Array) -> void:
+	var path := "res://models/guns/%s.glb" % p_id
+	if not _ready_made.has(path):
+		_ready_made[path] = load(path)
+	var here := Node3D.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(here)
+	for b: Dictionary in builds:
+		var g := RifleModel.new(false, p_id, b)
+		here.add_child(g)
+		Materials.light(g)
+	here.free()
 
 
 func _build() -> void:
@@ -681,8 +707,7 @@ func _turret(at: Vector3, out: Vector3, r: float, height: float) -> void:
 
 
 func _scope_glass(front: float, front_r: float, back: float, back_r: float) -> void:
-	var glass := _mat(Color(.05, .06, .11), .9, .12, 0)
-	glass.metallic_specular = 1.0
+	var glass := _mat(Color(.05, .06, .11), .9, .12, 0, .10, 1.0)
 	_spun([[front, front_r], [front + .001, front_r]], glass, Vector3(0, SCOPE_Y, 0))
 	_spun([[back - .001, back_r], [back, back_r]], glass, Vector3(0, SCOPE_Y, 0))
 

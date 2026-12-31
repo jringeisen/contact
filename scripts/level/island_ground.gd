@@ -8,8 +8,6 @@ const HALF := 400.0
 const STEP := 2.0  ## between the heights that are kept
 const N := 401  ## heights along each side
 const PIECE := 50  ## heights along each side of a piece of ground, so 100 m
-const COARSE := 5  ## a far piece is drawn with every fifth height
-const NEAR := 190.0  ## metres to the middle of a piece within which it is drawn in full
 const MAP := 800  ## pixels along each side of the picture that tells the shader about roads and yards
 const REACH := 4.0  ## metres either side of a road's edge that the picture can tell apart
 
@@ -237,27 +235,23 @@ func build(to: Node3D, solid: StaticBody3D, mat: Material) -> void:
 					top = maxf(top, heights[y * N + x])
 			if top < -2.0:
 				continue
-			var near := _piece(i, j, 1, mat)
-			near.visibility_range_end = NEAR
-			to.add_child(near)
-			var far := _piece(i, j, COARSE, mat)
-			far.visibility_range_begin = NEAR
-			to.add_child(far)
+			# In full however far away: drawn any coarser, a hill hides less or more than it stops bullets.
+			var piece := _piece(i, j, mat)
+			to.add_child(piece)
 			var c := CollisionShape3D.new()
-			c.shape = near.mesh.create_trimesh_shape()
+			c.shape = piece.mesh.create_trimesh_shape()
 			solid.add_child(c)
 
 
-## One piece. The far kind has a skirt, so that no gap shows where it meets a near one.
-func _piece(i: int, j: int, by: int, mat: Material) -> MeshInstance3D:
-	var n := PIECE / by + 1
+func _piece(i: int, j: int, mat: Material) -> MeshInstance3D:
+	var n := PIECE + 1
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var order := PackedInt32Array()
 	for y in n:
 		for x in n:
-			var gi := i + x * by
-			var gj := j + y * by
+			var gi := i + x
+			var gj := j + y
 			var h := heights[gj * N + gi]
 			verts.append(Vector3(gi * STEP - HALF, h, gj * STEP - HALF))
 			var w := heights[gj * N + maxi(gi - 1, 0)] - heights[gj * N + mini(gi + 1, N - 1)]
@@ -267,19 +261,6 @@ func _piece(i: int, j: int, by: int, mat: Material) -> MeshInstance3D:
 		for x in n - 1:
 			var k := y * n + x
 			order.append_array([k, k + 1, k + n + 1, k, k + n + 1, k + n])
-	if by > 1:
-		var rim: Array[int] = []
-		for x in n - 1: rim.append(x)
-		for y in n - 1: rim.append(y * n + n - 1)
-		for x in n - 1: rim.append(n * n - 1 - x)
-		for y in n - 1: rim.append((n - 1 - y) * n)
-		var first := verts.size()
-		for k in rim:
-			verts.append(verts[k] + Vector3.DOWN * 3.0)
-			normals.append(normals[k])
-		for r in rim.size():
-			var s := (r + 1) % rim.size()
-			order.append_array([rim[r], first + r, rim[s], rim[s], first + r, first + s])
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
