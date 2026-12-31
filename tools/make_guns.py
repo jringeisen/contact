@@ -13,7 +13,8 @@ import struct
 import sys
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
+from scipy.ndimage import distance_transform_edt
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
@@ -34,7 +35,7 @@ def box(z=(-9, 9), y=(-9, 9)):
 # "cut" slices a piece in two at a distance behind the muzzle: piece, metres, node behind the cut or in front of it.
 # "upright" swings pieces that lie folded back a quarter turn up, about the middle of a pin.
 # "seat" is how high a magazine that reaches far up into the gun is held and stretched from.
-# "pack" puts the pictures of up to four materials on one sheet: each one's corner there.
+# "pack" puts the pictures of up to four materials on one sheet: each one's corner there. "black" then paints all of it black, but for these pieces.
 GUNS = {
     "ak47": dict(turn=AS_IS, length=.880, trigger="0.23", bore="0.13", drop=["0.0"],
                  parts=dict(magazine=["0.5"], bolt=["0.28", "0.29"], barrel=["0.13"], front=["0.16", "0.17", "0.26"]),
@@ -46,7 +47,8 @@ GUNS = {
                           sight=["0.*", "1.2", "1.4", "2.2", "2.4", "2.9", "2.10", "2.11", "4.2", "4.3", "4.5", "4.6", "5.5", "6.3", "6.4", "7.10", "7.11", "7.12"],
                           stock=["21.*", "22.*", "23.*", "24.*"]),
                upright=[("4.2", ["7.11"]), ("2.4", ["5.5", "6.3", "6.4", "7.10", "7.12"])],
-               pack=dict(lambert1=(0, 0), material_2=(2048, 0), material_3=(0, 2048), material_4=(2048, 2048))),
+               pack=dict(lambert1=(0, 0), material_2=(2048, 0), material_3=(0, 2048), material_4=(2048, 2048)),
+               black=["2.3", "2.5", "3.2", "4.4"]),  # all but the rounds
     "mp5": dict(turn=AS_IS, length=.700, trigger="0.29", bore="0.20", drop=["1.*"],
                 parts=dict(rail=["2.0"], magazine=["0.15"], barrel=["0.20"], bolt=["0.0"], stock=["0.3", "0.6", "0.36"])),
     "shotgun": dict(turn=MUZZLE_PLUS_X, length=.970, trigger="0.3", bore="0.7",
@@ -274,6 +276,8 @@ def pack(gun, folder, nodes, names):
         where[i] = GUNS[gun]["pack"][m["name"]]
         for on, name in zip(sheets, (m["base"], m["mr"], m["nrm"])):
             on.paste(shrink(picture(folder, name, None), size), where[i])
+    if "black" in GUNS[gun]:
+        blacken(sheets, load(folder), GUNS[gun]["pack"], size, GUNS[gun]["black"])
     save(gun, 0, *sheets, 2048)
     out = {}
     for node, mats in nodes.items():
@@ -283,6 +287,41 @@ def pack(gun, folder, nodes, names):
             tri[..., 6:] = (uv.clip(0, 1) * size + where[m]) / side
         out[node] = {0: np.concatenate(list(mats.values()))}
     return out, ["all"]
+
+
+BLACK = 40  # how light the paint is, out of 255: as on the SCAR, the MP5 and the M249
+
+
+def blacken(sheets, parts, corners, size, but):
+    """Paints every piece the same black, whatever its color was. Wear, dirt and engravings stay, as lighter and darker than the paint."""
+    side = sheets[0].width
+    which = Image.new("I", (side, side), 0)
+    draw = ImageDraw.Draw(which)
+    kept = [0]
+    for i, p in enumerate(parts):
+        if p["mat"]["name"] not in corners:
+            continue
+        piece = pieces(p["P"], p["I"])
+        uv = p["U"][p["I"]]
+        uv = (uv - np.floor(uv.min(1, keepdims=True) + 1e-4)).clip(0, 1) * (size - 1) + corners[p["mat"]["name"]]
+        for k in range(piece.max() + 1):
+            kept.append(f"{i}.{k}" in but)
+            for t in uv[piece == k]:
+                draw.polygon([tuple(c) for c in t], fill=len(kept) - 1, outline=len(kept) - 1)
+    which = np.asarray(which)
+    near = distance_transform_edt(which == 0, return_distances=False, return_indices=True)
+    which = which[near[0], near[1]]  # the margins too, for when it is drawn small
+    base = np.asarray(sheets[0]).astype(np.float32)
+    light = base @ np.array([.3, .59, .11], np.float32)
+    order = np.argsort(which, axis=None, kind="stable")
+    ends = np.searchsorted(which.ravel()[order], np.arange(len(kept) + 1))
+    usual = np.array([np.median(light.ravel()[order[a:b]]) if b > a else 1 for a, b in zip(ends, ends[1:])])
+    paint = BLACK * (light / np.maximum(usual, 4)[which]) ** .8
+    kept = np.array(kept)[which]
+    sheets[0].paste(Image.fromarray(np.where(kept[..., None], base, paint.clip(0, 150)[..., None]).round().astype(np.uint8)))
+    orm = np.array(sheets[1])
+    orm[..., 2] = np.where(kept, orm[..., 2], 0)  # paint, not bare metal
+    sheets[1].paste(Image.fromarray(orm))
 
 
 def picture(folder, name, plain):
