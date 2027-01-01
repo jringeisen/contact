@@ -34,6 +34,7 @@ const OUTRIGHT := ["fall", "car", "car_blast", "bled"]  ## what kills at once, w
 const GRACE := 30  ## ticks nothing hurts someone who has just gone down, so that one burst does not do both
 const TOUCH := 1.3  ## and to what is picked up by walking over it
 const CELL := 8.0
+const LOW_CELL := 30.0
 const CROWDED := 12  ## places for things near one without a name that make it worth landing at
 const NEXT_LANDING := 60.0  ## metres from there to the next such place
 const CHOOSERS := 2  ## bots that may choose where to go in one tick
@@ -123,6 +124,8 @@ var landings: Array[Vector3] = []  ## places worth landing at: those with a name
 
 var _choosing := Vector2i(-1, 0)  ## the tick, and how many have chosen in it
 var _grid := {}  ## Vector2i -> {id: Loot}
+var _low: PackedVector3Array = []  ## see `low_spots`
+var _low_grid := {}  ## Vector2i -> PackedVector3Array, in squares of LOW_CELL
 var _next := 0
 var _was_closing := false
 var _mark_wait := {}  ## Soldier -> the tick from which they may mark again
@@ -376,6 +379,32 @@ func _find_landings() -> void:
 ## In how many places near one something can lie.
 func spots_near(at: Vector3) -> int:
 	return Array(game.level.loot_spots).filter(func(p: Vector3) -> bool: return _flat(p, at) < 55.0).size()
+
+
+## The places where something can lie that are not up in a house. Kept, as asking how high the ground is under each of them
+## takes some 2 ms, and a bot in the air asks again and again.
+func low_spots() -> PackedVector3Array:
+	if _low.is_empty():
+		for p: Vector3 in game.level.loot_spots:
+			if p.y <= game.level.floor_at(p) + 6.0:
+				_low.append(p)
+				var c := Vector2i(floori(p.x / LOW_CELL), floori(p.z / LOW_CELL))
+				var there: PackedVector3Array = _low_grid.get(c, PackedVector3Array())
+				there.append(p)
+				_low_grid[c] = there
+	return _low
+
+
+## Those of them within a distance, however high.
+func low_spots_near(at: Vector3, reach: float) -> PackedVector3Array:
+	low_spots()
+	var out: PackedVector3Array = []
+	for x in range(floori((at.x - reach) / LOW_CELL), floori((at.x + reach) / LOW_CELL) + 1):
+		for y in range(floori((at.z - reach) / LOW_CELL), floori((at.z + reach) / LOW_CELL) + 1):
+			for p: Vector3 in _low_grid.get(Vector2i(x, y), PackedVector3Array()):
+				if _flat(p, at) < reach:
+					out.append(p)
+	return out
 
 
 static func _flat(a: Vector3, b: Vector3) -> float:

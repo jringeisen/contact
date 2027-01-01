@@ -276,6 +276,11 @@ func on_road(_at: Vector3) -> bool:
 	return true
 
 
+## The nearest place to a point where bots can walk.
+func walk_near(at: Vector3) -> Vector3:
+	return NavigationServer3D.map_get_closest_point(get_world_3d().navigation_map, at)
+
+
 ## Whether the ways are ready, so that bots can walk from one end to the other. For some
 ## ticks the server still answers with those of the level before.
 func walkable() -> bool:

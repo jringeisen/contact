@@ -13,6 +13,10 @@ const ROTOR := Vector3(0, 2.484, -.235)
 const TAIL_ROTOR := Vector3(.467, 2.38, 10.30)
 const RISERS := 1.62  ## height at which a parachute's lines come together, over the feet
 const SPAN := .80  ## half the angle a canopy covers, radians
+
+## Kept, as what the graphics card has prepared for a material goes with the last one of its kind.
+static var _cloth: StandardMaterial3D
+static var _cord: StandardMaterial3D
 const LINES := 5.6  ## metres
 const VEHICLES := "res://models/vehicles/%s"
 
@@ -127,17 +131,19 @@ static func canopy(cloth: Color, trim: Color) -> Node3D:
 					st.add_vertex(v[k])
 	st.index()
 	st.generate_normals()
-	var cloth_mat := StandardMaterial3D.new()
-	cloth_mat.vertex_color_use_as_albedo = true
-	cloth_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	cloth_mat.roughness = .95
-	cloth_mat.metallic_specular = .2
-	cloth_mat.backlight_enabled = true
-	cloth_mat.backlight = Color(.06, .06, .055)
-	Parts.add(root, st.commit(), cloth_mat)
-	var cord := StandardMaterial3D.new()
-	cord.albedo_color = Color(.12, .12, .11)
-	cord.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	if _cloth == null:
+		_cloth = StandardMaterial3D.new()
+		_cloth.vertex_color_use_as_albedo = true
+		_cloth.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_cloth.roughness = .95
+		_cloth.metallic_specular = .2
+		_cloth.backlight_enabled = true
+		_cloth.backlight = Color(.06, .06, .055)
+	Parts.add(root, st.commit(), _cloth)
+	if _cord == null:
+		_cord = StandardMaterial3D.new()
+		_cord.albedo_color = Color(.12, .12, .11)
+		_cord.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	var lines := SurfaceTool.new()
 	lines.begin(Mesh.PRIMITIVE_LINES)
 	for c in range(0, CELLS + 1):
@@ -148,7 +154,7 @@ static func canopy(cloth: Color, trim: Color) -> Node3D:
 	for side: float in [-1.0, 1.0]:
 		lines.add_vertex(Vector3(.20 * side, RISERS + .35, .02))
 		lines.add_vertex(Vector3(.17 * side, RISERS - .20, .02))
-	Parts.add(root, lines.commit(), cord, Vector3.ZERO, Vector3.ZERO, false)
+	Parts.add(root, lines.commit(), _cord, Vector3.ZERO, Vector3.ZERO, false)
 	return root
 
 
