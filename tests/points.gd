@@ -172,8 +172,8 @@ func wire() -> void:
 	var data := Wire.pack_match(9, game, a, 4)
 	var got := Wire.unpack_match(data, 9, 1)
 	check(got.points.size() == 3 and got.points[0].team == 1 and got.points[0].hold == -1.0 and got.points[2].here == [1, 0]
-			and absf(got.points[2].hold - game.points[2].hold) < .001 and got.done == 4 and got.me.size() == 8, "the points arrive as they are (%d bytes)" % data.size())
-	var own: Array = [a.life, a.state.health, a.state.since_damage, a.state.respawn_in, a.save(), a.state.streak, a.state.rewards, a.state.armor]
+			and absf(got.points[2].hold - game.points[2].hold) < .001 and got.done == 4 and got.me.size() == 9, "the points arrive as they are (%d bytes)" % data.size())
+	var own: Array = [a.life, a.state.health, a.state.since_damage, a.state.respawn_in, a.save(), a.state.streak, a.state.rewards, a.state.armor, []]
 	check(var_to_bytes(got.me) == var_to_bytes(own), "one's own state arrives exactly")
 	var odd := [null, -3, 255, 256, .1, -0.5, 1.0, Vector3(1, -2, .3), [], [[true]], "words", Vector2(1, 2), {"a": 1}]
 	var b := StreamPeerBuffer.new()

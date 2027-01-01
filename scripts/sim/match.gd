@@ -140,6 +140,15 @@ func respawn(s: Soldier) -> void:
 	spawned.emit(s)
 
 
+## Closing Ground: someone whose squad has called for them jumps, with empty hands.
+func come_back(s: Soldier, at: Vector3, yaw: float) -> void:
+	s.born = tick
+	s.spawn(at, yaw)
+	s.jump_in()
+	royale.came(s)
+	spawned.emit(s)
+
+
 ## Where someone's feet were, how tall they stood and how they lay (see Soldier.lie) at a tick, or now if it is -1.
 func where(s: Soldier, at: float) -> Array:
 	var trail: Array = past.get(s, [])
@@ -186,7 +195,9 @@ func _step(delta: float) -> void:
 			if s.state.move != PlayerState.Move.ABOARD and not s.state.flying() and not level.has_room(s.global_position):
 				rescues += 1
 				if royale:
+					var hurt := s.state.wounded
 					s.alight(royale.ground_near(s.global_position), s.state.yaw)
+					s.state.wounded = hurt
 				else:
 					respawn(s)
 			elif s.state.on_foot() and level.deadly(s.global_position):
@@ -504,6 +515,18 @@ func use(s: Soldier) -> void:
 		royale.use(s)
 
 
+## The key that points something out to the squad; see Royale.
+func mark(s: Soldier, seen: float) -> void:
+	if royale and not over:
+		royale.mark(s, seen)
+
+
+## Someone has held the key for long enough; see Soldier._step_action.
+func tended(s: Soldier) -> void:
+	if royale and not over:
+		royale.tended(s)
+
+
 ## A car hit something. Every collision of every vehicle comes through here, once it is measured.
 func car_crash(hit: Impact) -> void:
 	if royale == null or over or royale.cars[hit.car].heeded(hit):
@@ -634,13 +657,30 @@ func explode(at: Vector3, by: Soldier, rule := {}, how := "grenade", spare := fa
 func apply_damage(victim: Soldier, attacker: Soldier, amount: float, headshot: bool, how := "shot", from := Vector3.INF) -> void:
 	if over or not (victim.state.on_foot() or (victim.state.alive and how == "shot_down")):
 		return
+	var was_down := victim.state.wounded
+	if was_down and how != "bled" and royale.just_fell(victim):
+		return  # the rest of the same burst
 	var hurt_by := victim.state.damaged_by
 	var own := attacker == victim
 	if not own:
 		hurt_by[attacker.state.id] = hurt_by.get(attacker.state.id, 0.0) + amount
-	var lethal := victim.take_damage(amount, attacker.eye() if from == Vector3.INF else from, how == "area")
+	var lethal := victim.take_damage(amount, attacker.eye() if from == Vector3.INF else from, how == "area", royale != null and royale.may_be_wounded(victim, how))
+	if victim.state.action == PlayerState.Act.TEND and amount >= float(Tuning.royale().help_stopped_by):
+		victim.stop_tending()
 	if not own and (lethal or how != "helicopter"):  # it would never stop marking hits
 		hit_landed.emit(attacker, victim, headshot, lethal, amount)
+	if victim.state.wounded and not was_down:
+		royale.note_down(victim, attacker, headshot, how)
+	if lethal and was_down:  # it counts for whoever brought them down. Anyone else who finished them has helped.
+		var d := royale.downs[victim] as Royale.Down
+		royale.downs.erase(victim)
+		if d.by != victim:
+			attacker = d.by
+			headshot = d.head
+			how = d.how
+		elif how == "bled":
+			how = d.how
+		own = attacker == victim
 	if lethal:
 		victim.state.respawn_in = Tuning.rounds().respawn_time
 		if not own:  # your own grenade, or the train, costs you a life but gives nobody a point

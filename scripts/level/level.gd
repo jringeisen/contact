@@ -52,6 +52,8 @@ var ladders: Array[Ladder] = []
 var carriers: Array[Carrier] = []  ## what moves by itself and takes people along
 var loot_spots: PackedVector3Array = []  ## where guns and the like can lie, for Closing Ground
 var car_spots: Array[Transform3D] = []
+var lamp := Vector3.INF  ## of a lighthouse that can be lit, see Royale.Radio
+var radio_spots := []  ## [what it is for, the name of the place, where it stands], see Royale.Radio
 var breakables: Array[Breakable] = []  ## what a car can knock to pieces
 var lookouts: PackedVector3Array = []  ## high places that a bot sometimes goes up to and watches from
 var sun: DirectionalLight3D
