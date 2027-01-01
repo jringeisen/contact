@@ -32,6 +32,9 @@ const HUNG := .045  ## metres further ahead a gun with a stock hangs in the reco
 const THROWING := Vector3(-.197, .076, -.203)  ## how the left hand is turned on the gun it seems to hold in the recorded throw, the same whatever gun is carried
 const FLAT := -1.30  ## how far the chest leans forward when lying down; the rest is the back's bend
 const OVER_SHOULDER := Vector3(.165, .50, -.02)  ## where a launcher's tube rests, on the chest; both its grips are in front of that
+const BROW := Vector3(0, .175, -.08)  ## what is held in the middle of Soldier.head(), from the neck: high in the helmet, as below it the body can be hit too
+const ASTRAY := .01  ## metres the head may be from where the rules have it, high up where nothing else can be hit
+const ROOM := .14  ## and low down, within the capsule of the body
 
 var soldier: Soldier
 var effects: Effects
@@ -87,6 +90,8 @@ var _toss_from := []  ## the pose the swing set off from
 var _toss_at := 0.0  ## seconds into the recorded throw
 var _toss_drawn := 0.0  ## and where in it the swing set off
 var _toss_act := PlayerState.Act.NONE
+var _brow := Vector3.INF  ## where the rules have the head, for someone facing -z at the origin; it follows a moment late
+var _leant := Basis.IDENTITY  ## how _hold_head has turned the chest, and the elbows with it
 var _body_yaw := 0.0
 var _enemy := false
 var _spent := false  ## the launcher is empty. What others have left is not sent, so it is worked out from what they do
@@ -291,6 +296,7 @@ func _rise() -> void:
 	_hand_at = Vector3.ZERO
 	_hand_behind = Vector3.ZERO
 	_body_yaw = soldier.state.yaw
+	_brow = Vector3.INF
 	_motions.leave()
 
 
@@ -394,6 +400,7 @@ func _process(delta: float) -> void:
 	_listen(st)
 
 	_stand_body(back)
+	_hold_head(delta)
 	_stand_feet(delta, back)
 
 	# Gun sits against the right shoulder and follows the view; hands follow the gun.
@@ -626,6 +633,40 @@ func _stand_body(back: Vector3) -> void:
 	if _acted_chest > 0.0:
 		look = look.orthonormalized().slerp(_motions.head, _acted_chest)
 	_head.basis = chest.inverse() * look
+
+
+## Brings the head to where bullets meet it, since what is seen is what is hit. Recorded people lean and bob in ways
+## that the rules cannot know of, and not everyone need have the recordings. So the chest leans otherwise, and the hips
+## make up what that leaves. Nothing moves while the head is within what Soldier._meet_body covers: about Soldier.head(),
+## and with more room the further down it is in the body's capsule. Lying down, Motions._under_eye sees to it.
+func _hold_head(delta: float) -> void:
+	_leant = Basis.IDENTITY
+	var st := soldier.state
+	# All gone by the time Soldier.lying() has the head somewhere else from one tick to the next.
+	var share := (1 - _smooth(clampf(st.prone_amount * 2, 0, 1))) * (1 - _smooth(_climb))
+	if _seated or st.flying() or share <= 0.0:
+		_brow = Vector3.INF
+		return
+	var rule := Basis(Vector3.UP, -st.yaw) * (soldier.head() - soldier.feet())
+	_brow = _brow.lerp(rule, 1 - exp(-delta * 20)) if _brow.is_finite() else rule
+	var top := Basis(Vector3.UP, angle_difference(_body_yaw, st.yaw)) * _brow
+	var low := Vector3(0, soldier.height() - Soldier.RADIUS, 0)  # the middle of the capsule's round end
+	var chest := _pelvis.basis * _torso.basis
+	var waist := _pelvis.transform * _torso.position
+	var look := chest * _head.basis
+	var at := waist + chest * _head.position + look * BROW
+	var down := low - top
+	var along := clampf((at - top).dot(down) / maxf(down.length_squared(), .0001), 0, 1)
+	var near := top + down * along
+	var off := at - near
+	var by := (off.limit_length(lerpf(ASTRAY, ROOM, along * along)) - off) * share
+	if by.length_squared() < 1e-8:
+		return
+	var neck := chest * _head.position
+	_leant = Basis(Quaternion(neck.normalized(), (neck + by).normalized()))
+	_pelvis.position += neck + by - _leant * neck
+	_torso.basis = _pelvis.basis.inverse() * _leant * chest
+	_head.basis = (_leant * chest).inverse() * look
 
 
 ## Boots and legs. A standing foot stays where it is until the body has gone or turned too
@@ -948,10 +989,12 @@ func _hold(delta: float, left: Vector3, right: Vector3, chest: Transform3D) -> v
 		# The player's hand is further out along the gun than this shorter arm can reach.
 		var reach := SoldierBody.UPPER_ARM + SoldierBody.FOREARM - .035
 		for i in 8:
-			var short := left.distance_to(hands[0].transform * HandModel.WRIST) - reach
-			if short <= 0.0 or rifle.pistol:
+			var back_to := left - hands[0].transform * HandModel.WRIST
+			var short := back_to.length() - reach
+			var nearer := back_to.dot(rifle.basis.z)  # no further than beside the shoulder, as a gun across the chest may lead past it
+			if short <= 0.0 or nearer <= 0.0 or rifle.pistol:
 				break
-			hands[0].position += rifle.basis.z * (short + .004)
+			hands[0].position += rifle.basis.z * minf(short + .004, nearer)
 	_grenade.visible = soldier.holds_grenade() and _toss > .3
 	if _grenade.visible:
 		_grenade.kind = soldier.held_kind()
@@ -964,13 +1007,17 @@ func _hold(delta: float, left: Vector3, right: Vector3, chest: Transform3D) -> v
 	var other := Vector3(.8, lerpf(-1, -.65, _aim), lerpf(.3, .14, _aim))
 	if _acted_arms > 0.0:
 		if fetch < 0.0:
-			elbow = elbow.normalized().lerp(_motions.elbows[0].normalized(), _acted_arms)
-		other = other.normalized().lerp(_motions.elbows[1].normalized(), _acted_arms)
+			elbow = elbow.normalized().lerp(_leant * _motions.elbows[0].normalized(), _acted_arms)
+		other = other.normalized().lerp(_leant * _motions.elbows[1].normalized(), _acted_arms)
 	if _prone > 0.0:  # elbows on the ground, not in it
 		elbow = _rested(left, hands[0].transform * HandModel.WRIST, elbow.lerp(Vector3(-.7, -1, 0), _prone))
 		other = _rested(right, hands[1].transform * HandModel.WRIST, other.lerp(Vector3(.7, -1, .1), _prone))
 	if not rifle.pistol and _climb <= 0.0:  # out to the side, or the wrist would bend further than a real one goes
 		other = other.normalized().lerp(Vector3(1, -.25, .35).normalized(), .75 * (1 - _prone))
+	# Folded up short, as on the Scorpion, the arm may come to lie along the way its elbow should point. That says
+	# nothing of a side then, and the elbow would leap from one to the other; so it goes outwards.
+	var along := (hands[0].transform * HandModel.WRIST - left).normalized().dot(elbow.normalized())
+	elbow = elbow.normalized() + Vector3.LEFT * smoothstep(.75, .97, absf(along))
 	_reach(_limbs[2], left, hands[0].transform * HandModel.WRIST, elbow, SoldierBody.UPPER_ARM, SoldierBody.FOREARM)
 	_reach(_limbs[3], right, hands[1].transform * HandModel.WRIST, other, SoldierBody.UPPER_ARM, SoldierBody.FOREARM)
 
