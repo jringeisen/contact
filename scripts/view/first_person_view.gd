@@ -11,8 +11,12 @@ const LAUNCHER_LOWERED := Vector3(.16, -.24, -.30)
 const AIM_AT := -.165  ## how far ahead of the eye an aimed rifle sits
 const PISTOL_AIM_AT := -.54
 const BOLT_LIFT := 1.05  ## how far a bolt's handle turns, radians
-const RIGHT_ELBOW := Vector3(.22, -.46, -.02)  ## from the eye
+const RIGHT_ELBOW := Vector3(.40, -.33, -.02)  ## from the eye. Out to the side, as the hand comes to a rifle's grip from there.
+const RIGHT_ELBOW_AIMED := Vector3(.33, -.24, .22)  ## the gun is then so close that the elbow is behind the eye
+const LAUNCHER_RIGHT_ELBOW := Vector3(.22, -.46, -.02)
 const LEFT_ELBOW := Vector3(-.24, -.46, -.02)
+const PISTOL_RIGHT_ELBOW := Vector3(.26, -.34, -.08)  ## a pistol is held out on longer arms, so the elbows come up
+const PISTOL_LEFT_ELBOW := Vector3(-.24, -.34, -.08)
 
 ## The left hand's way through a throw, from the eye: seconds, where the grenade is, how it is
 ## turned, and where the elbow is.
@@ -737,10 +741,10 @@ func _pose_gun(delta: float, view: Vector2, speed: float, aim: float) -> void:
 	_gun.position = pos
 	_gun.rotation = rot
 	var back := _gun.transform.affine_inverse()
-	var drop := Vector3(0, -.16, -.16) * (aim if pistol else 0.0)  # clear of the sights
 	var out := Vector3(.12, .10, 0) * prone  # the elbows rest on the ground
-	_reach(_right_arm, _right_hand, back * (RIGHT_ELBOW + drop + out))
-	_reach(_left_arm, _left_hand, back * (LEFT_ELBOW + drop + out * Vector3(-1, 1, 1)))
+	var elbow := PISTOL_RIGHT_ELBOW if pistol else LAUNCHER_RIGHT_ELBOW if rifle.launcher else RIGHT_ELBOW.lerp(RIGHT_ELBOW_AIMED, aim)
+	_reach(_right_arm, _right_hand, back * (elbow + out))
+	_reach(_left_arm, _left_hand, back * ((PISTOL_LEFT_ELBOW if pistol else LEFT_ELBOW) + out * Vector3(-1, 1, 1)))
 	if rifle.bipod:
 		rifle.bipod.pose(delta, st.alive and st.prone_amount > .5, st.mount if st.alive else 0.0, view.x)
 	rifle.aim_dot(camera.global_position)

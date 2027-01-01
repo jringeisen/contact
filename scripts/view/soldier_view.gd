@@ -28,6 +28,8 @@ const SWING := [
 const RELOAD := [.20, .30, .56, .64]
 const POUCH := Vector3(-.245, .02, -.02)  ## in the chest's own space
 const LOW_READY := Vector3(.0, -.045, .015)  ## where the gun is held when not aiming, from the shoulder
+const HUNG := .045  ## metres further ahead a gun with a stock hangs in the recorded hand, or it would crowd the arm that holds its fore-end
+const THROWING := Vector3(-.197, .076, -.203)  ## how the left hand is turned on the gun it seems to hold in the recorded throw, the same whatever gun is carried
 const FLAT := -1.30  ## how far the chest leans forward when lying down; the rest is the back's bend
 const OVER_SHOULDER := Vector3(.165, .50, -.02)  ## where a launcher's tube rests, on the chest; both its grips are in front of that
 
@@ -493,6 +495,8 @@ func _hand_gun(chest: Transform3D) -> void:
 	var ahead := Basis(Vector3.UP, angle_difference(_body_yaw, st.yaw)) * Basis(Vector3.RIGHT, st.pitch)
 	var turn := _motions.gun.slerp(ahead, steady)
 	var grip := HandModel.place(rifle.right_hold, false).scaled_local(Vector3.ONE * HandModel.SIZE) * HandModel.WRIST
+	if not rifle.pistol and rifle.id != "scorpion":  # those two are held in both hands at one place
+		grip.z += HUNG
 	var at: Vector3 = chest * SoldierBody.SHOULDER + _motions.wrists[1] - turn * grip + turn * Vector3(0, 0, _recoil * .03)
 	if _aim > .01:
 		var eye := chest * _head.transform * Vector3(0, .125, -.10)
@@ -924,7 +928,7 @@ func _hold(delta: float, left: Vector3, right: Vector3, chest: Transform3D) -> v
 		hands[0].take(HandModel.opened(grip, released))
 		var share := _smooth(_toss)
 		if _acted_arms > 0.0:  # the hand is turned as if it held a gun by the grip
-			var turn: Basis = _motions.thrown * HandModel.place(rifle.right_hold, true).basis
+			var turn: Basis = _motions.thrown * Basis(Quaternion(THROWING.normalized(), THROWING.length()))
 			var wrist: Vector3 = left + _motions.wrists[0]
 			var recorded := Transform3D(turn.scaled(Vector3.ONE * HandModel.SIZE), wrist - turn * HandModel.WRIST * HandModel.SIZE)
 			at = (at * hands[0].transform).interpolate_with(recorded, _acted_arms) * hands[0].transform.affine_inverse()
