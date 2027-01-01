@@ -43,6 +43,20 @@ static func dress(body: SoldierBody, gear: Dictionary) -> Array[Node]:
 	return out
 
 
+## Dresses a soldier of each side and loads the look of everything there is to buy, or the first one to turn up in a fight
+## would hold up the picture: a cover is cut out of the soldier's model the first time.
+static func rehearse(into: Node3D, sides: Array) -> void:
+	for side: String in sides:
+		var all := {}
+		for row: Dictionary in Shop.table().gear:
+			all[row.kind] = row.id
+			if row.kind != "gloves":
+				_look(row.id)
+		var body := SoldierBody.new(side)
+		into.add_child(body)
+		body.wear(all)
+
+
 static func _look(id: String) -> StandardMaterial3D:
 	if not _looks.has(id):
 		var row := Shop.gear(id)

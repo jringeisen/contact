@@ -436,7 +436,7 @@ func _rehearse() -> void:
 			break
 		if i < 2:
 			var eye := view.camera.global_transform
-			shown.rehearse(eye.origin - eye.basis.z * 2.5, eye.basis.x)
+			shown.rehearse(eye.origin - eye.basis.z * 2.5, eye.basis.x, [] if i else current.sides)
 			air.rehearse(eye.origin - eye.basis.z * 6.0)
 			ground.rehearse(eye.origin - eye.basis.z * 4.0)
 			if field:

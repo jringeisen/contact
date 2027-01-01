@@ -95,15 +95,16 @@ func _ready() -> void:
 
 
 ## Draws one of everything at a place in view, so that nothing is prepared in a fight.
-func rehearse(at: Vector3, right: Vector3) -> void:
+## `sides` are those whose soldiers are to be dressed in all that can be bought; it is enough to do that once.
+func rehearse(at: Vector3, right: Vector3, sides := []) -> void:
 	var here := Node3D.new()
 	add_child(here)
 	here.global_position = at
 	for kind: String in FLASHES:
-		muzzle_flash(here, true, 1.0, 1.0, kind)
-		muzzle_flash(here, false, 1.0, 1.0, kind)
+		muzzle_flash(here, true, 1.0, 1.0, kind, 60.0)  # until `clear`: a frame takes longer here than a flash lasts
+		muzzle_flash(here, false, 1.0, 1.0, kind, 60.0)
 	smoulder(here, 1.0)
-	tracer(at - right * 3, at + right * 3)
+	tracer(at - right * 3, at + right * 3, 60.0)
 	for kind: String in ["metal", "wood", "dirt", "hard", "body", "plate", "helmet"]:
 		impact(at, Vector3.UP, kind, true, false)
 	marks.rehearse(at)
@@ -119,6 +120,11 @@ func rehearse(at: Vector3, right: Vector3) -> void:
 	here.add_child(cloud)
 	cloud.rehearse(at)
 	here.add_child(RocketModel.new(self))
+	if sides:
+		GearView.rehearse(here, sides)
+		for finish: String in Materials.FINISHES:
+			for near: bool in [true, false]:
+				here.add_child(RifleModel.new(near, "glock", {"finish": finish}))
 	Materials.light(here)
 	for i in 3:
 		trail(at + right * i)
@@ -170,8 +176,8 @@ func smoulder(muzzle: Node3D, strength: float) -> void:
 	(_smoke[sunny] as MuzzleSmoke).puff(muzzle, -muzzle.global_basis.z.normalized(), strength)
 
 
-## `kind` is one of FLASHES.
-func muzzle_flash(at: Node3D, first_person: bool, scale_by := 1.0, glow := 1.0, kind := "rifle") -> void:
+## `kind` is one of FLASHES, `lasts` in seconds.
+func muzzle_flash(at: Node3D, first_person: bool, scale_by := 1.0, glow := 1.0, kind := "rifle", lasts := .035) -> void:
 	var size := randf_range(.10, .16) * (1.0 if first_person else 1.35) * scale_by  # from ahead it must not cover the head of who fires
 	var flash := Node3D.new()  # not scaled, for the sake of the light
 	at.add_child(flash)
@@ -181,7 +187,7 @@ func muzzle_flash(at: Node3D, first_person: bool, scale_by := 1.0, glow := 1.0, 
 	light.light_energy = 2.2 * glow
 	light.omni_range = 7
 	flash.add_child(light)
-	get_tree().create_timer(.035).timeout.connect(flash.queue_free)
+	get_tree().create_timer(lasts).timeout.connect(flash.queue_free)
 
 
 ## One picture from ahead and two crossed ones from the side, out of textures/fire/muzzle.png. Its rows are in FLASHES.
@@ -206,7 +212,8 @@ func _picture(st: SurfaceTool, corners: Array, row: int, column: int) -> void:
 		st.add_vertex(corners[i])
 
 
-func tracer(from: Vector3, to: Vector3) -> void:
+## `lasts` is in seconds; without it the speed of a bullet decides.
+func tracer(from: Vector3, to: Vector3, lasts := 0.0) -> void:
 	var length := from.distance_to(to)
 	if length < 4.0:
 		return
@@ -221,7 +228,7 @@ func tracer(from: Vector3, to: Vector3) -> void:
 	mi.look_at_from_position(from + dir * streak / 2, to, up)
 	mi.scale = Vector3(1, 1, streak)
 	var tw := create_tween()
-	tw.tween_property(mi, "global_position", to - dir * streak / 2, length / 420.0)
+	tw.tween_property(mi, "global_position", to - dir * streak / 2, lasts if lasts else length / 420.0)
 	tw.tween_callback(mi.queue_free)
 
 

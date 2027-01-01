@@ -52,7 +52,14 @@ comparison with Warzone is from general knowledge of that game; no pictures of i
 | Gannet Island, Town and Woods | 5.5 and 4.4 before, 5.3 and 4.5 after | 7.7 and 8.4 before, 7.7 and 8.7 after |
 
 Much of Medium, and all of Low, sits at about 3.3 ms, as if something else held it there, so small costs do not show. Blasts cost the same as before, and gunfire
-.2 ms at most. No Intel Mac was tried.
+.2 ms at most. `perf -- firsts`
+failed before (4 or 19 things prepared in the middle of a round, depending on what the bots drew) and now passes with none on three draws: muzzle flashes, tracers,
+finishes and gear are prepared behind the cover. No Intel Mac was tried.
+
+**Smoothness** (`pace` on Gannet Island, Medium, one minute a run, old and new in turn, after one run each to warm up). Frames over 20 ms: 5, 37, 18 and 41 before;
+7, 3, 43 and 28 after. The worst frame was 22 to 26 ms before, 21 to 25 after, and none reached 30. So these changes made no difference that can be seen, but
+both versions mostly fail the limit of 3. In the bad runs the late frames come about every 1.5 s, in both versions; the cause is not known. Ten things are also
+prepared about 3 s into each run, in both versions, which `firsts` does not see as it was run on Kestrel Yard.
 
 ## 1. Verdict
 

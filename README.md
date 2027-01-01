@@ -497,7 +497,7 @@ The RPG-7 is carried in the pistol's place. Its numbers are in `data/weapons.jso
 
 ## Frame rate
 
-- `Game._rehearse` draws every effect once behind the "Get ready" cover. Add a new effect to `Effects.rehearse`, or its first use will stutter.
+- `Game._rehearse` draws every effect once behind the "Get ready" cover. Add a new effect to `Effects.rehearse`, or its first use will stutter. Let it last until `clear` there: a frame takes about a tenth of a second behind the cover, so what is gone sooner is never drawn. All gear and finishes that can be bought are put on there as well.
 - `SteadyFrames` lowers the drawn resolution in steps, to 60% at the least, when frames take too long, and raises it again later. It undoes a step that gained nothing.
 - In `LevelBuilder`, set `casts` to false for flat trim, so that it is left out of the sun's shadow.
 
