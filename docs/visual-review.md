@@ -18,6 +18,14 @@ comparison with Warzone is from general knowledge of that game; no pictures of i
 - **15, tools:** `parts` runs on the island, `bench` and `parts` wait for the round to show and time more frames, and `look` draws a level as the game
   does.
 
+**Group B has been built since, too.** Its cost is not measured yet.
+
+- **3, muzzle flash:** 16 drawn shapes and three kinds by the gun's class, in `effects.gd` and not in `data/weapons.json`, as it is only for show.
+  Smoke has a `MultiMesh` of its own: in the one for rockets, a long burst would have used up the rockets' smoke.
+- **5, hits:** sparks are streaks that cool, dust leaves fast and then hangs, and cloth, plate and helmet look different. Sparks do not
+  bounce; a few slow ones fall instead.
+- **10, blasts:** stones, embers and a low ring of dust.
+
 ## 1. Verdict
 
 Contact already has the expensive part: believable light, photographed surfaces, good soldiers and guns, and simulated fire.

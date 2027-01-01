@@ -530,7 +530,7 @@ func _on_fired(from: Vector3, hits: Array, s: Soldier) -> void:
 			effects.splash(from.lerp(h.point, (from.y - top) / (from.y - h.point.y)), .5, h == hits[0])
 			if h.kind != "body":
 				continue
-		effects.impact(h.point, h.normal, h.kind, true, h == hits[0])
+		effects.impact(h.point, h.normal, _worn_at(h.point, s) if h.kind == "body" else h.kind, true, h == hits[0])
 	if hits and "growth" in level:
 		effects.through_leaves(from, hits[0].point)
 	var gun := s.weapon
@@ -546,6 +546,22 @@ func _on_fired(from: Vector3, hits: Array, s: Soldier) -> void:
 		var brain = current.brains[other]
 		if brain is BotBrain and other.state.alive:
 			brain.hear(from, s.state.team, s.heard_from())
+
+
+## What a bullet hit on a person there: "helmet", "plate" or "body". Only for show, so it goes by what is seen here.
+func _worn_at(at: Vector3, shooter: Soldier) -> String:
+	var nearest: Soldier
+	var off := 1.3
+	for s in current.soldiers:
+		var d := at.distance_to(s.feet() + Vector3.UP * s.height() * .5)
+		if s != shooter and d < off:
+			nearest = s
+			off = d
+	if nearest == null:
+		return "body"
+	if at.distance_to(nearest.head()) < Soldier.HEAD * 1.25 and at.y > nearest.head().y:  # the face is bare
+		return "helmet"
+	return "plate" if nearest.state.armor > 0.0 else "body"
 
 
 func _on_struck(at: Vector3, normal: Vector3, kind: String, s: Soldier) -> void:

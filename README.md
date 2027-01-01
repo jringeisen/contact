@@ -306,6 +306,10 @@ Explosions, thrown-up dust, flames and puffs of smoke are pictures of gas simula
 
 - A sheet holds no colours. It says how much sun from above and from the right reaches each spot, how hot it is, and how much it hides. `fire.gdshaderinc` lights that with the level's sun and baked light, so smoke is dark indoors and golden in Talon Down.
 - `Effects._burst` stands one picture of an explosion or of dust on the ground. `Effects._puff` throws many small ones, from bullets to the launcher's back blast; the pictures are thicker than plain spots, so it draws fewer of them. `Blaze` is a fire that burns on, with its column of smoke.
+- Muzzle flashes are drawn by `tools/make_flash.gd` into `textures/fire/muzzle.png` (Godot only, a few seconds). `Effects.FLASHES` has three kinds, and `FLASH_OF` picks one by the gun's class in `data/weapons.json`. A new class gets a rifle's.
+- `Effects.shot` is the flash and a wisp of smoke (`MuzzleSmoke`, one `MultiMesh`). More shots in a row smoke more. Smoke is left out where the flash is, as with a suppressor, or it would give the shooter away. It stays thin and below the crosshair, and is nearly gone while aiming.
+- Dust from a bullet stays under half a metre wide and lasts .6 s, so that nobody can hide in it. What a hit on someone looks like (cloth, armor plate or helmet) is worked out by `Game._worn_at` from what is seen here. Nothing about it is sent.
+- A blast also throws stones, embers and a ring of dust along the ground that is gone in .3 s and stays below the knee.
 - `Fire.use(level)` tells them which level's light to take, and comes after the level has its sun.
 - **How much a blast hides matters for fairness**, as bots and the rules see straight through it. It is thick only while it burns (about .4 s) and all but gone after 1.5 s. Check `BLAST_LIFE` and `_burn` in pictures after changing a sheet.
 - Smoke grenades are not part of this: `SmokeView` draws the exact shape that `Smoke` hides things by.
