@@ -250,10 +250,11 @@ Eight squads of three fly over the island, jump, look for guns, and fight inside
 - `RoyaleBrain` is a `BotBrain` that agrees with its squad on a landing place, finds a gun, stays near a person in its squad, rides along when they drive, and leaves for the next area in time. Bots do not drive, and do not climb towers.
 - `RoyaleView` draws helicopters, parachutes, things on the ground, cars and the edge of the area; `RoyaleHud` and `BigMap` are the screen.
 - The jeep and the transport helicopter are made by `tools/make_vehicles.py` from two downloads, which are too large for this repository: their pages are in `CREDITS.md`. It thins them out, packs the jeep's pictures together and paints the helicopter, and prints where wheels, steering wheel and rotors are for `FieldModels`. It needs `numpy`, `scipy`, `pillow`, Node and a folder with `meshoptimizer` in `NODE_MODULES`. Run `godot --headless --import` afterwards. People sit where `Car.SEATS` and `Royale.DOOR` say.
-- Tests: the rules, whole rounds between bots, two computers in one squad, and pictures.
+- Tests: the rules, whole rounds between bots, two computers in one squad, and pictures. `rounds.py` plays many rounds at once and sums up how they went: how long, how soon people fight and die, and of what. Run it before and after changing the balance.
 
       godot --headless --fixed-fps 60 --path . res://tests/royale.tscn
       SALTS=1,2 godot --headless --fixed-fps 60 --path . res://tests/royale.tscn -- bots
+      python3 tests/rounds.py <godot> --salts 1-24 --jobs 8 --save after.json --against before.json
       SCENE=together_royale python3 tests/together.py 40 10 0.01
       SCENE=together_operation python3 tests/together.py 40 10 0.01
       godot --path . --fixed-fps 60 --resolution 960x540 res://tests/royale_shots.tscn -- <folder> [fly fall chute ground loot car edge watch map end]

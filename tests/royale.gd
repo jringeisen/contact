@@ -2,7 +2,7 @@ extends Node3D
 ## Closing Ground without a picture: the flight and the fall, what lies about, armor, the area, who wins, and cars.
 ## Run: godot --headless --fixed-fps 60 --path . res://tests/royale.tscn [-- drop loot area cars nav mates bots]
 ## Each part can run by itself, and all but "bots" run when none is named. "bots" plays whole rounds between bots;
-## SALTS says which. With PEOPLE=1 a bot plays as if it were a person, whom its squad goes along with.
+## SALTS says which, and tests/rounds.py plays many at once and sums them up. With PEOPLE=1 a bot plays as if it were a person, whom its squad goes along with.
 
 class Hand extends RefCounted:
 	var c := PlayerCommand.new()
@@ -479,6 +479,7 @@ func _bots() -> void:
 		var worst := 0
 		var slow := []
 		var last_out := ""
+		var tale := _listen()
 		while not game.over and game.tick < 60 * 600:
 			var began := Time.get_ticks_usec()
 			await get_tree().physics_frame
@@ -492,6 +493,14 @@ func _bots() -> void:
 					continue
 				if not landed.has(s):
 					landed[s] = game.tick
+					if tale.landed < 0.0:
+						tale.landed = game.tick / 60.0
+					var near := INF  # the closest enemy, on the ground or still on the way down
+					for o in game.soldiers:
+						if o.state.alive and o.state.team != s.state.team and o.state.move != PlayerState.Move.RIDE:
+							near = minf(near, Vector2(o.global_position.x - s.global_position.x, o.global_position.z - s.global_position.z).length())
+					if near < INF:
+						tale.apart.append(near)
 					still[s] = [s.global_position, 0]
 				if not armed_at.has(s) and not s.weapon.unarmed():
 					armed_at[s] = game.tick - landed[s]
@@ -500,6 +509,11 @@ func _bots() -> void:
 				still[s][1] += 1
 				if still[s][1] == 60 * 25:
 					idle.append([s.state.name, s.global_position.snappedf(.1), s.weapon.id, game.tick / 60, game.brains[s]._fleeing, game.brains[s].want != null, game.brains[s]._visible])
+			if tale.left.size() < r.areas.size() and game.tick >= r.areas[tale.left.size()][1]:
+				tale.left.append([r.squads_left(), r.people_left()])
+			if game.tick % 120 == 0:
+				for s in game.soldiers:
+					tale.packet = maxi(tale.packet, Wire.pack_match(0, game, s, 0).size())
 			if game.tick % 1800 == 0:
 				last_out += " %d:%d" % [game.tick / 60, r.people_left()]
 		var waits := armed_at.values()
@@ -509,7 +523,49 @@ func _bots() -> void:
 		check(causes.get("area", 0) <= 6, "how they died: %s" % causes)
 		check(idle.size() <= 2, "stood still for 25 s: %s" % [idle])
 		print("#     the first squad came in at %s: %s" % [r.places.get(0), ours])
+		_tell(tale, int(salt), causes, waits)
 		print("#     %.2f ms a tick, %.0f at most; over 12 ms: %s" % [spent / 1000.0 / game.tick, worst / 1000.0, slow.slice(0, 40)])
+
+
+## Writes down how the fighting in a round goes. All times are in seconds from the start of the round.
+func _listen() -> Dictionary:
+	var tale := {"landed": -1.0, "hits": [], "left": [], "deaths": [], "bare": 0, "near": 0, "mated": 0, "alone": [], "last": "", "apart": [], "reach": [], "packet": 0}
+	var fell := {}  # squad -> when the first of them died
+	game.hit_landed.connect(func(by: Soldier, v: Soldier, _head: bool, _lethal: bool, _amount: float) -> void:
+		if by.state.team != v.state.team:
+			tale.hits.append(game.tick / 60.0))
+	game.killed.connect(func(v: Soldier, by: Soldier, _head: bool, how: String) -> void:
+		var now := game.tick / 60.0
+		tale.deaths.append(now)
+		tale.last = how
+		if how == "shot":
+			tale.reach.append(v.global_position.distance_to(by.global_position))
+		tale.bare += int(v.guns.all(func(g: WeaponStats) -> bool: return g.unarmed()))
+		# Whether someone could have come to help them up.
+		var mates := game.royale.squad(v.state.team).filter(func(s: Soldier) -> bool: return s != v and s.state.alive)
+		tale.mated += int(not mates.is_empty())
+		tale.near += int(mates.any(func(s: Soldier) -> bool: return s.global_position.distance_to(v.global_position) < 30.0))
+		if mates.is_empty():
+			tale.alone.append(now - fell.get(v.state.team, now))
+		elif not fell.has(v.state.team):
+			fell[v.state.team] = now)
+	return tale
+
+
+## One line of numbers about a finished round, which tests/rounds.py reads.
+func _tell(tale: Dictionary, salt: int, causes: Dictionary, waits: Array) -> void:
+	var ends := game.tick / 60.0
+	# The longest time in which no squad hit another, from the first landing to the end.
+	var quiet := [0.0, 0.0]  # how long, and when it began
+	var before: float = tale.landed
+	for at: float in tale.hits + [ends]:
+		if at - before > quiet[0]:
+			quiet = [at - before, before]
+		before = maxf(before, at)
+	print("NUMBERS " + JSON.stringify({"salt": salt, "ends": ends, "landed": tale.landed, "armed": waits[waits.size() / 2] / 60.0 if waits else -1.0,
+		"armed_all": waits.size(), "first_hit": tale.hits[0] if tale.hits else -1.0, "first_death": tale.deaths[0] if tale.deaths else -1.0,
+		"quiet": quiet[0], "quiet_from": quiet[1], "closed": game.royale.areas.map(func(a: Array) -> float: return a[1] / 60.0), "left": tale.left,
+		"causes": causes, "bare": tale.bare, "mated": tale.mated, "near": tale.near, "alone": tale.alone, "deaths": tale.deaths, "last": tale.last, "apart": tale.apart, "reach": tale.reach, "packet": tale.packet}))
 
 
 ## Two bots in a squad with a person: they jump and land with them, keep close, and ride along.
