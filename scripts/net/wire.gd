@@ -5,7 +5,7 @@ extends RefCounted
 
 const SEND_AGAIN := 8  ## commands in each packet, so one lost packet loses nothing
 const FLAGS := ["fire", "aim", "sprint", "crouch", "jump", "reload", "grenade", "melee", "jump_held", "slide", "special", "prone", "use", "flash", "plate", "device"]  ## 16 bits
-const MORE := ["device_2", "trade"]  ## beside the slot and the reward
+const MORE := ["device_2", "trade", "mark"]  ## beside the slot and the reward
 
 
 ## `commands` is [[number, PlayerCommand], ...] with numbers one apart.
@@ -102,8 +102,14 @@ static func pack_match(round_id: int, m: Match, me: Soldier, done: int) -> Packe
 		b.put_u8((p.team + 1) | int(p.here[0] > 0) << 2 | int(p.here[1] > 0) << 3)
 		b.put_half(p.hold)
 	b.put_u32(done)
-	_write(b, [me.life, me.state.health, me.state.since_damage, me.state.respawn_in, me.save(), me.state.streak, me.state.rewards, me.state.armor])
+	_write(b, [me.life, me.state.health, me.state.since_damage, me.state.respawn_in, me.save(), me.state.streak, me.state.rewards, me.state.armor,
+		mates(m, me).map(func(s: Soldier) -> int: return ceili(s.state.health))])
 	return b.data_array
+
+
+## The others in someone's squad, in Closing Ground: those whose health they are told.
+static func mates(m: Match, me: Soldier) -> Array:
+	return m.soldiers.filter(func(s: Soldier) -> bool: return s != me and s.state.team == me.state.team) if m.royale else []
 
 
 ## {tick, score, soldiers: [{...}], points: [{...}], done, me}, or empty if it is from another round.

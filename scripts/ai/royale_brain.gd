@@ -7,12 +7,23 @@ const SEES := 110.0
 const SEARCH := 45.0  ## metres within which it goes and gets things
 const RUN := 5.2  ## metres a second it counts on, across country
 const NEAR_MATE := 16.0
+const STAYS := 70.0  ## metres round the place it landed at that it searches first
 const CALM := 25.0  ## seconds after everyone has jumped in which people with empty hands are left alone
+
+const ANSWERS := 90.0  ## metres to a marked place that it goes to
+const HEEDS := 20.0  ## seconds it takes at most over that
+const LEAVES := 20.0  ## seconds it leaves a thing alone that someone else has marked
+const CALLS_EVERY := 12.0  ## seconds between the enemies that bots of one squad point out
 
 var want: Royale.Loot  ## going to get this
 var heading := Vector3.INF  ## where it means to go when nothing else matters
 
 var _royale: Royale
+var _heard: Royale.Mark  ## the last one it took notice of
+var _told := Vector3.INF  ## a marked place it is going to, or waiting at
+var _told_time := 0.0
+var _left := {}  ## ids of things marked by someone else -> the tick until which it leaves them
+var _called: Soldier  ## the enemy it last thought of pointing out
 var _spot := Vector3.INF  ## to land on
 var _spot_wait := 0.0
 var _jump_in := -1.0
@@ -48,6 +59,9 @@ func reset() -> void:
 	_jump_in = -1.0
 	_shunned.clear()
 	_rest = 0.0
+	_told = Vector3.INF
+	_left.clear()
+	_called = null
 
 
 func hear(at: Vector3, from_team: int, reach := WeaponStats.HEARD_FROM) -> void:
@@ -82,9 +96,65 @@ func command(delta: float) -> PlayerCommand:
 			_leave_things()
 			if me.state.in_car():
 				return _ride_along(delta)
+	_answer(delta)
 	var c := super(delta)
 	_get_free(c, delta)
+	_fit_plate(c)
+	_call_out(c)
 	return c
+
+
+# --- With the squad ----------------------------------------------------------
+
+## What a person in its squad points out: goes to a place, looks for an enemy there, and leaves a thing to them.
+func _answer(delta: float) -> void:
+	_told_time -= delta
+	if _told != Vector3.INF and (_told_time <= 0.0 or _fleeing):
+		_told = Vector3.INF
+	var last: Royale.Mark
+	for m in _royale.marks_of(me.state.team):
+		if not m.by.state.is_bot and m.by != me and (last == null or m.ends > last.ends):
+			last = m
+	if last == null or last == _heard:
+		return
+	_heard = last
+	match last.kind:
+		"place":
+			if not _fleeing and me.global_position.distance_to(last.at) < ANSWERS and _royale.safe_by(last.at, game.tick) > 5.0:
+				_leave_things()
+				_told = last.at
+				_told_time = HEEDS
+				_repath = 0.0
+				_path.clear()
+		"enemy":
+			if not _visible and _armed():
+				_leave_things()
+				_last_known = last.at
+				_lost_for = 0.0
+				_repath = 0.0
+		"thing":
+			_left[last.loot] = game.tick + int(LEAVES * Royale.TICKS)
+			if want and want.id == last.loot:
+				want = null
+				_repath = 0.0
+
+
+## Fits a plate once nobody has been about for a moment, or behind cover.
+func _fit_plate(c: PlayerCommand) -> void:
+	if me.can_fit() and not me.state.busy() and not me.state.reloading() and not c.reload and not _visible and _lost_for > (1.0 if _cover else 3.0) \
+			and me.state.since_damage > 1.0 and c.slot == me.state.slot:
+		c.plate = true
+
+
+## Points out an enemy it has just made out, if a person in its squad is there to be told. Not each of them every time.
+func _call_out(c: PlayerCommand) -> void:
+	if not _visible or _target == _called or _seen_for < _reaction or _angle_off(_target.heart()) > .03:
+		return
+	_called = _target
+	if _person() == null or game.tick < _royale.calls.get(me.state.team, 0):
+		return
+	_royale.calls[me.state.team] = game.tick + int(CALLS_EVERY * Royale.TICKS)
+	c.mark = true
 
 
 ## Up a tower, takes the ladder down. Held up anywhere else, walks off some way or other.
@@ -200,11 +270,13 @@ func _plan() -> Vector3:
 	var best := Vector3.ZERO
 	var least := INF
 	var people := game.soldiers.filter(func(s: Soldier) -> bool: return not s.state.is_bot and s.state.alive and s.state.move != PlayerState.Move.RIDE)
-	for n: Array in game.level.names():
-		var at: Vector3 = n[1]
+	var apart: float = Tuning.royale().land_apart_m
+	for at in _royale.landings:
 		var cost := absf(side.dot(at - _royale.from)) * .004 + _rng.randf() * 1.2
+		if _royale.spots_near(at) < 6:
+			cost += .8  # not much to find
 		for p: Vector3 in _royale.plans.values():
-			cost += 4.0 if p.distance_to(at) < 60.0 else 0.0
+			cost += 4.0 * clampf(1.0 - p.distance_to(at) / maxf(1.0, apart), 0.0, 1.0)
 		if people.any(func(s: Soldier) -> bool: return Vector2(s.global_position.x - at.x, s.global_position.z - at.z).length() < 130.0):
 			cost += 5.0
 		if cost < least:
@@ -468,11 +540,18 @@ func _choose_destination() -> void:
 		_go_to(_flank if _flank != Vector3.INF else _last_known)
 		return
 	_flank = Vector3.INF
-	want = _find_something(armed)
+	want = _find_something(armed) if _told == Vector3.INF or not armed else null
 	if want:
 		_want_time = 6.0 + here.distance_to(want.at) * .6
 		_repath = _want_time
 		_go_to(want.at)
+		return
+	if _told != Vector3.INF:
+		if here.distance_to(_told) < 6.0:
+			_rest = _rng.randf_range(1.5, 3.0)  # has a look round
+		else:
+			_go_to(_around(_told, .5, 4.0))
+			_repath = 4.0
 		return
 	var lead := _leader()
 	var person := not lead.state.is_bot
@@ -513,7 +592,7 @@ func _find_something(armed: bool) -> Royale.Loot:
 				taken[brain.want.id] = true
 	var room := me.guns.any(func(g: WeaponStats) -> bool: return g.unarmed())
 	for l in _royale.near(here, SEARCH if armed else 130.0):
-		if _shunned.has(l.id) or taken.has(l.id) or l.at.y > game.level.floor_at(l.at) + 6.0 or _royale.safe_by(l.at, game.tick) < 5.0:
+		if _shunned.has(l.id) or taken.has(l.id) or _left.get(l.id, 0) > game.tick or l.at.y > game.level.floor_at(l.at) + 6.0 or _royale.safe_by(l.at, game.tick) < 5.0:
 			continue
 		var cost := here.distance_to(l.at) + absf(l.at.y - here.y) * 4.0
 		if l.kind == "gun":
@@ -572,8 +651,11 @@ func _safe_place() -> Vector3:
 	return Vector3(middle.x, game.level.floor_at(middle), middle.z)
 
 
+## Until the first area begins to close, it searches round the place it landed at. Most of what lies about is in the
+## town, so squads that only went for the nearest of it all met there within a minute.
 func _next_stop() -> Vector3:
 	var next := _royale.next_area(game.tick)
+	var home: Vector3 = _royale.plans.get(me.state.team, Vector3.INF) if game.tick < _royale.areas[0][0] else Vector3.INF
 	var here := me.global_position
 	var best := Vector3.INF
 	var least := INF
@@ -583,6 +665,8 @@ func _next_stop() -> Vector3:
 			continue
 		var out: float = maxf(0.0, Vector2(p.x - next[0].x, p.z - next[0].z).length() - next[1] * .8)
 		var cost := far + out * 1.5 + _rng.randf() * 90.0
+		if home != Vector3.INF:
+			cost += maxf(0.0, p.distance_to(home) - STAYS) * 3.0
 		if cost < least:
 			least = cost
 			best = p

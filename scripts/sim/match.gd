@@ -504,6 +504,12 @@ func use(s: Soldier) -> void:
 		royale.use(s)
 
 
+## The key that points something out to the squad; see Royale.
+func mark(s: Soldier, seen: float) -> void:
+	if royale and not over:
+		royale.mark(s, seen)
+
+
 ## A car hit something. Every collision of every vehicle comes through here, once it is measured.
 func car_crash(hit: Impact) -> void:
 	if royale == null or over or royale.cars[hit.car].heeded(hit):

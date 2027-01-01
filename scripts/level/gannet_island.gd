@@ -16,6 +16,17 @@ const STOPS := [
 	["Town", Vector2(-5, 40), Vector2(-5, -60)], ["Woods", Vector2(4, 128), Vector2(50, 170)], ["Harbor", Vector2(-5, 235), Vector2(20, 290)], ["Farm", Vector2(-205, 205), Vector2(-240, 235)],
 	["Quarry", Vector2(-262, -20), Vector2(-310, -10)], ["Radar hill", Vector2(-112, -147), Vector2(60, 60)], ["Airfield", Vector2(35, -245), Vector2(20, -320)],
 	["Fuel depot", Vector2(182, -128), Vector2(195, -90)], ["Lighthouse", Vector2(310, -44), Vector2(340, -50)], ["Holiday camp", Vector2(140, 122), Vector2(125, 80)]]
+## Out in the open round the named places with few rooms to find things in. Without these, a squad that lands there has to go to
+## the town for a gun, as does everyone else. Each has firm, level ground, nothing above it, and a way there from the town.
+const OUTDOORS := [
+	Vector2(-20.5, 103), Vector2(10, 136), Vector2(9, 119), Vector2(-12, 125), Vector2(6, 166), Vector2(-33.5, 100), Vector2(13, 155), Vector2(-8.5, 86), Vector2(22.5, 101), Vector2(-8, 144.5), Vector2(48, 132.5), Vector2(30.5, 109.5), Vector2(31, 159), Vector2(-33, 126),  # Woods
+	Vector2(-11, 257.5), Vector2(-44, 215), Vector2(23, 201), Vector2(-23, 203), Vector2(15, 207), Vector2(13, 245.5), Vector2(-31, 246.5), Vector2(-1.5, 241.5),  # Harbor
+	Vector2(-265, -25.5), Vector2(-264.5, -68), Vector2(-219.5, -31), Vector2(-260.5, 1), Vector2(-230.5, -44.5), Vector2(-271.5, -44.5), Vector2(-243.5, -38.5), Vector2(-278, -22.5), Vector2(-276.5, -9), Vector2(-274.5, 1), Vector2(-267.5, 8),  # Quarry
+	Vector2(-67, -161.5), Vector2(-132.5, -134), Vector2(-107, -154), Vector2(-128.5, -143), Vector2(-123.5, -106.5), Vector2(-115, -153.5), Vector2(-116.5, -142), Vector2(-147, -157.5), Vector2(-130, -169.5),  # Radar hill
+	Vector2(7, -274),  # Airfield
+	Vector2(204.5, -127.5), Vector2(177, -134.5), Vector2(172, -102), Vector2(208.5, -109.5), Vector2(197.5, -140),  # Fuel depot
+	Vector2(309.5, -1), Vector2(315, -61), Vector2(338.5, -15.5), Vector2(306, -79.5), Vector2(308.5, -34.5), Vector2(304, -18.5), Vector2(314.5, -48.5), Vector2(274.5, -49), Vector2(294, -10.5),  # Lighthouse
+]
 ## Fields with a stone wall round each part of 28 m: [middle, turn, parts across, parts down]
 const FIELDS := [[Vector2(-170, 80), .2, 5, 3], [Vector2(-110, 130), -.1, 4, 3], [Vector2(85, 145), .3, 3, 2], [Vector2(70, -90), .1, 4, 3], [Vector2(-90, -70), -.3, 4, 2],
 	[Vector2(180, 20), .15, 3, 3], [Vector2(-180, -100), .4, 3, 2], [Vector2(60, 95), 0.0, 3, 2], [Vector2(130, -160), .2, 3, 1], [Vector2(-280, 120), .1, 2, 3]]
@@ -133,6 +144,8 @@ func _build() -> void:
 			var way := (line[i + 1] - line[i]).normalized()
 			var p: Vector2 = line[i] + way.orthogonal() * (r[0] - 1.4)
 			car_spots.append(Transform3D(Basis(Vector3.UP, atan2(-way.x, -way.y)), land.on(p)))
+	for p: Vector2 in OUTDOORS:  # last, so that what lies in the houses stays as it was
+		loot_spots.append(land.on(p) + Vector3.UP * .05)
 	for i in 12:
 		var at := Vector2(-11 + (i % 3) * 3, 60 + int(i / 3.0) * 3)
 		var spot := Transform3D(Basis.IDENTITY, land.on(at) + Vector3.UP * .05)

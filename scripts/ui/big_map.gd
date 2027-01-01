@@ -69,6 +69,10 @@ func _draw() -> void:
 			var p: Vector2 = at.call(RoyaleView.shown_feet(s))
 			if frame.has_point(p):
 				_arrow(p, -s.state.yaw if s != soldier else -map.input.yaw, 9.0, Hud.INK if s == soldier else Hud.ALLY)
+	for m in royale.marks_of(soldier.state.team):
+		var p: Vector2 = at.call(m.at)
+		if frame.has_point(p):
+			RoyaleHud.sign_of(self, m.kind, p, 7.0, RoyaleHud.mark_ink(m.kind))
 	_text(Vector2(size.x / 2, from.y + side - 12), "%s  close the map" % KeyBindings.key("map"), 16, Color(Hud.INK, .7))
 
 

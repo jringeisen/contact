@@ -72,7 +72,8 @@ These are bots. They show pace and balance, not fun, and people may play quite d
 - A new key, `mark`, marks what is looked at: a place, an enemy or a thing. The squad sees it in the world and on the big map for
   8 s. An enemy's mark stays where they were. One mark each, and 1 s between marks.
 
-**Starting numbers:** `plates_most` 2, `mark_s` 8, `mark_wait_s` 1, `mark_reach_m` 200, `land_apart_m` 180.
+**Starting numbers:** `plates_most` 2, `mark_s` 8, `mark_wait_s` 1, `land_apart_m` 180. The reach is a constant, `MARK_REACH` 800 m, since
+tuning allows 200 at most and a place has to be markable from the helicopter.
 
 **Files:** `royale.gd` (`wants`, `_collect`, `fell`), `royale_brain.gd`, `royale_hud.gd`, `big_map.gd`, `key_bindings.gd`,
 `local_input.gd`, `player_command.gd`, `wire.gd`, `session.gd`.
@@ -87,6 +88,24 @@ marked thing to whoever marked it.
 (`Wire.pack_match`, `RoyaleHud._squad`). Two bytes for the two others put that right, and Stage 2 needs them.
 
 **Risk:** low. Fitting by hand makes the first fights deadlier for whoever forgets, so the HUD has to say so.
+
+**How it went:** spreading the landing places alone changed next to nothing. Squads landed apart and then all walked to the town, where
+most things lie: three in four early kills were there. Things to find outdoors, and bots that search round their own landing place first,
+made the difference. Middle values of 24 rounds after (`closing-ground-stage-1.json`), against 48 before:
+
+| | Before | After |
+| --- | --- | --- |
+| Round ends | 325 s | 336 s |
+| First death, after the first landing | 22 s | 52 s |
+| People left when area 1 has closed | 7 | 12 |
+| Squads left when area 1 has closed | 3 | 6 |
+| Squads left when area 2 has closed | 2 | 3 |
+| Squads left when area 3 has closed | 2 | 2 |
+| Longest quiet stretch | 74 s | 46 s |
+| Deaths by the area | 1% | 2% |
+| Largest message to a player | 1,325 bytes | 1,336 bytes |
+
+Still short of the targets: how long a round lasts, and squads left at area 3.
 
 ## Stage 2: wounded, not out
 

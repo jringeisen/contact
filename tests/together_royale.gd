@@ -70,6 +70,33 @@ func host() -> void:
 	say("left", [r.loot.size(), r.loot.size() - count])
 	await hear("saw_left")
 
+	# What each points out to the other, how each is, and plates.
+	var told := []
+	r.marked.connect(func(k: Royale.Mark) -> void: told.append(k))
+	m.apply_damage(me, foe, 37, false)
+	say("hurt", ceili(me.state.health))
+	var open := Vector3(-60, game.level.floor_at(Vector3(-60, 0, 26)) + .05, 26)
+	place(her, open, 0)
+	place(foe, Vector3(-60, game.level.floor_at(Vector3(-60, 0, 12)) + .05, 12), 0)
+	await wait(.3)
+	her.state.armor = 0.0
+	her.state.plates = 1
+	say("point", foe.state.id)
+	check(await until(func() -> bool: return not told.is_empty(), 6) and told[0].by == her and told[0].kind == "enemy" and told[0].at.distance_to(foe.heart(.6)) < .6, "they point out an enemy")
+	r._mark_wait.clear()
+	me.state.pitch = -.6
+	r.mark(me)
+	var theirs := Royale.Mark.new()
+	theirs.by = m.soldiers[5]
+	theirs.at = her.global_position
+	theirs.ends = m.tick + 300
+	r.point_out(theirs)
+	await hear("saw_marks")
+	check(await until(func() -> bool: return her.state.armor == 50.0, 5) and her.state.plates == 0, "they fit a plate")
+	say("plated")
+	await hear("saw_plate")
+	place(foe, Vector3(-120, game.level.floor_at(Vector3(-120, 0, 60)) + .05, 60), 0)  # out of the way of the car
+
 	# A car: they drive, we ride.
 	var c: Car = r.cars[0]
 	place(her, c.place() * Vector3(-2, .3, 0), 0)
@@ -190,6 +217,28 @@ func join(args: PackedStringArray) -> void:
 	var left: Array = await hear("left")
 	check(await until(func() -> bool: return ro.loot.size() == left[0], 3) and left[1] >= 2, "what a dead enemy carried lies there: %d things" % left[1])
 	say("saw_left")
+
+	var host: Soldier = r.soldiers[0]
+	var hurt: int = await hear("hurt")
+	check(await until(func() -> bool: return host.state.health <= hurt and host.state.health > 0, 2), "sees how badly hurt the host is (%.0f)" % host.state.health)
+	var foe: int = await hear("point")
+	await wait(.6)
+	var line := r.soldiers[foe].heart(.6) - me.eye()
+	game.input.yaw = atan2(-line.x, -line.z)
+	game.input.pitch = atan2(line.y, Vector2(line.x, line.z).length())
+	await wait(.2)
+	tap(KEY_H)
+	check(await until(func() -> bool: return ro.marks_of(0).size() == 2, 6), "sees their own mark and the host's")
+	check(ro.marks_of(0).any(func(k: Royale.Mark) -> bool: return k.by == me and k.kind == "enemy"), "theirs is the enemy")
+	await wait(.5)
+	check(ro.marks_of(1).is_empty(), "and nothing of what another squad points out")
+	for bad: Array in [["mark", 99, "place", Vector3.ZERO, 0, 9], ["mark", 1, "tank", Vector3.ZERO, 0, 9], ["mark", 1, "place", Vector3.INF, 0, 9], ["mark", 1, "place"]]:
+		check(not s._valid_event(bad), "a damaged mark is dropped")
+	say("saw_marks")
+	tap(KEY_T)
+	await hear("plated")
+	check(await until(func() -> bool: return me.state.armor == 50.0 and me.state.plates == 0, 3), "has the plate on")
+	say("saw_plate")
 
 	var c: Car = ro.cars[await hear("car")]
 	await until(func() -> bool: return me.global_position.distance_to(c.at) < 3.0)

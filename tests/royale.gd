@@ -1,6 +1,6 @@
 extends Node3D
 ## Closing Ground without a picture: the flight and the fall, what lies about, armor, the area, who wins, and cars.
-## Run: godot --headless --fixed-fps 60 --path . res://tests/royale.tscn [-- drop loot area cars nav mates bots]
+## Run: godot --headless --fixed-fps 60 --path . res://tests/royale.tscn [-- drop loot plates marks told area cars nav mates bots]
 ## Each part can run by itself, and all but "bots" run when none is named. "bots" plays whole rounds between bots;
 ## SALTS says which, and tests/rounds.py plays many at once and sums them up. With PEOPLE=1 a bot plays as if it were a person, whom its squad goes along with.
 
@@ -85,7 +85,7 @@ func land(places: Array) -> void:
 func _ready() -> void:
 	var parts := Array(OS.get_cmdline_user_args())
 	if parts.is_empty():
-		parts = ["drop", "loot", "area", "cars", "nav", "mates"]
+		parts = ["drop", "loot", "plates", "marks", "told", "area", "cars", "nav", "mates"]
 	level = Levels.make("island")
 	add_child(level)
 	await ticks(3)
@@ -202,11 +202,9 @@ func _loot() -> void:
 	lay.call("armor", "", here)
 	lay.call("frag", "", here)
 	await ticks(12)
-	check(s.state.reserve == 71 and s.state.armor == 50.0 and s.state.grenades == 2, "ammo, armor and grenades are taken by walking over them %s" % [[s.state.reserve, s.state.armor, s.state.grenades]])
-	lay.call("armor", "", here)
-	lay.call("armor", "", here)
-	await ticks(12)
-	check(s.state.armor == 100.0 and r.near(here, 1.0).any(func(l: Royale.Loot) -> bool: return l.kind == "armor"), "two plates at most, the third stays")
+	check(s.state.reserve == 71 and s.state.plates == 1 and s.state.armor == 0.0 and s.state.grenades == 2, "ammo, plates and grenades are taken by walking over them %s" % [[s.state.reserve, s.state.plates, s.state.grenades]])
+	s.state.plates = 0
+	s.state.armor = 100.0
 	var foe := game.soldiers[3]
 	game.apply_damage(s, foe, 60, false)
 	check(s.state.armor == 40.0 and s.state.health == 100.0, "armor takes damage first")
@@ -224,6 +222,174 @@ func _loot() -> void:
 	game.brains[foe].c.fire = true
 	await ticks(30)
 	check(other.state.health == 50.0, "bare hands do half of what a rifle butt does (%s left)" % other.state.health)
+
+
+## Carrying and fitting plates, and what is left of them.
+func _plates() -> void:
+	await start(7)
+	var r := game.royale
+	land([Vector3(-5, 0, 120), Vector3(-8, 0, 112)])
+	await ticks(5)
+	var s := game.soldiers[0]
+	var hand: Hand = game.brains[s]
+	var here := s.global_position
+	s.hold(0, WeaponStats.from_table("m4"), 30, 60)
+	var lay := func() -> void:
+		var l := Royale.Loot.new()
+		l.kind = "armor"
+		r.put(l, here)
+	var lying := func() -> int: return r.near(s.global_position, 2.5).filter(func(l: Royale.Loot) -> bool: return l.kind == "armor").size()
+	hand.c.plate = true
+	await ticks(3)
+	check(s.state.action == PlayerState.Act.NONE, "nothing to fit without a plate")
+	for i in 3:
+		lay.call()
+	await ticks(20)
+	check(s.state.plates == 2 and lying.call() == 1 and s.state.armor == 0.0, "two are carried at most, the third stays, and none fits itself")
+	hand.c.plate = true
+	await ticks(3)
+	check(s.state.action == PlayerState.Act.PLATE, "T begins to fit one")
+	hand.c.fire = true
+	await ticks(20)
+	check(s.state.ammo == 30 and s.state.armor == 0.0, "which takes a moment, without firing")
+	hand.c.fire = false
+	await ticks(60)
+	check(s.state.armor == 50.0, "then it is on")
+	await ticks(12)
+	check(s.state.plates == 2 and lying.call() == 0, "and there is room to carry another")
+	hand.c.plate = true
+	await ticks(90)
+	check(s.state.armor == 100.0 and s.state.plates == 1, "a second can be fitted")
+	hand.c.plate = true
+	await ticks(90)
+	check(s.state.armor == 100.0 and s.state.plates == 1, "but not a third")
+	game.apply_damage(s, game.soldiers[3], 500, false)
+	await ticks(3)
+	check(lying.call() == 1, "whoever falls leaves the one still carried; those fitted are shot through (%d)" % lying.call())
+	# A bot, left alone and then with an enemy in sight.
+	var bot := game.soldiers[1]
+	bot.hold(0, WeaponStats.from_table("m4"), 30, 60)
+	bot.state.plates = 2
+	for o in game.soldiers:
+		if o.state.team != 0:
+			o.spawn(Vector3(140 + o.state.id * 2, level.floor_at(Vector3(140 + o.state.id * 2, 0, 90)) + .05, 90), 0)
+	game.brains[bot] = RoyaleBrain.new(bot, game, .5)
+	await ticks(60 * 8)
+	check(bot.state.armor == 100.0 and bot.state.plates == 0, "a bot fits its own (%s, %d left)" % [bot.state.armor, bot.state.plates])
+
+
+## What people point out, and who hears of it.
+func _marks() -> void:
+	await start(7)
+	var r := game.royale
+	var s := game.soldiers[0]
+	var hand: Hand = game.brains[s]
+	var foe := game.soldiers[3]
+	land([Vector3(-60.3, 0, 26.4), Vector3(-64, 0, 30), Vector3(-66, 0, 32), Vector3(-60.3, 0, 6)])  # off the seams of the ground, which a ray right along one slips through
+	await ticks(5)
+	var heard := []
+	r.marked.connect(func(m: Royale.Mark) -> void: heard.append(m))
+	var press := func(at: Vector3) -> void:
+		var to := at - s.eye()
+		hand.c.yaw = atan2(-to.x, -to.z)
+		hand.c.pitch = atan2(to.y, Vector2(to.x, to.z).length())
+		hand.c.mark = true
+		await ticks(3)
+	await press.call(foe.heart(.6))
+	check(heard.size() == 1 and heard[0].kind == "enemy" and heard[0].by == s, "an enemy looked at is marked as one")
+	var at: Vector3 = heard[0].at if heard else Vector3.ZERO
+	await press.call(s.global_position + Vector3(6, 0, 0))
+	check(heard.size() == 1, "not twice within a second")
+	foe.spawn(foe.global_position + Vector3(12, 0, 0), 0)
+	await ticks(65)
+	check(r.marks_of(0).size() == 1 and r.marks_of(0)[0].at == at, "the mark stays where they were")
+	check(r.marks_of(1).is_empty(), "another squad has none of it")
+	await press.call(s.global_position + Vector3(6, 0, 0))
+	check(heard.size() == 2 and heard[1].kind == "place" and r.marks_of(0).size() == 1, "the ground is a place, and takes over from the mark before %s" % [heard.map(func(m: Royale.Mark) -> Array: return m.pack())])
+	await ticks(65)
+	await press.call(s.eye() + Vector3(0, 50, -3))
+	check(heard.size() == 2, "the sky is nothing")
+	var l := Royale.Loot.new()
+	l.kind = "ammo"
+	r.put(l, s.global_position + Vector3(0, 0, 7))
+	await press.call(l.at + Vector3.UP * .1)
+	check(heard.size() == 3 and heard[2].kind == "thing" and heard[2].loot == l.id, "a thing on the ground is one")
+	r.take(l, s)
+	check(r.marks_of(0).is_empty(), "until someone takes it")
+	await press.call(s.global_position + Vector3(-6, 0, 0))
+	await ticks(65)
+	await press.call(s.global_position + Vector3(-6, 0, 0))
+	check(r.marks_of(0).size() == 1, "one mark for each person")
+	await ticks(60 * 9)
+	check(r.marks_of(0).is_empty(), "it goes after a while")
+	# Behind a wall: the house between them is marked, not the enemy.
+	var wall := StaticBody3D.new()
+	wall.collision_layer = Soldier.LAYER_WORLD
+	var box := CollisionShape3D.new()
+	box.shape = BoxShape3D.new()
+	box.shape.size = Vector3(6, 6, .3)
+	wall.add_child(box)
+	game.add_child(wall)
+	wall.global_position = s.global_position + Vector3(0, 1, -5)
+	foe.spawn(s.global_position + Vector3(0, .05, -12), 0)
+	await ticks(5)
+	var n := heard.size()
+	await press.call(foe.heart(.6))
+	check(heard.size() == n + 1 and heard[-1].kind == "place", "an enemy behind a wall is not given away")
+	var cmd := PlayerCommand.new()
+	cmd.mark = true
+	check(Wire.as_sent(cmd).mark and not Wire.as_sent(cmd).trade and not Wire.as_sent(PlayerCommand.new()).mark, "the key gets to the host")
+
+
+## Bots do what a person in their squad points out.
+func _told() -> void:
+	while not level.walkable():
+		await ticks(5)
+	await start(7)
+	var r := game.royale
+	var s := game.soldiers[0]
+	var mates := game.soldiers.slice(1, 3)
+	land([Vector3(-5, 0, 120), Vector3(-8, 0, 116), Vector3(-2, 0, 116)])
+	for o in game.soldiers:
+		if o.state.team != 0:
+			o.state.alive = false  # nobody to fight with
+			o.global_position = Vector3(0, -50, 0)
+	for m: Soldier in mates:
+		m.hold(0, WeaponStats.from_table("m4"), 30, 180)
+		m.hold(1, WeaponStats.from_table("glock"), 17, 100)
+		m.state.armor = 100.0
+		m.state.plates = 2
+		m.state.grenades = 4
+		game.brains[m] = RoyaleBrain.new(m, game, .5)
+	await ticks(30)
+	var point := func(kind: String, at: Vector3, id := -1) -> void:
+		var m := Royale.Mark.new()
+		m.by = s
+		m.kind = kind
+		m.at = at
+		m.loot = id
+		m.ends = game.tick + 480
+		r.point_out(m)
+	var goal: Vector3 = NavigationServer3D.map_get_closest_point(get_world_3d().navigation_map, s.global_position + Vector3(0, 0, -45))
+	point.call("place", goal)
+	var near := INF
+	for i in 20:
+		await ticks(60)
+		near = minf(near, mates.map(func(m: Soldier) -> float: return m.global_position.distance_to(goal)).max())
+	check(near < 9.0, "both go to a marked place 45 m off (%.0f m from it)" % near)
+	await ticks(60 * 12)
+	var far: float = mates.map(func(m: Soldier) -> float: return m.global_position.distance_to(s.global_position)).max()
+	check(far < 30.0, "and come back afterwards (%.0f m)" % far)
+	var l := Royale.Loot.new()
+	l.kind = "ammo"
+	mates[0].state.reserve = 0
+	r.put(l, mates[0].global_position + Vector3(5, 0, 0))
+	point.call("thing", l.at, l.id)
+	await ticks(60 * 6)
+	check(r.loot.has(l.id) or mates[0].state.reserve == 0, "they leave a marked thing to the person")
+	point.call("enemy", s.global_position + Vector3(30, 1, 0))
+	await ticks(90)
+	check(mates.all(func(m: Soldier) -> bool: return game.brains[m]._last_known.distance_to(s.global_position + Vector3(30, 1, 0)) < 1.0), "and look for a marked enemy")
 
 
 func _area() -> void:

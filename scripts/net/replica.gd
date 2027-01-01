@@ -31,6 +31,7 @@ func go_off(_kind: String, _at: Vector3, _by: Soldier) -> void: pass
 func explode(_at: Vector3, _by: Soldier, _rule := {}, _how := "grenade", _spare := false) -> void: pass
 func use_reward(_s: Soldier, _kind: int) -> void: pass
 func use(_s: Soldier) -> void: pass
+func mark(_s: Soldier, _seen: float) -> void: pass
 func trade(_s: Soldier) -> void: pass
 
 
@@ -70,11 +71,16 @@ func hear_state(data: PackedByteArray) -> void:
 	for i in soldiers.size():
 		soldiers[i].state.kills = news.soldiers[i].kills
 		soldiers[i].state.deaths = news.soldiers[i].deaths
-	if not news.me is Array or news.me.size() != 8:
+	if not news.me is Array or news.me.size() != 9:
 		return
 	me.state.streak = news.me[5]
 	me.state.rewards = news.me[6]
 	me.state.armor = news.me[7]
+	var mates := Wire.mates(self, me)
+	if news.me[8] is Array and news.me[8].size() == mates.size():
+		for i in mates.size():
+			if news.me[8][i] is int and mates[i].state.alive:
+				mates[i].state.health = clampf(news.me[8][i], 0, PlayerState.MAX_HEALTH)
 	if news.me[0] == me.life and me.state.alive:
 		me.state.health = news.me[1]
 		me.state.since_damage = news.me[2]

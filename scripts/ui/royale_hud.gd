@@ -38,7 +38,12 @@ func setup(p_hud: Hud, p_view: FirstPersonView, p_map: Minimap) -> void:
 	royale.collected.connect(func(s: Soldier, what: String) -> void:
 		if s == soldier:
 			hud.award(Royale.NAMES[what], 0)
-			Sfx.play_ui({"ammo": "shell_in", "armor": "switch", "frag": "pin"}[what], -8))
+			Sfx.play_ui({"ammo": "shell_in", "armor": "switch", "frag": "pin"}[what], -8)
+			if what == "armor" and soldier.state.armor <= 0.0:
+				hud.notice("%s fits the plate. Stand where nobody sees you" % KeyBindings.key("plate")))
+	royale.marked.connect(func(m: Royale.Mark) -> void:
+		if m.by.state.team == soldier.state.team:
+			Sfx.play_ui("radio", -16))
 	royale.area_news.connect(func(what: String) -> void:
 		hud.alert("The area is closing" if what == "closing" else "The area has closed", what != "closing" or royale.safe_by(_here(), game.now()) > 0.0))
 
@@ -80,6 +85,7 @@ func _draw() -> void:
 		_warn(c)
 	_clock()
 	_squad()
+	_marks(c)
 	if st.alive:
 		_armor(st)
 		_prompts(c, st)
@@ -154,6 +160,46 @@ func _warn(c: Vector2) -> void:
 	_on(Vector2(c.x, c.y - 168), "%d m back" % maxi(1, ceili(-royale.safe_by(here, game.now()))), 20, Color(Hud.INK, _outside), HORIZONTAL_ALIGNMENT_CENTER)
 
 
+## What the squad has pointed out, kept at the edge of the screen when it is out of view.
+func _marks(c: Vector2) -> void:
+	var cam := hud.camera
+	for m in royale.marks_of(soldier.state.team):
+		var at := m.at + Vector3.UP * (.5 if m.kind != "enemy" else .9)
+		var seen := cam.global_transform.affine_inverse() * at
+		var off := Vector2(seen.x, maxf(-seen.y, .01)).normalized() * size.x  # behind: to the side it is on, at the edge
+		if seen.z < -.3:  # nearer than that it cannot be told where on the screen it would be
+			off = cam.unproject_position(at) - c
+		var room := c - Vector2(90, 120)
+		var over := maxf(absf(off.x) / room.x, absf(off.y) / room.y)
+		var p := c + off / maxf(1.0, over)
+		var ink := mark_ink(m.kind)
+		ink.a = clampf((m.ends - game.now()) / 60.0, 0.0, 1.0) * (.45 if off.length() < 40.0 else 1.0)  # not in the way of the sights
+		sign_of(self, m.kind, p, 9.0, ink)
+		var what := "%d m" % roundi(_here().distance_to(m.at))
+		if m.kind == "thing":
+			what = "%s  %s" % [(royale.loot[m.loot] as Royale.Loot).title(), what]
+		_on(p + Vector2(0, 30), what, 16, ink, HORIZONTAL_ALIGNMENT_CENTER)
+		if m.by != soldier and off.length() >= 40.0:
+			_on(p + Vector2(0, -18), m.by.state.name, 14, Color(Hud.INK, .8 * ink.a), HORIZONTAL_ALIGNMENT_CENTER)
+
+
+static func mark_ink(kind: String) -> Color:
+	return {"place": Hud.ALLY, "enemy": Hud.ENEMY, "thing": AMBER}[kind]
+
+
+## A mark's own shape, so that they can be told apart without the colour: a pin for a place, a diamond with a stroke
+## in it for an enemy, and a box for a thing.
+static func sign_of(on: CanvasItem, kind: String, p: Vector2, r: float, ink: Color) -> void:
+	var shape: Array = {"place": [Vector2(-.8, -1), Vector2(.8, -1), Vector2(.8, .1), Vector2(0, 1.1), Vector2(-.8, .1)],
+		"enemy": [Vector2(0, -1.25), Vector2(1.25, 0), Vector2(0, 1.25), Vector2(-1.25, 0)],
+		"thing": [Vector2(-.9, -.9), Vector2(.9, -.9), Vector2(.9, .9), Vector2(-.9, .9)]}[kind]
+	for one: Array in [[r + 3.0, Color(0, 0, 0, .6 * ink.a)], [r, ink]]:
+		on.draw_colored_polygon(PackedVector2Array(shape.map(func(v: Vector2) -> Vector2: return p + v * one[0])), one[1])
+	if kind == "enemy":
+		on.draw_line(p + Vector2(0, -r * .6), p + Vector2(0, r * .15), Color(0, 0, 0, .8 * ink.a), 2.5)
+		on.draw_circle(p + Vector2(0, r * .55), 1.6, Color(0, 0, 0, .8 * ink.a))
+
+
 ## The others in the player's squad: how they are.
 func _squad() -> void:
 	var y := size.y - 126.0
@@ -184,6 +230,10 @@ func _armor(st: PlayerState) -> void:
 		var share := clampf(st.armor / Royale.PLATE - i, 0, 1)
 		draw_rect(Rect2(at + Vector2(i * 112, 0), Vector2(108, 6)), Hud.SHADE)
 		draw_rect(Rect2(at + Vector2(i * 112, 0), Vector2(108 * share, 6)), STEEL)
+	if st.plates > 0:  # those still carried, beside the health
+		var held := "%d plate%s" % [st.plates, "" if st.plates == 1 else "s"]
+		var ready := soldier.can_fit()
+		_on(Vector2(EDGE + 220, size.y - 74), "%s   %s" % [KeyBindings.key("plate"), held] if ready else held, 18, STEEL if ready else Color(Hud.INK, .6), HORIZONTAL_ALIGNMENT_RIGHT)
 
 
 ## A key in a box, and what it does.

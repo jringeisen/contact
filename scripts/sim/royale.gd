@@ -10,6 +10,7 @@ signal loot_taken(l: Loot, by: Soldier)
 signal loot_put(l: Loot)
 signal armed(s: Soldier, slot: int)  ## has another gun there
 signal collected(s: Soldier, what: String)
+signal marked(m: Mark)  ## for the squad of whoever marked it, and nobody else
 signal squad_out(squad: int, place: int)
 signal area_news(what: String)  ## "closing" or "closed"
 
@@ -23,8 +24,12 @@ const MOST_ARMOR := 100.0
 const MOST_FRAGS := 4
 const PLATE := 50.0
 const REACH := 2.4  ## metres to a gun that can be picked up
+const MARK_REACH := 800.0  ## metres to a place that can be marked, far enough to pick one from the helicopter
+const MARK_WITHIN := .035  ## radians from the middle of the view to an enemy or a thing meant by a mark
 const TOUCH := 1.3  ## and to what is picked up by walking over it
 const CELL := 8.0
+const CROWDED := 12  ## places for things near one without a name that make it worth landing at
+const NEXT_LANDING := 60.0  ## metres from there to the next such place
 const CHOOSERS := 2  ## bots that may choose where to go in one tick
 ## Seconds before an area starts to close, seconds it takes, radius after it, and what a second outside costs.
 const AREAS := [[85.0, 60.0, 250.0, 2.0], [50.0, 45.0, 140.0, 4.0], [40.0, 40.0, 70.0, 7.0], [30.0, 30.0, 28.0, 10.0], [20.0, 45.0, 0.0, 14.0]]
@@ -49,7 +54,20 @@ class Loot:
 		return [id, kind, at, gun, build, ammo, reserve]
 
 
+## What someone has pointed out to their squad. It stays where it was put, also when the enemy there walks on.
+class Mark:
+	var by: Soldier
+	var kind := "place"  ## place, enemy or thing
+	var at := Vector3.ZERO
+	var loot := -1  ## the id of the thing
+	var ends := 0  ## the tick it is gone
+
+	func pack() -> Array:
+		return ["mark", by.state.id, kind, at, loot, ends]
+
+
 var game: Match
+var marks := {}  ## Soldier -> the Mark they made last
 var from := Vector3.ZERO  ## where the first helicopter is at tick 0
 var along := Vector3.FORWARD
 var over_land := 0.0  ## seconds into the flight from which people may jump
@@ -59,11 +77,14 @@ var loot := {}  ## id -> Loot
 var places := {}  ## squad -> where it finished
 var cars: Array[Car] = []
 var plans := {}  ## squad -> where its bots mean to land, see RoyaleBrain
+var calls := {}  ## squad -> the tick from which one of its bots may point out an enemy again
+var landings: Array[Vector3] = []  ## places worth landing at: those with a name, and where much can lie without one
 
 var _choosing := Vector2i(-1, 0)  ## the tick, and how many have chosen in it
 var _grid := {}  ## Vector2i -> {id: Loot}
 var _next := 0
 var _was_closing := false
+var _mark_wait := {}  ## Soldier -> the tick from which they may mark again
 
 
 func _init(p_match: Match) -> void:
@@ -75,6 +96,7 @@ func _init(p_match: Match) -> void:
 	_plan_areas(rng)
 	rng.seed = hash([game.salt, "loot"])
 	_lay_out(rng)
+	_find_landings()
 	rng.seed = hash([game.salt, "cars"])
 	for spot: Transform3D in game.level.car_spots:
 		if rng.randf() < .8:
@@ -277,6 +299,23 @@ func _lay_out(rng: RandomNumberGenerator) -> void:
 		_keep(l)
 
 
+func _find_landings() -> void:
+	for n: Array in game.level.names():
+		landings.append(n[1])
+	for spot: Vector3 in game.level.loot_spots:
+		if spots_near(spot) >= CROWDED and landings.all(func(p: Vector3) -> bool: return _flat(p, spot) > NEXT_LANDING):
+			landings.append(Vector3(spot.x, game.level.floor_at(spot), spot.z))
+
+
+## In how many places near one something can lie.
+func spots_near(at: Vector3) -> int:
+	return Array(game.level.loot_spots).filter(func(p: Vector3) -> bool: return _flat(p, at) < 55.0).size()
+
+
+static func _flat(a: Vector3, b: Vector3) -> float:
+	return Vector2(a.x - b.x, a.z - b.z).length()
+
+
 static func _cell(at: Vector3) -> Vector2i:
 	return Vector2i(floori(at.x / CELL), floori(at.z / CELL))
 
@@ -417,7 +456,7 @@ func wants(s: Soldier, l: Loot) -> bool:
 					return true
 			return false
 		"armor":
-			return st.armor <= MOST_ARMOR - PLATE * .5
+			return st.plates < int(Tuning.royale().plates_most)
 		"frag":
 			return st.grenades < MOST_FRAGS
 	return false
@@ -435,10 +474,64 @@ func _collect(s: Soldier, l: Loot) -> void:
 				else:
 					st.stowed_reserve = maxi(st.stowed_reserve, mini(g.reserve, st.stowed_reserve + g.magazine * 2))
 		"armor":
-			st.armor = minf(MOST_ARMOR, st.armor + PLATE)
+			st.plates += 1  # fitted by hand, see Soldier.can_fit
 		"frag":
 			st.grenades = mini(MOST_FRAGS, st.grenades + 2)
 	collected.emit(s, l.kind)
+
+
+# --- Pointing things out ----------------------------------------------------
+
+## Host: marks what someone looks at. An enemy in plain view comes before a thing, and that before the place behind it.
+func mark(s: Soldier, seen := -1.0) -> void:
+	if game.tick < _mark_wait.get(s, 0) or not s.state.alive:
+		return
+	var eye := s.eye()
+	var look := s.view_basis() * Vector3.FORWARD
+	var m := Mark.new()
+	m.by = s
+	var least := INF
+	for o in game.soldiers:
+		if o.state.team == s.state.team or not o.state.on_foot():
+			continue
+		var was: Array = game.where(o, seen)  # where whoever marks them saw them
+		var heart: Vector3 = was[0] + Vector3.UP * (.3 if o.state.prone_amount > .5 else was[1] * .6)
+		var to := heart - eye
+		var off := look.angle_to(to) - atan(.5 / maxf(.5, to.length()))
+		if off < MARK_WITHIN and off < least and game.sees(eye, heart):
+			least = off
+			m.kind = "enemy"
+			m.at = heart
+	if m.kind == "place":
+		var hit := game.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(eye, eye + look * MARK_REACH, Soldier.LAYER_WORLD))
+		if hit.is_empty():
+			return  # the sky
+		m.at = hit.position
+		for l in near(hit.position, 3.0):
+			var to := l.at + Vector3.UP * .1 - eye
+			var off := look.angle_to(to) - atan(.35 / maxf(.5, to.length()))
+			if off < MARK_WITHIN and off < least and game.clear(eye, l.at + Vector3.UP * .2):
+				least = off
+				m.kind = "thing"
+				m.at = l.at
+				m.loot = l.id
+	m.ends = game.tick + roundi(float(Tuning.royale().mark_s) * TICKS)
+	_mark_wait[s] = game.tick + roundi(float(Tuning.royale().mark_wait_s) * TICKS)
+	point_out(m)
+
+
+func point_out(m: Mark) -> void:
+	marks[m.by] = m
+	marked.emit(m)
+
+
+## Those of a squad that still hold. A thing that has been taken is no longer worth one.
+func marks_of(team: int) -> Array[Mark]:
+	var out: Array[Mark] = []
+	for m: Mark in marks.values():
+		if m.by.state.team == team and game.now() < m.ends and (m.kind != "thing" or loot.has(m.loot)):
+			out.append(m)
+	return out
 
 
 # --- Cars -------------------------------------------------------------------
@@ -509,7 +602,7 @@ func fell(s: Soldier) -> void:
 		if not g.unarmed():
 			_put_gun(g, st.ammo if i == st.slot else st.stowed_ammo, st.reserve if i == st.slot else st.stowed_reserve, _beside(s, at, n))
 			n += 1
-	for what: Array in [["armor", st.armor >= PLATE * .5], ["frag", st.grenades > 0], ["ammo", n > 0]]:
+	for what: Array in [["armor", st.armor >= PLATE * .5], ["armor", st.plates > 0], ["armor", st.plates > 1], ["frag", st.grenades > 0], ["ammo", n > 0]]:
 		if what[1]:
 			var l := Loot.new()
 			l.kind = what[0]

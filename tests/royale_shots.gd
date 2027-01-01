@@ -1,6 +1,6 @@
 extends Node3D
 ## Still pictures of Closing Ground, saved to the folder given after `--`, then any of: fly fall chute ground
-## loot car edge watch map end. Needs a display: xvfb-run godot --path . --fixed-fps 60 res://tests/royale_shots.tscn -- <folder> car
+## loot marks car edge watch map end. Needs a display: xvfb-run godot --path . --fixed-fps 60 res://tests/royale_shots.tscn -- <folder> car
 
 class Still extends RefCounted:
 	var c := PlayerCommand.new()
@@ -208,6 +208,38 @@ func _ready() -> void:
 		await frames(2)
 		await save("loot_things")
 		own()
+	if "marks" in only:  # what the squad points out, and plates: none on and two carried
+		on_ground(p, town)
+		for i in range(1, 3):
+			on_ground(m.soldiers[i], town + Vector3(i * 3.0 - 4.5, 0, -7), PI)
+		m.soldiers[1].state.health = 40.0
+		p.hold(0, WeaponStats.from_table("m4"), 30, 60)
+		p.state.armor = 0.0
+		p.state.plates = 2
+		var thing: Royale.Loot = r.near(town, 9.0)[0]
+		var all := [[p, "place", town + Vector3(-9, 0, -26), -1], [m.soldiers[1], "enemy", town + Vector3(5, 1, -18), -1], [m.soldiers[2], "thing", thing.at, thing.id]]
+		for one: Array in all:
+			var k := Royale.Mark.new()
+			k.by = one[0]
+			k.kind = one[1]
+			k.at = one[2]
+			if k.kind == "place":
+				k.at.y = game.level.floor_at(k.at)
+			k.loot = one[3]
+			k.ends = m.tick + 480
+			r.point_out(k)
+		await frames(20)
+		await save("marks_own")
+		game.input.yaw += PI
+		await frames(6)
+		await save("marks_behind")
+		game.input.yaw -= PI
+		game.input.map_open = true
+		await frames(6)
+		await save("marks_map")
+		game.input.map_open = false
+		p.hold(0, WeaponStats.from_table("m4"), 30, 60)
+		p.state.plates = 0
 	if "car" in only:
 		var c: Car = r.cars[0]
 		for other in r.cars:

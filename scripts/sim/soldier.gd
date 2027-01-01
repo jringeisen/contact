@@ -522,6 +522,8 @@ func step(cmd: PlayerCommand, delta: float) -> void:
 		_step_weapon(cmd, delta)
 	if cmd.use:
 		game.use(self)
+	if cmd.mark:
+		game.mark(self, cmd.seen)
 	if cmd.reward > 0:
 		game.use_reward(self, cmd.reward - 1)
 	if cmd.trade:
