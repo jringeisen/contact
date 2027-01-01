@@ -58,8 +58,12 @@ finishes and gear are prepared behind the cover. No Intel Mac was tried.
 
 **Smoothness** (`pace` on Gannet Island, Medium, one minute a run, old and new in turn, after one run each to warm up). Frames over 20 ms: 5, 37, 18 and 41 before;
 7, 3, 43 and 28 after. The worst frame was 22 to 26 ms before, 21 to 25 after, and none reached 30. So these changes made no difference that can be seen, but
-both versions mostly fail the limit of 3. In the bad runs the late frames come about every 1.5 s, in both versions; the cause is not known. Ten things are also
-prepared about 3 s into each run, in both versions, which `firsts` does not see as it was run on Kestrel Yard.
+both versions mostly fail the limit of 3. In the bad runs the late frames come about every 1.5 s, in both versions.
+
+**That has been found since.** Bots in a person's squad looked for a new place to land every 1.5 s on their way down, both in the same tick, at 2 ms each: they went
+through every place on the island, and then asked the whole map for the nearest ground. Both now look only close by (`Royale.low_spots_near`, `Level.walk_near`).
+Ten things were also prepared about 3 s into each run, as the first parachute opened; those are now prepared behind the cover. Four runs each, in turn: 45, 1, 1
+and 18 frames over 20 ms before, 7, 0, 0 and 2 after. What is left comes late in the run, in ticks of 8 to 10 ms, and was not looked into.
 
 ## 1. Verdict
 

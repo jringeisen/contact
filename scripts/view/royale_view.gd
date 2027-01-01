@@ -129,6 +129,9 @@ func rehearse(at: Vector3, right: Vector3) -> void:
 		effects.crash(at, Vector3.UP, kind, 1.0, right)
 	effects.glass(at, Vector3.UP, 4)
 	effects.engine_smoke(at, true)
+	var cloth := FieldModels.canopy(OURS, CLOTHS[0])
+	effects.add_child(cloth)  # which clears it away afterwards
+	cloth.global_position = at + Vector3.DOWN * 6.0  # the cloth itself is that far over the feet
 	_beams_shown = 12
 
 

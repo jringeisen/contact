@@ -61,6 +61,7 @@ var _in_sea: Array[Vector3] = []  ## rocks that the waves reach: [x, z, how larg
 var _plaster: Array[Material] = []
 var _ground: ShaderMaterial
 var _hulls := {}
+var _squares := []  ## [Rect2, RID] of each piece of the ways, for `walk_near`
 
 
 func _init() -> void:
@@ -1048,6 +1049,34 @@ func _navigation() -> void:
 	NavigationServer3D.map_set_cell_size(get_world_3d().navigation_map, .1)  # finer than elsewhere, for the doors
 	for r in (load(WAYS) as Ways).regions():
 		add_child(r)
+		var corners := r.navigation_mesh.get_vertices()
+		if corners.is_empty():
+			continue
+		var box := Rect2(corners[0].x, corners[0].z, 0, 0)
+		for p in corners:
+			box = box.expand(Vector2(p.x, p.z))
+		_squares.append([box, r.get_rid()])
+
+
+## Asking the whole map takes 1.6 ms here, as it looks at every piece of ground there is. So this asks only those squares
+## that can have something nearer than what is found already.
+func walk_near(at: Vector3) -> Vector3:
+	var p := Vector2(at.x, at.z)
+	var order := []
+	for row: Array in _squares:
+		var box: Rect2 = row[0]
+		order.append([p.distance_to(p.clamp(box.position, box.end)), row[1]])
+	order.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	var best := Vector3.ZERO  # what the map answers as well when there is nothing
+	var least := INF
+	for row: Array in order:
+		if row[0] >= least:
+			break
+		var near := NavigationServer3D.region_get_closest_point(row[1], at)
+		if near.distance_to(at) < least:
+			least = near.distance_to(at)
+			best = near
+	return best
 
 
 func _exit_tree() -> void:

@@ -1097,6 +1097,15 @@ func _nav() -> void:
 		var path := Ways.path(map, from, p)
 		if path.is_empty() or path[-1].distance_to(p) > 1.6:
 			lost.append([p.snappedf(.1), path[-1].snappedf(.1) if path else Vector3.INF])
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var other := 0
+	for i in 400:
+		var p := Vector3(rng.randf_range(-level.half.x, level.half.x), 0, rng.randf_range(-level.half.y, level.half.y))
+		p.y = level.floor_at(p) + rng.randf_range(-2, 9)
+		if absf(level.walk_near(p).distance_to(p) - NavigationServer3D.map_get_closest_point(get_world_3d().navigation_map, p).distance_to(p)) > .01:
+			other += 1
+	check(other == 0, "the nearest place to walk is the same as the whole map gives (%d of 400 are not)" % other)
 	check(lost.size() < level.loot_spots.size() * .04, "%d of %d places where things lie cannot be walked to %s" % [lost.size(), level.loot_spots.size(), lost.slice(0, 80)])
 
 

@@ -271,7 +271,7 @@ func _way_out() -> Vector3:
 			continue
 		if space.intersect_ray(PhysicsRayQueryParameters3D.create(_last_known + Vector3.UP * 1.5, p + Vector3.UP * 1.5, Soldier.LAYER_WORLD)).is_empty():
 			continue
-		var at := NavigationServer3D.map_get_closest_point(me.get_world_3d().navigation_map, p)
+		var at := game.level.walk_near(p)
 		if at.distance_to(p) < 2.0:
 			return at
 	return Vector3.INF
@@ -538,8 +538,7 @@ func _plan() -> Vector3:
 ## Open ground beside something worth having, near a place.
 func _landing(near: Vector3, reach := 55.0) -> Vector3:
 	var level := game.level
-	var spots := Array(level.loot_spots).filter(func(p: Vector3) -> bool: return Vector2(p.x - near.x, p.z - near.z).length() < reach and p.y < level.floor_at(p) + 6.0)
-	var map := me.get_world_3d().navigation_map
+	var spots := _royale.low_spots_near(near, reach)
 	var asked := 0
 	for i in 24:
 		var by: Vector3 = spots[_rng.randi() % spots.size()] if spots else near
@@ -547,7 +546,7 @@ func _landing(near: Vector3, reach := 55.0) -> Vector3:
 		p.y = level.floor_at(p)
 		if level.inland(p) > 4.0 and game.open_sky(p + Vector3.UP):
 			asked += 1
-			if NavigationServer3D.map_get_closest_point(map, p).distance_to(p) < 1.0 or asked > 3:
+			if game.level.walk_near(p).distance_to(p) < 1.0 or asked > 3:
 				return p
 	return Vector3(near.x, level.floor_at(near), near.z)
 
@@ -662,14 +661,13 @@ func _find_cover() -> void:
 		return
 	var threat := _target.eye() if _visible else _last_known + Vector3.UP * 1.5
 	var space := me.get_world_3d().direct_space_state
-	var map := me.get_world_3d().navigation_map
 	var turn := _rng.randf() * TAU
 	var asked := 0
 	for i in 14:  # nearest first
 		var p := here + Vector3.FORWARD.rotated(Vector3.UP, turn + i * 2.4) * (2.0 + i * .9)
 		if space.intersect_ray(PhysicsRayQueryParameters3D.create(threat, p + Vector3.UP * .95, Soldier.LAYER_WORLD)).is_empty():
 			continue
-		var at := NavigationServer3D.map_get_closest_point(map, p)  # takes most of a millisecond here
+		var at := game.level.walk_near(p)
 		asked += 1
 		if at.distance_to(p) < 1.5 and not space.intersect_ray(PhysicsRayQueryParameters3D.create(threat, at + Vector3.UP * .95, Soldier.LAYER_WORLD)).is_empty():
 			_cover = LevelSurvey.Spot.new()
@@ -725,8 +723,6 @@ func _arrived() -> bool:
 func _go_to(goal: Vector3) -> void:
 	if _asked:
 		_instead = goal
-	elif me.global_position.distance_to(goal) < 12.0:
-		super(goal)
 	else:
 		_instead = Vector3.INF
 		_asked = Ways.Asked.new(me.get_world_3d().navigation_map, me.global_position, goal)
@@ -959,7 +955,7 @@ func _get_in(driver: Soldier) -> bool:
 
 func _around(at: Vector3, least: float, most: float) -> Vector3:
 	var p := at + Vector3.FORWARD.rotated(Vector3.UP, _rng.randf() * TAU) * _rng.randf_range(least, most)
-	var walk := NavigationServer3D.map_get_closest_point(me.get_world_3d().navigation_map, p)
+	var walk := game.level.walk_near(p)
 	return walk if absf(walk.y - at.y) < 3.0 else at
 
 
@@ -987,9 +983,9 @@ func _next_stop() -> Vector3:
 	var here := me.global_position
 	var best := Vector3.INF
 	var least := INF
-	for p: Vector3 in game.level.patrol_points:
+	for p: Vector3 in _royale.low_spots():
 		var far := here.distance_to(p)
-		if far < 20.0 or p.y > game.level.floor_at(p) + 6.0:
+		if far < 20.0:
 			continue
 		var out: float = maxf(0.0, Vector2(p.x - next[0].x, p.z - next[0].z).length() - next[1] * .8)
 		var cost := far + out * 1.5 + _rng.randf() * 90.0
