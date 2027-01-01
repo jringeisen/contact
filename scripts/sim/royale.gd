@@ -502,6 +502,8 @@ func mark(s: Soldier, seen := -1.0) -> void:
 			least = off
 			m.kind = "enemy"
 			m.at = heart
+	if s.state.is_bot and m.kind != "enemy":
+		return  # the enemy it meant has just gone behind something
 	if m.kind == "place":
 		var hit := game.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(eye, eye + look * MARK_REACH, Soldier.LAYER_WORLD))
 		if hit.is_empty():

@@ -282,6 +282,30 @@ func _plates() -> void:
 func _marks() -> void:
 	await start(7)
 	var r := game.royale
+	check(game.soldiers.all(func(o: Soldier) -> bool: return o.state.plates == 0), "nobody brings plates along")
+	var flown := []
+	r.marked.connect(func(m: Royale.Mark) -> void: flown.append(m))
+	var flyer := game.soldiers[0]
+	var down := func() -> void:
+		await ticks(70)
+		game.brains[flyer].c.pitch = -.9
+		game.brains[flyer].c.mark = true
+		await ticks(3)
+	game.tick = int(lerpf(r.over_land, r.off_land, .5) * 60.0)
+	await down.call()
+	check(flown.size() == 1 and flown[0].kind == "place" and flyer.state.move == PlayerState.Move.RIDE, "a place can be marked from the helicopter")
+	game.brains[flyer].c.jump = true
+	await down.call()
+	check(flown.size() == 2 and flyer.state.move == PlayerState.Move.FALL, "and while falling")
+	game.brains[flyer].c.jump = true
+	await down.call()
+	check(flown.size() == 3 and flyer.state.move == PlayerState.Move.CHUTE, "and under the parachute")
+	land([r.cars[0].place() * Vector3(-1.9, 0, 0)])
+	r.cars[0].enter(flyer)
+	await down.call()
+	check(flown.size() == 4 and flyer.state.in_car(), "and from a car")
+	await start(7)
+	r = game.royale
 	var s := game.soldiers[0]
 	var hand: Hand = game.brains[s]
 	var foe := game.soldiers[3]
@@ -646,6 +670,10 @@ func _bots() -> void:
 		var slow := []
 		var last_out := ""
 		var tale := _listen()
+		var called := {}
+		r.marked.connect(func(m: Royale.Mark) -> void:
+			if m.by.state.is_bot:
+				called[m.kind] = called.get(m.kind, 0) + 1)
 		while not game.over and game.tick < 60 * 600:
 			var began := Time.get_ticks_usec()
 			await get_tree().physics_frame
@@ -685,6 +713,8 @@ func _bots() -> void:
 		var waits := armed_at.values()
 		waits.sort()
 		check(wins.size() == 1 and (wins[0] >= 0 or r.places.has(0)), "round %s: squad %s won after %d s; alive at each second:%s" % [salt, wins, game.tick / 60, last_out])
+		if called:
+			print("      bots pointed out %s" % called)
 		check(armed_at.size() >= 20 or wins == [-1], "%d of 24 found a gun, half of them within %.0f s of landing" % [armed_at.size(), waits[waits.size() / 2] / 60.0 if waits else 0.0])
 		check(causes.get("area", 0) <= 6, "how they died: %s" % causes)
 		check(idle.size() <= 2, "stood still for 25 s: %s" % [idle])

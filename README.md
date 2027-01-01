@@ -261,7 +261,7 @@ Eight squads of three fly over the island, jump, look for guns, and fight inside
       python3 tests/rounds.py <godot> --salts 1-24 --jobs 8 --save after.json --against before.json
       SCENE=together_royale python3 tests/together.py 40 10 0.01
       SCENE=together_operation python3 tests/together.py 40 10 0.01
-      godot --path . --fixed-fps 60 --resolution 960x540 res://tests/royale_shots.tscn -- <folder> [fly fall chute ground loot marks car edge watch map end]
+      godot --path . --fixed-fps 60 --resolution 960x540 res://tests/royale_shots.tscn -- <folder> [fly fall chute ground loot outdoors marks car edge watch map end]
 
 ### When a jeep hits something
 

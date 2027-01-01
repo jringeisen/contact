@@ -296,4 +296,4 @@ func _prompts(c: Vector2, st: PlayerState) -> void:
 	elif _car and not _car.gone:
 		_key(low, KeyBindings.key("use"), "Drive" if _car.free_seat(soldier) == 0 else "Get in")
 	elif soldier.guns[0].unarmed() and soldier.guns[1].unarmed() and st.on_floor:
-		_on(low, "Find a gun.  They lie in and around the buildings", 18, Color(Hud.INK, .75), HORIZONTAL_ALIGNMENT_CENTER)
+		_on(low, "Find a gun.  They lie in buildings and near every place on the map", 18, Color(Hud.INK, .75), HORIZONTAL_ALIGNMENT_CENTER)

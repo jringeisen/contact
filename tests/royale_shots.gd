@@ -1,6 +1,6 @@
 extends Node3D
 ## Still pictures of Closing Ground, saved to the folder given after `--`, then any of: fly fall chute ground
-## loot marks car edge watch map end. Needs a display: xvfb-run godot --path . --fixed-fps 60 res://tests/royale_shots.tscn -- <folder> car
+## loot outdoors marks car edge watch map end. Needs a display: xvfb-run godot --path . --fixed-fps 60 res://tests/royale_shots.tscn -- <folder> car
 
 class Still extends RefCounted:
 	var c := PlayerCommand.new()
@@ -208,6 +208,14 @@ func _ready() -> void:
 		await frames(2)
 		await save("loot_things")
 		own()
+	if "outdoors" in only:  # a gun lying in the grass of the woods and at the quarry
+		for l: Royale.Loot in r.loot.values():
+			var i := GannetIsland.OUTDOORS.find(Vector2(l.at.x, l.at.z))
+			if l.kind == "gun" and (i in [0, 1, 2, 3, 4, 5] or i in range(22, 30)):
+				on_ground(p, l.at + Vector3(0, 0, 7))
+				game.input.pitch = -.15
+				await frames(30)
+				await save("outdoors_%d_q%d" % [i, Settings.quality])
 	if "marks" in only:  # what the squad points out, and plates: none on and two carried
 		on_ground(p, town)
 		for i in range(1, 3):
