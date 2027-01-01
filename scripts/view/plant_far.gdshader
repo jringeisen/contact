@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode cull_disabled, shadows_disabled, specular_disabled;  // the shade within the crown is in its pictures
+render_mode cull_disabled, specular_disabled;  // it takes shadow as the kind for near by does, or it would be paler
 
 #define FURTHER  // several kinds in one mesh: see Growth._far_mesh
 

@@ -31,7 +31,6 @@ func _init() -> void:
 	water = SURFACE
 	walk_top = 5.0
 	circle = Vector3(29, 23, 19)
-	haze = .004
 	lane = 11.5
 	points = [[Vector3(-15.5, 0, 16.4), 4.8], [Vector3(0, FLOOD, 0), 5.5], [Vector3(15.5, 0, -16.4), 4.8]]
 	pools = [Rect2(-23.5, -11.5, 47, 23), Rect2(-23.5, 11.5, 18.5, 14.5), Rect2(5, -26, 18.5, 14.5)]

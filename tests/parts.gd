@@ -27,6 +27,8 @@ func _ready() -> void:
 		await get_tree().process_frame
 	game.apply_quality()
 	game.start_round()
+	while is_instance_valid(game._cover):
+		await get_tree().process_frame
 	var i := 0
 	for s in game.current.soldiers:
 		if s != game.player:
@@ -44,7 +46,7 @@ func _ready() -> void:
 	for k: String in kinds:
 		var tris := 0
 		for n: GeometryInstance3D in kinds[k]:
-			if n is MultiMeshInstance3D and n.multimesh.mesh is ArrayMesh:
+			if n is MultiMeshInstance3D and n.multimesh and n.multimesh.mesh is ArrayMesh:
 				for f in n.multimesh.mesh.get_surface_count():
 					tris += n.multimesh.mesh.surface_get_array_index_len(f) / 3 * n.multimesh.instance_count
 		print("PART %s: %d nodes, %d triangles" % [k, kinds[k].size(), tris])
@@ -60,7 +62,7 @@ func _ready() -> void:
 		for share: float in [.35, 1.0]:  # what is the same at both sizes is not paid for each pixel
 			get_viewport().scaling_3d_scale = share
 			var label := "%s at %d%%" % [a, share * 100]
-			print("PART %s all %.0f ms" % [label, await cost()], ", triangles ", get_viewport().get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME))
+			print("PART %s all %.1f ms" % [label, await cost()], ", triangles ", get_viewport().get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME))
 			for k: String in (kinds if not OS.has_environment("ONLY_ALL") else {}):
 				if k in ["level", "people and gun"]:
 					continue
@@ -72,8 +74,8 @@ func _ready() -> void:
 				var c := await cost()
 				for w in was:
 					w[0].visible = w[1]
-				print("PART %s   without %s %.0f ms" % [label, k, c])
-			print("PART %s all again %.0f ms" % [label, await cost()])
+				print("PART %s   without %s %.1f ms" % [label, k, c])
+			print("PART %s all again %.1f ms" % [label, await cost()])
 		RenderingServer.render_loop_enabled = false
 	get_tree().quit()
 
@@ -93,12 +95,15 @@ func kind(n: GeometryInstance3D) -> String:
 	return "people and gun"
 
 
+## The middle of some frames, in milliseconds.
 func cost() -> float:
+	Engine.max_fps = 0  # the game sets its own limit again as the round goes on
 	var took := []
-	await RenderingServer.frame_post_draw
-	for i in (2 if OS.has_environment("EACH") else 4):
+	for i in 6:  # whatever was just hidden or shown settles first
+		await RenderingServer.frame_post_draw
+	for i in (9 if OS.has_environment("EACH") else 31):
 		var from := Time.get_ticks_usec()
 		await RenderingServer.frame_post_draw
 		took.append((Time.get_ticks_usec() - from) / 1000.0)
 	took.sort()
-	return (took[0] + took[1]) / 2
+	return took[took.size() / 2]

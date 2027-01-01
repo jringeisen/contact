@@ -104,7 +104,7 @@ Z lies down and gets up again; C goes from lying to crouching; Space and Shift g
 
 `Levels.ALL` lists them, in the order of the menu. Each extends `Level`, which holds the materials, props, daylight, bounds and ways for bots. To add one:
 
-- Set its numbers in `_init`: `half`, `lid`, `walk_top`, `sky`, `circle`, `haze`, `lane`, and the three `points` to capture. They are explained at the top of `level.gd`. Respawns, bots and rewards read them.
+- Set its numbers in `_init`: `half`, `lid`, `walk_top`, `sky`, `circle`, `haze`, `lane`, and the three `points` to capture. They are explained at the top of `level.gd`. Leave `haze` thin: only High draws it, so thick air hides people there whom everyone else can see. Respawns, bots and rewards read them.
 - Fill in `_build` (which also fills `spawns`), `_backdrop`, `_light` and `_patrol`.
 - Take its picture for the level screen, 840 x 480, as `pictures/<id>.jpg`: `LEVEL=<id> godot --path . res://tests/look.tscn -- <folder> "card=<eye x,y,z>><target x,y,z>"`, or the menu's view with `res://tests/shots.tscn -- <folder> card`.
 - `LEVEL=<id>` before a test runs it there. `flow`, `map`, `bench`, `perf`, `enemies.tscn -- ways high`, `streaks.tscn -- worth 14` and `together.py` suit any level; the others stand soldiers at places in Kestrel Yard. `levels` goes back and forth between all of them.
@@ -211,7 +211,7 @@ The large map (800 m across) for Closing Ground, below. It can also be walked ro
 
 - Firs and pines come from grown trees (`grown` in the tool): each bough is a picture of a real bough. Do not enlarge young ones, their needles come out too big.
 - Smaller pictures of leaves run together, and a bough turns into a solid mat. So further off `plant.gdshader` draws only a part of the dots (`airy`). Bushes do without, as people hide behind them.
-- Leaves are flat cards. Every tree has a kind for near by and one of four pictures for further away, and the one turns into the other bit by bit between `near` and 1.2 times `near` metres. No plant ever goes away.
+- Leaves are flat cards. Every tree has a kind for near by and one of four pictures for further away, and the one turns into the other bit by bit between `near` and 1.2 times `near` metres. No plant ever goes away. The kind for further away takes shadow and is lit on the side that is seen, like the one for near by. Otherwise it is paler, and as it begins nearest on Low, soldiers in the woods were easier to see there.
 - **What can hide someone must hide them from everyone.** It is there with every setting for graphics, and its `crown` in `KINDS` stops the eyes of bots (`Soldier.LAYER_LEAVES`, asked by `Match.sees`), though not bullets. Grass comes and goes with the setting, so it must stay too low to hide in (`tall` in `grass.gdshader`). `island -- plants` checks this.
 - Leaves with holes cut out are dear in shadows: they were half of a whole picture's cost. So plants cast none. `Growth._outline` makes a few whole triangles for each that do, and the plants of a square share one mesh of them.
 - Grass is the same few squares of tufts laid round the eye again and again. In the vertex shader each tuft reads the height of the ground and what grows there.
@@ -222,6 +222,8 @@ The large map (800 m across) for Closing Ground, below. It can also be walked ro
 ### The ground of Gannet Island
 
 `IslandCover` paints one picture of what covers the ground: needles, bare earth, and which grass grows. The ground is drawn from it, grass grows by it, and `kind_at` says what a step or a bullet there sounds like, so all three agree. `PATHS` and `TRACK` are lists of points at the top. Cracks, holes and patches in the road are in the ground's shader (`broken`), so they follow the ground. On Low the ground is drawn without bumps, damage and the second reading of each photograph (`PLAIN`, see `GannetIsland.ground_for`).
+
+OpenGL has room for 16 textures in a shader, some of them the engine's own, and one that is declared but never read takes room too. With too many the whole ground turns white, at some settings without any error. So with OpenGL the ground goes without the bumps and the road damage (`FEW`). Before adding a texture there, look at the island with `--rendering-method gl_compatibility` at `QUALITY` 0, 1 and 2.
 
 `island_sea.gdshader` draws waves that run up the beach and foam at the rocks. `clouds.gdshaderinc` moves the shadows of clouds over everything alike. Patches of mist are drawn on High only, and never with OpenGL.
 
@@ -590,7 +592,7 @@ What a frame costs, for each graphics level (run it before and after any visual 
 
     godot --path . res://tests/bench.tscn -- 0 1 2
 
-`BENCH_AT=corner,wall` before it tries only those viewpoints.
+`BENCH_AT=corner,wall` before it tries only those viewpoints. Each is given 40 frames to load, and the middle of the next 121 is printed. It says `PAUSED` if the window was not in front; those lines do not count.
 
 Which kind of thing it goes to: the same view without the props, the wear and so on, drawn small and at full size. What costs as much at both sizes is not paid for each pixel, so it counts for less on a real screen. Places are x, z and the way one looks:
 

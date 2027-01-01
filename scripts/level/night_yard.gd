@@ -27,7 +27,6 @@ func _init() -> void:
 	lid = 30.0
 	walk_top = 7.0
 	circle = Vector3(33, 24, 23)
-	haze = .012
 	lane = 13.0
 	worn = .8
 	dark = .5

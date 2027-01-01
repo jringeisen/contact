@@ -35,7 +35,6 @@ func _init() -> void:
 	lid = 26.0
 	walk_top = 5.6
 	circle = Vector3(36, 27, 24)
-	haze = .012
 	lane = 8.0
 	step_reach = 13.0
 	# Round the foot of each deck crane, and between the engines.

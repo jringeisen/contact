@@ -40,7 +40,6 @@ func _init() -> void:
 	walk_top = 10.0
 	sky = 60.0
 	circle = Vector3(33, 31, 25)
-	haze = .004
 	light_top = 13.0
 	worn = .6
 	lane = 13.0

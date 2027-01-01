@@ -53,7 +53,6 @@ func _init() -> void:
 	lid = 90.0
 	sky = 130.0
 	circle = Vector3(120, 60, 90)
-	haze = .002
 	eye_reach = 1200.0
 	sea = 0.0
 	measured = false

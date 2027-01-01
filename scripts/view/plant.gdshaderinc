@@ -52,8 +52,12 @@ void vertex() {
 	if (none) {
 		VERTEX = vec3(0.0);  // all of it in one spot, so that nothing is drawn
 	} else {
-#ifdef FURTHER  // three crossed pictures must not show as three planes
-		NORMAL = normalize(NORMAL * 0.45 + vec3(0.0, 1.0, 0.0));
+#ifdef FURTHER
+		// Lit on the side that is seen, as the round crown of the kind for near by is: dark against the sun. Otherwise trees
+		// would turn pale where they change, which is nearest on Low, and soldiers before them easier to see there.
+		// All of a tree's crossed pictures get the same, so that they do not show as planes.
+		vec2 seen = normalize(eye.xz - root.xz + vec2(0.001));
+		NORMAL = normalize(normalize(vec3(seen.x * 0.8, 1.0, seen.y * 0.8) * mat3(MODEL_MATRIX)) + NORMAL * 0.2);
 #endif
 		vec3 at = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 		float high = at.y - root.y;

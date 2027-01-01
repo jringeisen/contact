@@ -143,7 +143,12 @@ func _on_level_picked() -> void:
 
 
 func apply_quality() -> void:
-	var q: int = Settings.quality
+	draw_level(level, Settings.quality, get_viewport())
+	_scale_view()
+
+
+## Everything that a setting for graphics (0 to 2) changes in how a level is drawn, apart from how many lines it has.
+static func draw_level(level: Level, q: int, view: Viewport) -> void:
 	var env := level.environment
 	env.ssao_enabled = q >= 1
 	env.ssao_intensity = 2.2
@@ -168,8 +173,7 @@ func apply_quality() -> void:
 	RenderingServer.environment_set_ssao_quality(RenderingServer.ENV_SSAO_QUALITY_MEDIUM if q >= 2 else RenderingServer.ENV_SSAO_QUALITY_VERY_LOW,
 			true, .5, 2, 30, 80)
 	# OpenGL has no screen-space smoothing, so edges need MSAA from Medium up.
-	get_viewport().msaa_3d = Viewport.MSAA_2X if q >= (1 if Materials.simple() else 2) else Viewport.MSAA_DISABLED
-	_scale_view()
+	view.msaa_3d = Viewport.MSAA_2X if q >= (1 if Materials.simple() else 2) else Viewport.MSAA_DISABLED
 
 
 ## Draws 3D with about as many lines as the setting asks for, and scales that up to the window.
