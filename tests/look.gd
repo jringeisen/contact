@@ -2,7 +2,7 @@ extends Node3D
 ## Stills of a level with nobody in it, from any place.
 ## Run: LEVEL=crash godot --path . --resolution 960x540 res://tests/look.tscn -- <folder> [name=x,y,z>x,y,z[@fov] ...]
 ## Each view goes from the first point towards the second. `plan` looks straight down on everything.
-## A height that starts with + is above the ground there. QUALITY is the setting for graphics, 0 to 2.
+## A height that starts with + is above the ground there. QUALITY is the setting for graphics, 0 to 2, or else 2.
 ## PEOPLE="x,z,prone;x,z,crouch;x,z,stand" puts enemies there, to see how well each is hidden.
 ## TICK shows the level as it is at that tick of a round. In a level with a train, TRAIN=<z> puts its front there.
 
@@ -17,12 +17,8 @@ func _ready() -> void:
 	add_child(level)
 	if OS.has_environment("TICK"):
 		level.keep_time(float(OS.get_environment("TICK")))
-	level.sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	RenderingServer.directional_shadow_atlas_set_size(4096, true)
 	_level = level
-	if "growth" in level:
-		level.growth.scale_to(int(OS.get_environment("QUALITY")) if OS.has_environment("QUALITY") else 2)
-		level.ground_for(int(OS.get_environment("QUALITY")) if OS.has_environment("QUALITY") else 2)
+	Game.draw_level(level, int(OS.get_environment("QUALITY")) if OS.has_environment("QUALITY") else 2, get_viewport())
 	var cam := Camera3D.new()
 	add_child(cam)
 	cam.make_current()

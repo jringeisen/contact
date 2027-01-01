@@ -68,7 +68,6 @@ func _init() -> void:
 	lid = 90.0
 	sky = 130.0
 	circle = Vector3(120, 60, 90)
-	haze = .002
 	eye_reach = 1200.0
 	sea = 0.0
 	measured = false
@@ -1076,6 +1075,8 @@ func _light() -> void:
 	environment.fog_density = .0007
 	environment.fog_light_color = Color(.68, .75, .82)
 	environment.fog_sky_affect = .05
+	environment.adjustment_saturation = .98
+	_grade(.12, Color(.97, 1.0, 1.02), Color(1.02, 1.0, .96))  # a mild summer day
 	_photo_sky(48, 1.0, .12)
 	(environment.sky.sky_material as ShaderMaterial).set_shader_parameter("sea", 1.0)
 	for m: Array in [] if Materials.simple() else [[Vector2(-292, -14), Vector3(70, 5, 80)], [Vector2(20, 285), Vector3(120, 4, 50)], [Vector2(-30, 150), Vector3(90, 5, 70)], [Vector2(-150, 60), Vector3(110, 5, 70)]]:

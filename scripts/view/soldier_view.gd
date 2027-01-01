@@ -127,7 +127,7 @@ func setup(s: Soldier, p_effects: Effects, side: String, enemy := false) -> void
 		if _since_shot > .12:
 			_since_shot = 0.0
 		if s.weapon.shows_flash:
-			effects.muzzle_flash(rifle.muzzle, false)
+			effects.shot(rifle.muzzle, s.weapon, false)
 		if s.weapon.rocket and rifle.launcher:
 			_spent = true
 			effects.launch(rifle.muzzle.global_position, rifle.to_global(Vector3(0, 0, RifleModel.PLACES[rifle.id].heel[1])), -rifle.global_basis.z.normalized())

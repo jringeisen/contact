@@ -21,7 +21,7 @@ var lid := 30.0  ## nobody gets higher than this
 var walk_top := 6.0  ## bots find ways up to this height
 var sky := 45.0  ## above everything: bombs fall from here, and jets pass just over it
 var circle := Vector3(33, 21, 21)  ## the attack helicopter's round: half its length, its height, half its width
-var haze := .008  ## how thick the lit air is on High; thinner suits a level with long views
+var haze := .002  ## how thick the lit air is on High. Thicker air hides people there whom everyone else can see
 var lane := 12.0  ## where the outer lanes begin, in z; bots and respawns spread over all three
 
 var light_top := ScannedArea.TOP  ## the baked light goes up to this height; more for a level that is not flat
@@ -76,7 +76,7 @@ var rock: Material
 var roof: Material
 var yellow: Material
 var dark_paint: Material
-var glass: Material
+var glass: ShaderMaterial  ## for windows that nobody can see through
 var _region: NavigationRegion3D
 var _rng := RandomNumberGenerator.new()
 
@@ -94,15 +94,16 @@ func _ready() -> void:
 	roof = Materials.get_material("paint", Color(.38, .41, .42), 3.0)
 	yellow = Materials.get_material("paint", Color(.85, .62, .10), 2.0)
 	dark_paint = Materials.get_material("paint", Color(.16, .18, .19), 2.0)
-	glass = StandardMaterial3D.new()
-	glass.albedo_color = Color(.09, .12, .14)
-	glass.roughness = 0.08
-	glass.metallic_specular = 0.8
+	glass = ShaderMaterial.new()
+	glass.shader = preload("res://scripts/view/glass.gdshader")
+	glass.set_shader_parameter("wear_map", load("res://textures/scanned/wear.png"))
+	glass.set_meta("average", Color(.09, .12, .14).srgb_to_linear())  # for tools/bake_light.gd
 	glass.set_meta("made_of", "glass")
 
 	Sfx.water = water  # not the sea: how loud a step in it is does not change
 	Sfx.ground = Callable(self, "ground_kind") if has_method("ground_kind") else Callable()
 	scanned = ScannedArea.make(id, half, low, light_top)
+	scanned.light(glass)
 	_surfaces()
 	b = LevelBuilder.new(self)
 	b.wear = Wear.new(self)
@@ -391,6 +392,30 @@ func _daylight() -> void:
 	var we := WorldEnvironment.new()
 	we.environment = environment
 	add_child(we)
+
+
+## The level's own colours, the same at every setting, laid over the finished picture. `lift` is how much lighter the
+## shade and the middle tones get, as a share. Only what is bright already gives way for it: lifting the darkest alone would
+## bring a soldier in the shade closer to what is behind them. `shade` and `bright` are the hues of the dark and the
+## light parts; only their hue counts.
+func _grade(lift: float, shade := Color.WHITE, bright := Color.WHITE) -> void:
+	shade /= shade.get_luminance()
+	bright /= bright.get_luminance()
+	var curve := Gradient.new()
+	var at := PackedFloat32Array()
+	var to := PackedColorArray()
+	for i in 33:
+		var x := i / 32.0
+		var hue := shade.lerp(bright, smoothstep(.1, .7, x)).lerp(Color.WHITE, smoothstep(.75, 1.0, x))  # white stays white
+		var y := x * (1.0 + lift * (1.0 - smoothstep(.2, 1.0, x)))
+		at.append(x)
+		to.append(Color(minf(hue.r * y, 1), minf(hue.g * y, 1), minf(hue.b * y, 1)))
+	curve.offsets = at
+	curve.colors = to
+	var table := GradientTexture1D.new()
+	table.gradient = curve
+	table.width = 1024
+	environment.adjustment_color_correction = table
 
 
 ## Hangs a photographed sky (textures/skies/<level>.jpg) with its sun over the level's own. Call it once

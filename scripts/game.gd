@@ -45,6 +45,9 @@ func _ready() -> void:
 	# Only soldiers move on physics ticks; everything else is placed per frame.
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_ui.child_entered_tree.connect(func(n: Node) -> void:  # a theme does not reach through a CanvasLayer
+		if n is Control:
+			n.theme = Lettering.theme())
 	add_child(_ui)
 	_ui.add_child(menu)
 	_ui.add_child(armory)
@@ -143,7 +146,12 @@ func _on_level_picked() -> void:
 
 
 func apply_quality() -> void:
-	var q: int = Settings.quality
+	draw_level(level, Settings.quality, get_viewport())
+	_scale_view()
+
+
+## Everything that a setting for graphics (0 to 2) changes in how a level is drawn, apart from how many lines it has.
+static func draw_level(level: Level, q: int, view: Viewport) -> void:
 	var env := level.environment
 	env.ssao_enabled = q >= 1
 	env.ssao_intensity = 2.2
@@ -168,8 +176,7 @@ func apply_quality() -> void:
 	RenderingServer.environment_set_ssao_quality(RenderingServer.ENV_SSAO_QUALITY_MEDIUM if q >= 2 else RenderingServer.ENV_SSAO_QUALITY_VERY_LOW,
 			true, .5, 2, 30, 80)
 	# OpenGL has no screen-space smoothing, so edges need MSAA from Medium up.
-	get_viewport().msaa_3d = Viewport.MSAA_2X if q >= (1 if Materials.simple() else 2) else Viewport.MSAA_DISABLED
-	_scale_view()
+	view.msaa_3d = Viewport.MSAA_2X if q >= (1 if Materials.simple() else 2) else Viewport.MSAA_DISABLED
 
 
 ## Draws 3D with about as many lines as the setting asks for, and scales that up to the window.
@@ -429,7 +436,7 @@ func _rehearse() -> void:
 			break
 		if i < 2:
 			var eye := view.camera.global_transform
-			shown.rehearse(eye.origin - eye.basis.z * 2.5, eye.basis.x)
+			shown.rehearse(eye.origin - eye.basis.z * 2.5, eye.basis.x, [] if i else current.sides)
 			air.rehearse(eye.origin - eye.basis.z * 6.0)
 			ground.rehearse(eye.origin - eye.basis.z * 4.0)
 			if field:
@@ -463,7 +470,8 @@ func _cover_with(text: String) -> ColorRect:
 	cover.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var words := Label.new()
 	words.text = text
-	words.add_theme_font_size_override("font_size", 40)
+	words.add_theme_font_size_override("font_size", 46)
+	words.add_theme_font_override("font", Lettering.large())
 	words.set_anchors_preset(Control.PRESET_FULL_RECT)
 	words.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	words.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -526,7 +534,7 @@ func _on_fired(from: Vector3, hits: Array, s: Soldier) -> void:
 			effects.splash(from.lerp(h.point, (from.y - top) / (from.y - h.point.y)), .5, h == hits[0])
 			if h.kind != "body":
 				continue
-		effects.impact(h.point, h.normal, h.kind, true, h == hits[0])
+		effects.impact(h.point, h.normal, _worn_at(h.point, s) if h.kind == "body" else h.kind, true, h == hits[0])
 	if hits and "growth" in level:
 		effects.through_leaves(from, hits[0].point)
 	var gun := s.weapon
@@ -542,6 +550,22 @@ func _on_fired(from: Vector3, hits: Array, s: Soldier) -> void:
 		var brain = current.brains[other]
 		if brain is BotBrain and other.state.alive:
 			brain.hear(from, s.state.team, s.heard_from())
+
+
+## What a bullet hit on a person there: "helmet", "plate" or "body". Only for show, so it goes by what is seen here.
+func _worn_at(at: Vector3, shooter: Soldier) -> String:
+	var nearest: Soldier
+	var off := 1.3
+	for s in current.soldiers:
+		var d := at.distance_to(s.feet() + Vector3.UP * s.height() * .5)
+		if s != shooter and d < off:
+			nearest = s
+			off = d
+	if nearest == null:
+		return "body"
+	if at.distance_to(nearest.head()) < Soldier.HEAD * 1.25 and at.y > nearest.head().y:  # the face is bare
+		return "helmet"
+	return "plate" if nearest.state.armor > 0.0 else "body"
 
 
 func _on_struck(at: Vector3, normal: Vector3, kind: String, s: Soldier) -> void:

@@ -6,7 +6,7 @@ extends Control
 var map: Minimap
 var game: Match
 var soldier: Soldier
-var _font := FontVariation.new()
+var _font := Lettering.STRONG
 
 
 func setup(p_map: Minimap, s: Soldier) -> void:
@@ -19,8 +19,6 @@ func setup(p_map: Minimap, s: Soldier) -> void:
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_IGNORE
-	_font.base_font = ThemeDB.fallback_font
-	_font.variation_embolden = .7
 
 
 func _process(_delta: float) -> void:

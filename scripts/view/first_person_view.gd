@@ -331,7 +331,7 @@ func _show_shot() -> void:
 	_roll_v += deg_to_rad(Tuning.feedback().camera_roll_deg) * 38.0 * strength * (1.0 if _twist > 0 else -1.0)
 	_shake = minf(1.0, _shake + .05 * strength)
 	if _shown.shows_flash and not _through_scope():
-		effects.muzzle_flash(rifle.muzzle, true)
+		effects.shot(rifle.muzzle, _shown, true, soldier.shown_aim())
 	if rifle.launcher:
 		var way := -rifle.global_basis.z.normalized()
 		effects.launch(rifle.muzzle.global_position, rifle.to_global(Vector3(0, 0, RifleModel.PLACES[rifle.id].heel[1])), way)

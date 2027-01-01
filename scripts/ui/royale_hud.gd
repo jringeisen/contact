@@ -151,7 +151,7 @@ func _clock() -> void:
 
 
 func _on(at: Vector2, s: String, px: int, color: Color, align := HORIZONTAL_ALIGNMENT_LEFT) -> void:
-	var f := hud._bold
+	var f := Lettering.face(px, true)
 	var w := f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
 	if align == HORIZONTAL_ALIGNMENT_CENTER:
 		at.x -= w / 2
@@ -387,8 +387,8 @@ func _armor(st: PlayerState) -> void:
 ## A key in a box, and what it does.
 func _key(c: Vector2, key: String, what: String, alpha := 1.0) -> void:
 	var px := 20
-	var kw := hud._bold.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x + 16
-	var w := kw + 12 + hud._bold.get_string_size(what, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+	var kw := Lettering.face(px, true).get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x + 16
+	var w := kw + 12 + Lettering.face(px, true).get_string_size(what, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
 	var x := c.x - w / 2
 	draw_rect(Rect2(x, c.y - 21, kw, 29), Color(0, 0, 0, .55 * alpha))
 	draw_rect(Rect2(x, c.y - 21, kw, 29), Color(Hud.INK, .8 * alpha), false, 1.5)

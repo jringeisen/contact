@@ -104,7 +104,7 @@ Z lies down and gets up again; C goes from lying to crouching; Space and Shift g
 
 `Levels.ALL` lists them, in the order of the menu. Each extends `Level`, which holds the materials, props, daylight, bounds and ways for bots. To add one:
 
-- Set its numbers in `_init`: `half`, `lid`, `walk_top`, `sky`, `circle`, `haze`, `lane`, and the three `points` to capture. They are explained at the top of `level.gd`. Respawns, bots and rewards read them.
+- Set its numbers in `_init`: `half`, `lid`, `walk_top`, `sky`, `circle`, `haze`, `lane`, and the three `points` to capture. They are explained at the top of `level.gd`. Leave `haze` thin: only High draws it, so thick air hides people there whom everyone else can see. Respawns, bots and rewards read them.
 - Fill in `_build` (which also fills `spawns`), `_backdrop`, `_light` and `_patrol`.
 - Take its picture for the level screen, 840 x 480, as `pictures/<id>.jpg`: `LEVEL=<id> godot --path . res://tests/look.tscn -- <folder> "card=<eye x,y,z>><target x,y,z>"`, or the menu's view with `res://tests/shots.tscn -- <folder> card`.
 - `LEVEL=<id>` before a test runs it there. `flow`, `map`, `bench`, `perf`, `enemies.tscn -- ways high`, `streaks.tscn -- worth 14` and `together.py` suit any level; the others stand soldiers at places in Kestrel Yard. `levels` goes back and forth between all of them.
@@ -211,7 +211,7 @@ The large map (800 m across) for Closing Ground, below. It can also be walked ro
 
 - Firs and pines come from grown trees (`grown` in the tool): each bough is a picture of a real bough. Do not enlarge young ones, their needles come out too big.
 - Smaller pictures of leaves run together, and a bough turns into a solid mat. So further off `plant.gdshader` draws only a part of the dots (`airy`). Bushes do without, as people hide behind them.
-- Leaves are flat cards. Every tree has a kind for near by and one of four pictures for further away, and the one turns into the other bit by bit between `near` and 1.2 times `near` metres. No plant ever goes away.
+- Leaves are flat cards. Every tree has a kind for near by and one of four pictures for further away, and the one turns into the other bit by bit between `near` and 1.2 times `near` metres. No plant ever goes away. The kind for further away takes shadow and is lit on the side that is seen, like the one for near by. Otherwise it is paler, and as it begins nearest on Low, soldiers in the woods were easier to see there.
 - **What can hide someone must hide them from everyone.** It is there with every setting for graphics, and its `crown` in `KINDS` stops the eyes of bots (`Soldier.LAYER_LEAVES`, asked by `Match.sees`), though not bullets. Grass comes and goes with the setting, so it must stay too low to hide in (`tall` in `grass.gdshader`). `island -- plants` checks this.
 - Leaves with holes cut out are dear in shadows: they were half of a whole picture's cost. So plants cast none. `Growth._outline` makes a few whole triangles for each that do, and the plants of a square share one mesh of them.
 - Grass is the same few squares of tufts laid round the eye again and again. In the vertex shader each tuft reads the height of the ground and what grows there.
@@ -222,6 +222,8 @@ The large map (800 m across) for Closing Ground, below. It can also be walked ro
 ### The ground of Gannet Island
 
 `IslandCover` paints one picture of what covers the ground: needles, bare earth, and which grass grows. The ground is drawn from it, grass grows by it, and `kind_at` says what a step or a bullet there sounds like, so all three agree. `PATHS` and `TRACK` are lists of points at the top. Cracks, holes and patches in the road are in the ground's shader (`broken`), so they follow the ground. On Low the ground is drawn without bumps, damage and the second reading of each photograph (`PLAIN`, see `GannetIsland.ground_for`).
+
+OpenGL has room for 16 textures in a shader, some of them the engine's own, and one that is declared but never read takes room too. With too many the whole ground turns white, at some settings without any error. So with OpenGL the ground goes without the bumps and the road damage (`FEW`). Before adding a texture there, look at the island with `--rendering-method gl_compatibility` at `QUALITY` 0, 1 and 2.
 
 `island_sea.gdshader` draws waves that run up the beach and foam at the rocks. `clouds.gdshaderinc` moves the shadows of clouds over everything alike. Patches of mist are drawn on High only, and never with OpenGL.
 
@@ -285,7 +287,9 @@ Every collision of a jeep is one `Impact`: how fast it went into the surface jus
 Every level is drawn with photographed surfaces and light that was worked out beforehand. Only the look depends on it, not what is solid.
 
 - `Level.scanned` holds a `ScannedArea`. `LevelBuilder` asks it for the material of all it draws; `LOOKS` gives the scale, tone and hue of each photographed set. Concrete seen from above gets a floor of its own. A level can change it in `_surfaces()`; Talon Down turns the damp patches off there.
-- `scripts/view/scanned.gdshader` lays wear over the photographs at a larger scale, so that they do not visibly repeat. For coated things (paint, plaster, cloth) it gives the grey parts the material's colour and leaves the rust or brick.
+- `scripts/view/scanned.gdshader` lays wear over the photographs at a larger scale, so that they do not visibly repeat. For coated things (paint, plaster, cloth) it gives the grey parts the material's colour and leaves the rust or brick. Where the rust is comes from a smaller copy of the photograph with finer wear over it, or its packing shows as blocks close by. There is more of it near the ground.
+- `Level.glass` (`glass.gdshader`) is for windows that nobody can see through. It mirrors the sky, or the room where there is a reflection probe. Level with the eye there would only be haze to mirror, so the shader puts a made-up skyline in front of it. Each pane hangs a little askew.
+- `Level._grade` gives a level its own colours at the end of `_light`: how much lighter shade and middle tones get, and a hue for the dark and the light parts. It is a table laid over the finished picture, the same at every setting and with OpenGL, and the light need not be worked out again for it. It raises dark and middle tones together, because lifting only the darkest brings a soldier in the shade closer to what is behind them.
 - `data/light/<level id>.res` holds the bounced light every half metre for six directions, up to 9 m high. It costs one texture read for most pixels, and works on Intel Macs. `ScannedArea.light` hands it to a material, and `bounce.gdshaderinc` reads it.
 - Soldiers, guns and what they carry use it too. They are built with plain materials, and `Materials.light` then swaps those for stand-ins (`lit.gdshaderinc`) that look the same but take the light of the place they are in. Call it on anything new that is held or thrown, once it is built. The armory keeps the plain ones, as it has its own lamps.
 - The reflection probes in rooms give no light of their own where the baked light is known, or they would hide it.
@@ -306,12 +310,22 @@ Every level is drawn with photographed surfaces and light that was worked out be
 - `wear.gdshader` multiplies them over the finished picture instead of lighting them again. It costs 4 to 13% of a frame on the software renderer, so Low graphics go without, and Medium too on Intel Macs. The baked light need not be worked out again. OpenGL cannot do it that way, so there they are blended as partly clear black.
 - `tools/make_wear.py` cuts the cracks and growth out of photographs (Poly Haven, CC0) and works out the rest, into one picture, `textures/wear/wear.png`. It needs `numpy`, `scipy` and `pillow`. `CELLS` there and in `Wear` must agree.
 
+## Lettering and the kill feed
+
+- `Lettering` holds the typefaces (Barlow, in `fonts/`, with its license). `Game` gives its theme to every screen it puts up. Words drawn by hand ask `Lettering.face` for the font, both to measure and to draw. From size 24 on, strong words and headings are in the narrow one, whose digits are all equally wide. Signs in the levels keep the engine's font.
+- The feed (`Hud._draw_feed`) shows the gun between the names, from `textures/feed/<id>.png`. `tools/make_feed.tscn` draws these from the guns' own models, for every gun in `data/weapons.json`. Run it with a screen after adding or changing a gun, then import. A gun without a picture is named in words.
+- `Menu._come_in` fades a screen in only when it is another one than before, as many are rebuilt while they are open.
+
 ## Explosions, fire and smoke
 
 Explosions, thrown-up dust, flames and puffs of smoke are pictures of gas simulations, 64 moments each, in `textures/fire/`. `tools/make_fire.py` runs the simulations and draws the pictures (Python with numpy, scipy, numba and Pillow, about six minutes; `--draft` takes one). Nothing in them comes from anywhere else.
 
 - A sheet holds no colours. It says how much sun from above and from the right reaches each spot, how hot it is, and how much it hides. `fire.gdshaderinc` lights that with the level's sun and baked light, so smoke is dark indoors and golden in Talon Down.
 - `Effects._burst` stands one picture of an explosion or of dust on the ground. `Effects._puff` throws many small ones, from bullets to the launcher's back blast; the pictures are thicker than plain spots, so it draws fewer of them. `Blaze` is a fire that burns on, with its column of smoke.
+- Muzzle flashes are drawn by `tools/make_flash.gd` into `textures/fire/muzzle.png` (Godot only, a few seconds). `Effects.FLASHES` has three kinds, and `FLASH_OF` picks one by the gun's class in `data/weapons.json`. A new class gets a rifle's.
+- `Effects.shot` is the flash and a wisp of smoke (`MuzzleSmoke`, one `MultiMesh`). More shots in a row smoke more. Smoke is left out where the flash is, as with a suppressor, or it would give the shooter away. It stays thin and below the crosshair, and is nearly gone while aiming.
+- Dust from a bullet stays under half a metre wide and lasts .6 s, so that nobody can hide in it. What a hit on someone looks like (cloth, armor plate or helmet) is worked out by `Game._worn_at` from what is seen here. Nothing about it is sent.
+- A blast also throws stones, embers and a ring of dust along the ground that is gone in .3 s and stays below the knee.
 - `Fire.use(level)` tells them which level's light to take, and comes after the level has its sun.
 - **How much a blast hides matters for fairness**, as bots and the rules see straight through it. It is thick only while it burns (about .4 s) and all but gone after 1.5 s. Check `BLAST_LIFE` and `_burn` in pictures after changing a sheet.
 - Smoke grenades are not part of this: `SmokeView` draws the exact shape that `Smoke` hides things by.
@@ -491,7 +505,7 @@ The RPG-7 is carried in the pistol's place. Its numbers are in `data/weapons.jso
 
 ## Frame rate
 
-- `Game._rehearse` draws every effect once behind the "Get ready" cover. Add a new effect to `Effects.rehearse`, or its first use will stutter.
+- `Game._rehearse` draws every effect once behind the "Get ready" cover. Add a new effect to `Effects.rehearse`, or its first use will stutter. Let it last until `clear` there: a frame takes about a tenth of a second behind the cover, so what is gone sooner is never drawn. All gear and finishes that can be bought are put on there as well.
 - `SteadyFrames` lowers the drawn resolution in steps, to 60% at the least, when frames take too long, and raises it again later. It undoes a step that gained nothing.
 - In `LevelBuilder`, set `casts` to false for flat trim, so that it is left out of the sun's shadow.
 
@@ -598,7 +612,7 @@ What a frame costs, for each graphics level (run it before and after any visual 
 
     godot --path . res://tests/bench.tscn -- 0 1 2
 
-`BENCH_AT=corner,wall` before it tries only those viewpoints.
+`BENCH_AT=corner,wall` before it tries only those viewpoints. Each is given 40 frames to load, and the middle of the next 121 is printed. It says `PAUSED` if the window was not in front; those lines do not count.
 
 Which kind of thing it goes to: the same view without the props, the wear and so on, drawn small and at full size. What costs as much at both sizes is not paid for each pixel, so it counts for less on a real screen. Places are x, z and the way one looks:
 
