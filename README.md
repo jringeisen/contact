@@ -100,7 +100,7 @@ Z lies down and gets up again; C goes from lying to crouching; Space and Shift g
 
 `Levels.ALL` lists them, in the order of the menu. Each extends `Level`, which holds the materials, props, daylight, bounds and ways for bots. To add one:
 
-- Set its numbers in `_init`: `half`, `lid`, `walk_top`, `sky`, `circle`, `haze`, `lane`, and the three `points` to capture. They are explained at the top of `level.gd`. The minimap, respawns, bots and rewards read them.
+- Set its numbers in `_init`: `half`, `lid`, `walk_top`, `sky`, `circle`, `haze`, `lane`, and the three `points` to capture. They are explained at the top of `level.gd`. Respawns, bots and rewards read them.
 - Fill in `_build` (which also fills `spawns`), `_backdrop`, `_light` and `_patrol`.
 - Take its picture for the level screen, 840 x 480, as `pictures/<id>.jpg`: `LEVEL=<id> godot --path . res://tests/look.tscn -- <folder> "card=<eye x,y,z>><target x,y,z>"`, or the menu's view with `res://tests/shots.tscn -- <folder> card`.
 - `LEVEL=<id>` before a test runs it there. `flow`, `map`, `bench`, `perf`, `enemies.tscn -- ways high`, `streaks.tscn -- worth 14` and `together.py` suit any level; the others stand soldiers at places in Kestrel Yard. `levels` goes back and forth between all of them.
@@ -140,7 +140,7 @@ Nightjar Junction has a `Train` (`scripts/level/train.gd`), made in the level's 
 Blackwell (`silo.gd`) is the missile silo: all of it is under ground, and nine blast doors open and shut each time a countdown of 45 seconds reaches zero. A level with either sets these:
 
 - `keep_time(tick)` puts everything that moves by itself where it belongs at a tick. The host calls it with its own tick and a joiner with the tick on their screen, so it may depend on nothing else. No message is sent for a door.
-- `doors` are drawn on the minimap in the colour of their lamps, and `news()` is the line under it. `BlastDoor.mind` makes whoever is under a falling door duck, then pushes them out. Doors hurt nobody.
+- `doors` lists its blast doors, and `news()` is the line in the top left corner of the screen: here the countdown. `BlastDoor.mind` makes whoever is under a falling door duck, then pushes them out. Doors hurt nobody.
 - `Silo.PHASES` says which doors are open in each arrangement. There must always be two separate ways from end to end, and `tests/silo` checks that. Doors open before others shut.
 - Bots: a doorway is cut out of the ways and joined again by links that a shut door takes away. When `Level.routes` changes, bots look for their way again. They stop counting on a door 3.5 seconds before it goes.
 - `deadly(at)` says where a fall kills. It counts as a death and as nobody's kill.
@@ -158,10 +158,10 @@ Only one level exists at a time. `Game._use_level` swaps it, behind the menu whe
 
 ## Water
 
-Undertow stands 70 cm deep in water. A level that has any sets `water` (the height of its surface), `low` (the ground below it) and `pools` (where it is, for the minimap) in `_init`, and draws the surface itself; its `_surface` does so with `scripts/view/water.gdshader`.
+Undertow stands 70 cm deep in water. A level that has any sets `water` (the height of its surface), `low` (the ground below it) and `pools` (where it is, for the plan that `Minimap` makes) in `_init`, and draws the surface itself; its `_surface` does so with `scripts/view/water.gdshader`.
 
 - `Soldier.wading()` says how deep someone stands in it, from 0 to 1 at the thighs. Wading goes at `wade_scale` of the usual speed, jumps reach `wade_jump` as high, and there is no sliding or lying down (`data/tuning.json`).
-- `Match._step_water` counts strides. Each one is heard within `wade_heard_m`: bots learn where it was, and the enemy shows on a player's minimap, as after a shot. Crouched or slow (`WADE_QUIET`), it makes no noise that carries. The other computer in a game online works this out for itself from how everyone moves.
+- `Match._step_water` counts strides. Each one is heard within `wade_heard_m`: bots learn where it was, as after a shot. Crouched or slow (`WADE_QUIET`), it makes no noise that carries. The other computer in a game online works this out for itself from how everyone moves.
 - Ways through water are a region of their own, which counts as longer, so bots go round where that is quicker. Nobody comes back to life in it.
 - Bullets, grenades, blasts and strides leave rings and spray (`scripts/view/ripples.gd`). Grenades sink and still go off.
 - The mirror image comes from a `ReflectionProbe` over each pool, taken from just above the surface with the water left out. The pictures of the waves are made by `tools/make_water.py`.
@@ -239,7 +239,7 @@ The rooms have baked light of their own (`RoomLight`). Make it again after chang
 
 ## Closing Ground
 
-Eight squads of three fly over the island, jump, look for guns, and fight inside an area that shrinks to nothing. One life each; the last squad with anyone alive wins. People fill the first squads and bots the rest. Nothing bought gives an advantage: everyone lands with empty hands, and only the finishes for a gun come along when that gun is picked up. F picks up a gun and gets in and out of a car, Space jumps and opens the parachute, M shows the whole map.
+Eight squads of three fly over the island, jump, look for guns, and fight inside an area that shrinks to nothing. One life each; the last squad with anyone alive wins. People fill the first squads and bots the rest. Nothing bought gives an advantage: everyone lands with empty hands, and only the finishes for a gun come along when that gun is picked up. F picks up a gun and gets in and out of a car, Space jumps and opens the parachute, M shows the whole map. That is the only map there is: `Minimap` draws nothing on the screen by itself, but makes the plan for it and keeps track of whom a recon sweep has found, whom `Hud` marks.
 
 - `Royale` (`Match.royale`, null in every other mode) has the rules. The flight, the areas, and what lies where at the start follow from the round's `salt`, the tick, and the level's `loot_spots` and `car_spots`, so nothing of that is sent when playing together. What happens to things later is told by its signals. The areas are in `AREAS`, the rest in `royale` in `data/tuning.json`.
 - `Drop` moves someone falling or under a parachute, and `Car.drive` a car. Like `Mover`, they keep all they need in `PlayerState`, so a tick can be played again after the host corrects it. A car with a driver is wherever its driver is.
@@ -359,7 +359,7 @@ A level adds a `Carrier` to `carriers`: where it stops, how long it travels and 
 ## Snow and terraces
 
 - `LevelBuilder.snow` is a material laid on the upper faces of what is built while it is set. Snow has its own footsteps, bullet marks and puffs.
-- A level whose ground is not flat overrides `floor_at`, which bots, the minimap and the survey ask, and sets `light_top` so that the baked light covers its height.
+- A level whose ground is not flat overrides `floor_at`, which bots, the survey and the plan that `Minimap` makes ask, and sets `light_top` so that the baked light covers its height.
 - `tools/make_firs.tscn` draws the firs once into `textures/firs.png`; `Firs` puts them on the mountains as flat pictures. `scripts/view/snowfall.gdshader` moves the falling snow on the graphics card, round whoever looks.
 
 ## Ladders

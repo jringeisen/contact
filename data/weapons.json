@@ -894,7 +894,7 @@
     "bullet_velocity_mps": -8,
     "ads_ms": 5
    },
-   "special_text": "Firing does not show on the enemy minimap",
+   "special_text": "Bots hear shots from 10 m instead of 32 m, no muzzle flash",
    "special": {
     "hidden_on_minimap_when_firing": true
    }
@@ -944,7 +944,7 @@
     "ads_ms": 3,
     "sprint_to_fire_ms": 5
    },
-   "special_text": "Minimap ping radius +25%",
+   "special_text": "Bots hear shots from 25% further away",
    "special": {
     "minimap_ping_radius_pct": 25
    }
