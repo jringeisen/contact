@@ -45,6 +45,9 @@ func _ready() -> void:
 	# Only soldiers move on physics ticks; everything else is placed per frame.
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_ui.child_entered_tree.connect(func(n: Node) -> void:  # a theme does not reach through a CanvasLayer
+		if n is Control:
+			n.theme = Lettering.theme())
 	add_child(_ui)
 	_ui.add_child(menu)
 	_ui.add_child(armory)
@@ -467,7 +470,8 @@ func _cover_with(text: String) -> ColorRect:
 	cover.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var words := Label.new()
 	words.text = text
-	words.add_theme_font_size_override("font_size", 40)
+	words.add_theme_font_size_override("font_size", 46)
+	words.add_theme_font_override("font", Lettering.large())
 	words.set_anchors_preset(Control.PRESET_FULL_RECT)
 	words.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	words.vertical_alignment = VERTICAL_ALIGNMENT_CENTER

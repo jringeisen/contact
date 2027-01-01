@@ -23,7 +23,7 @@ var _hit_age := 9.0
 var _flash := 0.0  ## just been hurt
 var _beat := 0.0  ## until the next heartbeat
 var _hurts := []  ## [world position, age, damage]
-var _feed := []  ## [killer, victim, killer team, victim team, how, age, stars on the gun, killer's rank, victim's rank]; a rank is a picture or null
+var _feed := []  ## [killer, victim, killer team, victim team, how, age, stars on the gun, killer's rank, victim's rank, gun, whether it is about the player]; a rank is a picture or null
 var _awards := []  ## [text, money, age]
 var _levels := []  ## [title, detail, age, sound, picture], shown one at a time
 var _alerts := []  ## [text, good for us, age]
@@ -44,8 +44,12 @@ var _in_sight := {}  ## teammate -> true if nothing blocks the view of them
 var _pointed: Soldier  ## whoever is under the crosshair
 var _look := 0.0
 var _time := 0.0
-var _font: Font
-var _bold: FontVariation = FontVariation.new()
+var _ammo := -1  ## rounds in the gun at the last frame, and which gun
+var _ammo_of := ""
+var _nudge := 0.0  ## 1 as a shot leaves, then falling: the number of rounds jumps a little
+var _lost := 0.0  ## health that has just gone, still shown behind the bar
+var _lost_wait := 0.0  ## seconds before it drains
+var _outlines := {}  ## gun -> picture, loaded before the round so that the first kill does not wait
 var _cramped := 0.0  ## how long they have been trying to lie down where there is no room
 var _view: FirstPersonView
 var _finds: Minimap  ## which enemies a recon sweep has found
@@ -72,7 +76,7 @@ func setup(p_match: Match, s: Soldier, view: FirstPersonView, p_input: LocalInpu
 				_hit_age = 0.0
 				Sfx.play_ui(["hitmarker", "hit_head", "killmarker", "kill_head"][int(head) + 2 * int(lethal)], -4 if head or lethal else -8))
 	game.killed.connect(func(victim: Soldier, killer: Soldier, head: bool, how: String) -> void:
-		_feed.push_front([killer.state.name, victim.state.name, killer.state.team, victim.state.team, how if how != "shot" else ("headshot" if head else "shot"), 0.0, _stars_of(killer) if how == "shot" else 0, _rank_of(killer), _rank_of(victim)])
+		_feed.push_front([killer.state.name, victim.state.name, killer.state.team, victim.state.team, how if how != "shot" else ("headshot" if head else "shot"), 0.0, _stars_of(killer) if how == "shot" else 0, _rank_of(killer), _rank_of(victim), killer.weapon.id if how == "shot" else "rpg7" if how == "rocket" else "", soldier in [killer, victim]])
 		if game.level.indoors and Support.cause(how, true):
 			_feed[0][4] = Support.cause(how, true)
 		_feed[0][4] = _feed[0][4].replace("_", " ")
@@ -239,9 +243,9 @@ func _ready() -> void:
 	texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS  # the ranks are drawn much smaller than they are
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_font = ThemeDB.fallback_font
-	_bold.base_font = _font
-	_bold.variation_embolden = .7
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS  # the guns in the feed are drawn much smaller than they are
+	for row: Dictionary in Armory.table().weapons:
+		_outline(row.id)
 
 
 func _process(delta: float) -> void:
@@ -271,6 +275,7 @@ func _process(delta: float) -> void:
 	_flash = move_toward(_flash, 0, delta * 3.5)
 	_heartbeat(delta, t.heartbeat_below)
 	_notice_age += delta
+	_follow_numbers(delta)
 	_meter = move_toward(_meter, 1.0 if soldier.state.energy < 1.0 else 0.0, delta * 5)
 	for h: Array in _hurts:
 		h[1] += delta
@@ -291,6 +296,25 @@ func _process(delta: float) -> void:
 		a[2] += delta
 	_alerts = _alerts.filter(func(a: Array) -> bool: return a[2] < 3.5)
 	queue_redraw()
+
+
+## Lets the numbers move when they change: rounds jump on a shot, and lost health drains a moment later.
+func _follow_numbers(delta: float) -> void:
+	var st := soldier.state
+	_nudge = move_toward(_nudge, 0.0, delta / .1)
+	if soldier.weapon.id == _ammo_of and st.ammo < _ammo:
+		_nudge = 1.0
+	_ammo = st.ammo
+	_ammo_of = soldier.weapon.id
+	if st.health >= _lost or not st.alive:
+		_lost = st.health
+		_lost_wait = .35
+	else:
+		_lost_wait -= delta
+		if _lost_wait <= 0.0:
+			_lost = move_toward(_lost, st.health, delta * 160)
+			if _lost == st.health:
+				_lost_wait = .35
 
 
 ## Heard while badly hurt, faster the worse it is.
@@ -330,14 +354,15 @@ func _allies() -> Array:
 
 ## Centred words on another layer of the overlay.
 func write(on: CanvasItem, at: Vector2, s: String, px: int, color := INK, shadow := true) -> void:
-	at.x -= _bold.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x / 2
+	var f := Lettering.face(px, true)
+	at.x -= f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x / 2
 	if shadow:
-		on.draw_string(_bold, at + Vector2(1, 2), s, HORIZONTAL_ALIGNMENT_LEFT, -1, px, Color(0, 0, 0, .6 * color.a))
-	on.draw_string(_bold, at, s, HORIZONTAL_ALIGNMENT_LEFT, -1, px, color)
+		on.draw_string(f, at + Vector2(1, 2), s, HORIZONTAL_ALIGNMENT_LEFT, -1, px, Color(0, 0, 0, .6 * color.a))
+	on.draw_string(f, at, s, HORIZONTAL_ALIGNMENT_LEFT, -1, px, color)
 
 
 func _text(at: Vector2, s: String, px: int, color := INK, align := HORIZONTAL_ALIGNMENT_LEFT, bold := false) -> void:
-	var f: Font = _bold if bold else _font
+	var f := Lettering.face(px, bold)
 	var w := f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
 	if align == HORIZONTAL_ALIGNMENT_CENTER:
 		at.x -= w / 2
@@ -730,7 +755,7 @@ func _draw_awards(c: Vector2) -> void:
 		_text(Vector2(c.x, 150 + _down), l[0], 28, Color(GOLD, fade), HORIZONTAL_ALIGNMENT_CENTER, true)
 		_text(Vector2(c.x, 182 + _down), l[1], 20, Color(INK, fade), HORIZONTAL_ALIGNMENT_CENTER)
 		if l.size() > 4:
-			var wide := _bold.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 28).x
+			var wide := Lettering.face(28, true).get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 28).x
 			_picture(l[4], Vector2(c.x - wide / 2 - 46, 150 + _down), 64 + 26 * (1 - smoothstep(0, .18, l[2])), fade)
 
 
@@ -741,8 +766,8 @@ func _draw_ammo(st: PlayerState) -> void:
 		_draw_grenade_row(st, p)
 		return
 	var low := st.ammo <= soldier.weapon.magazine / 4
-	_text(p - Vector2(74, 0), str(st.ammo), 60, ENEMY if low else INK, HORIZONTAL_ALIGNMENT_RIGHT, true)
-	_text(p, "/ %d" % st.reserve, 26, Color(INK, .75), HORIZONTAL_ALIGNMENT_RIGHT)
+	_text(p - Vector2(78, 4 * _nudge), str(st.ammo), 68, ENEMY if low else INK, HORIZONTAL_ALIGNMENT_RIGHT, true)
+	_text(p, "/ %d" % st.reserve, 30, Color(INK, .75), HORIZONTAL_ALIGNMENT_RIGHT, true)
 	_text(p + Vector2(0, 28), soldier.weapon.display_name + ("   Bipod set" if st.mount == 1.0 else ""), 18, Color(INK, .75), HORIZONTAL_ALIGNMENT_RIGHT)
 	var other := soldier.guns[1 - st.slot]
 	if not other.unarmed():
@@ -779,7 +804,7 @@ func _draw_grenade_row(st: PlayerState, p: Vector2) -> void:
 		if one[0]:
 			var key := KeyBindings.short(one[2])
 			_text(at + Vector2(-16, 7), key, 15, Color(INK, .7), HORIZONTAL_ALIGNMENT_RIGHT, true)
-			at.x -= 46 + _bold.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+			at.x -= 46 + Lettering.STRONG.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
 
 
 ## The plates fitted, and those still carried with the key that fits one.
@@ -823,9 +848,13 @@ func _draw_health(st: PlayerState) -> void:
 			[Vector2(s.x, 0), s, s - m, Vector2(s.x - m.x, m.y)]]:
 			draw_polygon(PackedVector2Array(q), PackedColorArray([red, red, clear, clear]))
 	var at := Vector2(56, size.y - 62)
+	var most := soldier.max_health()
 	draw_rect(Rect2(at, Vector2(220, 7)), SHADE)
-	draw_rect(Rect2(at, Vector2(220 * st.health / soldier.max_health(), 7)), INK if st.health > 35 else ENEMY)
-	_text(at + Vector2(0, -12), "%d" % ceili(st.health), 26, INK, HORIZONTAL_ALIGNMENT_LEFT, true)
+	draw_rect(Rect2(at, Vector2(220 * minf(1.0, _lost / most), 7)), Color(ENEMY, .75))
+	draw_rect(Rect2(at, Vector2(220 * st.health / most, 7)), INK if st.health > 35 else ENEMY)
+	for i in range(1, 4):  # quarters
+		draw_rect(Rect2(at + Vector2(220 * i / 4.0 - 1, 0), Vector2(2, 7)), Color(0, 0, 0, .55))
+	_text(at + Vector2(0, -12), "%d" % ceili(st.health), 34, INK, HORIZONTAL_ALIGNMENT_LEFT, true)
 
 
 func _draw_time_left() -> void:
@@ -843,26 +872,70 @@ func _draw_score() -> void:
 	_text(c + Vector2(0, 48), "First to %d" % game.score_limit, 16, Color(INK, .75), HORIZONTAL_ALIGNMENT_CENTER)
 
 
+## Who got whom, the newest on top: names with the gun between them, and a ring for a hit to the head. What is about
+## the player has an edge of its own.
 func _draw_feed() -> void:
 	var y := 48.0
 	for f: Array in _feed:
 		var a := clampf((6.0 - f[5]) * 1.5, 0, 1)
-		var x := size.x - 56
-		var col := func(team: int) -> Color: return Color(ALLY if team == soldier.state.team else ENEMY, a)
-		_text(Vector2(x, y), f[1], 18, col.call(f[3]), HORIZONTAL_ALIGNMENT_RIGHT)
-		x -= _font.get_string_size(f[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 10
-		if f[8]:
-			_picture(f[8], Vector2(x - 5, y - 6), 25, a)
-			x -= 26
-		var how: String = f[4]
-		_text(Vector2(x, y), how, 15, Color(INK, .7 * a), HORIZONTAL_ALIGNMENT_RIGHT)
-		x -= _font.get_string_size(how, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 10
-		_text(Vector2(x, y), f[0], 18, col.call(f[2]), HORIZONTAL_ALIGNMENT_RIGHT)
-		x -= _font.get_string_size(f[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
-		if f[7]:
-			_picture(f[7], Vector2(x - 15, y - 6), 25, a)
-			x -= 26
+		var parts := []  # [what it is, how wide], from left to right
 		if f[6]:
-			x -= 30
-			_stars(Vector2(x, y - 6), f[6], 7, Color(GOLD, a))
-		y += 27
+			parts.append(["stars", 30 if f[6] > 1 else 18])
+		if f[7]:
+			parts.append([f[7], 25])
+		parts.append([f[0], Lettering.STRONG.get_string_size(f[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x, _side_ink(f[2], a)])
+		var gun := _outline(f[9])
+		if gun:
+			parts.append([gun, gun.get_width() / 4.0])
+			if f[4] == "headshot":
+				parts.append(["head", 18])
+		elif f[4] in ["grenade", "mine"]:
+			parts.append(["#" + f[4], 22])
+		else:
+			parts.append([f[4], Lettering.PLAIN.get_string_size(f[4], HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x, Color(INK, .8 * a)])
+		if f[8]:
+			parts.append([f[8], 25])
+		parts.append([f[1], Lettering.STRONG.get_string_size(f[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x, _side_ink(f[3], a)])
+		var wide := 10.0 * (parts.size() + 1)
+		for p: Array in parts:
+			wide += p[1]
+		var x := size.x - 46 - wide + 26 * (1 - smoothstep(0, .12, f[5]))
+		draw_rect(Rect2(x, y - 19, wide, 27), Color(0, 0, 0, .42 * a))
+		if f[10]:
+			draw_rect(Rect2(x, y - 19, 3, 27), Color(GOLD, a))
+		for p: Array in parts:
+			x += 10
+			var middle := Vector2(x + p[1] / 2.0, y - 5.5)
+			if p[0] is Texture2D and p[0] == gun:
+				var box := Rect2(Vector2(x, middle.y - gun.get_height() / 8.0), gun.get_size() / 4.0)
+				draw_texture_rect(gun, Rect2(box.position + Vector2(1, 1.5), box.size), false, Color(0, 0, 0, .6 * a))
+				draw_texture_rect(gun, box, false, Color(INK, a))
+			elif p[0] is Texture2D:
+				_picture(p[0], middle, 25, a)
+			elif p[0] == "stars":
+				_stars(Vector2(x + 9 if f[6] == 1 else x + 14, middle.y), f[6], 7, Color(GOLD, a))
+			elif p[0] == "head":
+				draw_arc(middle, 7.0, 0, TAU, 28, Color(GOLD, a), 2.0, true)
+				draw_circle(middle, 2.6, Color(GOLD, a), true, -1, true)
+			elif p[0] == "#grenade":
+				_grenade_icon(middle + Vector2(-1, 2), 7, Color(INK, a))
+			elif p[0] == "#mine":
+				_mine_icon(middle, 9, Color(INK, a))
+			else:
+				_text(Vector2(x, y), p[0], 16 if p[0] == f[4] else 18, p[2], HORIZONTAL_ALIGNMENT_LEFT, p[0] != f[4])
+			x += p[1]
+		y += 31
+
+
+func _side_ink(team: int, alpha: float) -> Color:
+	return Color(ALLY if team == soldier.state.team else ENEMY, alpha)
+
+
+## The outline of a gun, see tools/make_feed.gd. Null if it has none, and then the list says it in words.
+func _outline(gun: String) -> Texture2D:
+	if gun == "":
+		return null
+	if not _outlines.has(gun):
+		var path := "res://textures/feed/%s.png" % gun
+		_outlines[gun] = load(path) if ResourceLoader.exists(path) else null
+	return _outlines[gun]

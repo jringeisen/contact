@@ -300,6 +300,12 @@ Every level is drawn with photographed surfaces and light that was worked out be
 - `wear.gdshader` multiplies them over the finished picture instead of lighting them again. It costs 4 to 13% of a frame on the software renderer, so Low graphics go without, and Medium too on Intel Macs. The baked light need not be worked out again. OpenGL cannot do it that way, so there they are blended as partly clear black.
 - `tools/make_wear.py` cuts the cracks and growth out of photographs (Poly Haven, CC0) and works out the rest, into one picture, `textures/wear/wear.png`. It needs `numpy`, `scipy` and `pillow`. `CELLS` there and in `Wear` must agree.
 
+## Lettering and the kill feed
+
+- `Lettering` holds the typefaces (Barlow, in `fonts/`, with its license). `Game` gives its theme to every screen it puts up. Words drawn by hand ask `Lettering.face` for the font, both to measure and to draw. From size 24 on, strong words and headings are in the narrow one, whose digits are all equally wide. Signs in the levels keep the engine's font.
+- The feed (`Hud._draw_feed`) shows the gun between the names, from `textures/feed/<id>.png`. `tools/make_feed.tscn` draws these from the guns' own models, for every gun in `data/weapons.json`. Run it with a screen after adding or changing a gun, then import. A gun without a picture is named in words.
+- `Menu._come_in` fades a screen in only when it is another one than before, as many are rebuilt while they are open.
+
 ## Explosions, fire and smoke
 
 Explosions, thrown-up dust, flames and puffs of smoke are pictures of gas simulations, 64 moments each, in `textures/fire/`. `tools/make_fire.py` runs the simulations and draws the pictures (Python with numpy, scipy, numba and Pillow, about six minutes; `--draft` takes one). Nothing in them comes from anywhere else.

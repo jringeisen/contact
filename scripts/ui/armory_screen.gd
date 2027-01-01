@@ -10,8 +10,8 @@ const DIM := Color(.72, .74, .73)
 const GOLD := Color(.96, .76, .36)
 const GOOD := Color(.55, .85, .60)
 const BAD := Color(.98, .60, .45)
-const PANEL := Color(.13, .145, .155)
-const PICKED := Color(.25, .27, .28)
+const PANEL := Color(.155, .172, .185)
+const PICKED := Color(.27, .295, .31)
 const ORANGE := Color(.86, .56, .17)
 
 const SLOTS := ["optic", "muzzle", "barrel", "grip", "magazine", "stock", "upgrades", "finish", "prestige"]
@@ -148,25 +148,42 @@ func _build_stage(parent: Control) -> void:
 	frame.stretch = true
 	frame.size_flags_vertical = SIZE_EXPAND_FILL
 	frame.custom_minimum_size.y = 240
-	parent.add_child(frame)
+	# A pool of light on a dark wall behind what is shown.
+	var wall := PanelContainer.new()
+	wall.size_flags_vertical = SIZE_EXPAND_FILL
+	var pool := GradientTexture2D.new()
+	pool.gradient = Gradient.new()
+	pool.gradient.set_color(0, Color(.20, .225, .25))
+	pool.gradient.set_color(1, Color(.035, .04, .048))
+	pool.fill = GradientTexture2D.FILL_RADIAL
+	pool.fill_from = Vector2(.5, .46)
+	pool.fill_to = Vector2(1.05, .46)
+	pool.width = 256
+	pool.height = 256
+	var paint := StyleBoxTexture.new()
+	paint.texture = pool
+	wall.add_theme_stylebox_override("panel", paint)
+	parent.add_child(wall)
+	wall.add_child(frame)
 	frame.add_child(_stage)
+	_stage.transparent_bg = true
 	_stage.own_world_3d = true
 	_stage.msaa_3d = Viewport.MSAA_4X
 	_stage.render_target_update_mode = SubViewport.UPDATE_WHEN_PARENT_VISIBLE
 	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(.17, .19, .21)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(.75, .8, .9)
-	env.ambient_light_energy = 1.3
+	env.ambient_light_energy = .75
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
 	var world := WorldEnvironment.new()
 	world.environment = env
 	_stage.add_child(world)
-	for l: Array in [[Vector3(-45, 60, 0), 4.0], [Vector3(-20, -120, 0), 2.0], [Vector3(-60, 180, 0), 1.6]]:
+	# The main light is warm and from the front, and two cold ones from behind draw the edges.
+	for l: Array in [[Vector3(-42, 55, 0), 4.6, Color(1, .93, .82)], [Vector3(-28, -125, 0), 5.0, Color(.72, .84, 1)], [Vector3(-50, -50, 0), 3.0, Color(.72, .84, 1)]]:
 		var lamp := DirectionalLight3D.new()
 		lamp.rotation_degrees = l[0]
 		lamp.light_energy = l[1]
+		lamp.light_color = l[2]
 		_stage.add_child(lamp)
 	_stage.add_child(_turntable)
 	var cam := Camera3D.new()
@@ -252,6 +269,8 @@ func _label(text: String, px: int, color := INK) -> Label:
 	l.add_theme_font_size_override("font_size", px)
 	l.add_theme_color_override("font_color", color)
 	l.mouse_filter = MOUSE_FILTER_IGNORE
+	if px >= Lettering.LARGE:
+		l.add_theme_font_override("font", Lettering.large())
 	return l
 
 
@@ -261,7 +280,7 @@ func _button(text: String, color: Color, action: Callable, px := 19) -> Button:
 	b.add_theme_font_size_override("font_size", px)
 	for state: String in ["normal", "hover", "pressed", "disabled", "focus"]:
 		var s := StyleBoxFlat.new()
-		s.set_corner_radius_all(3)
+		s.set_corner_radius_all(2)
 		s.content_margin_left = 14
 		s.content_margin_right = 14
 		s.bg_color = color.lightened(.10) if state == "hover" else color

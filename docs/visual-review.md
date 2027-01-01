@@ -26,6 +26,13 @@ comparison with Warzone is from general knowledge of that game; no pictures of i
   bounce; a few slow ones fall instead.
 - **10, blasts:** stones, embers and a low ring of dust.
 
+**Group C has been built since, too.**
+
+- **4, lettering and kill feed:** Barlow and Barlow Condensed everywhere but on signs in the levels. The feed shows the gun's outline, a ring for a
+  hit to the head and an edge on what is about the player. Support, cars and the like are still words. Rounds jump on a shot and lost health drains. Hit marks already drew in
+  within .09 s, so they stayed as they were.
+- **14, menus:** lighter panels, an amber edge under the pointer, .1 s between screens, and a dark stage with one warm and two cold lights in the armory.
+
 ## 1. Verdict
 
 Contact already has the expensive part: believable light, photographed surfaces, good soldiers and guns, and simulated fire.
