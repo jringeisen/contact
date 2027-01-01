@@ -2,10 +2,12 @@ extends Node3D
 ## How far each wrist is bent, for every gun and way of holding it: a soldier's as others see it, and the player's own.
 ## Run: godot --headless --path . res://tests/wrists.tscn -- [gun ...]
 ## Each wrist is in degrees: altogether, then sideways (towards the little finger is positive) and back (towards the palm is positive).
-## A pistol that bends one too far fails. Other guns are only told of as "bent": aimed or lying down their right wrist still is.
+## A pistol that bends one too far fails, and so does any gun but the launcher whose right wrist does when a soldier stands and aims.
+## The rest are only told of as "bent": one hold has to do for every pose, so sprinting or lying down some wrists still are.
 ## Without models/motions.res the arms are laid out more plainly and nothing fails for being bent.
 
 const LIMIT := 55.0  ## about as far as a wrist goes before it looks broken
+const HOLDING := 35.0  ## the same on average while a grenade is held ready
 const JUMP := .15  ## metres an elbow moves in one frame at most
 const POSES := ["stand", "aim", "run", "sprint", "crouch", "up", "down", "prone", "prone_aim"]
 
@@ -65,7 +67,7 @@ func _ready() -> void:
 						hand = v._body.hands[0 if left else 1]
 						along = v._limbs[2 if left else 3][1].transform.basis.y
 					bends.append(_bend(hand.basis, along, left))
-				_tell("%s %s %s" % [gun, "own" if own else "seen", pose], second and gun != "rpg7" and Motions.on(), bends)
+				_tell("%s %s %s" % [gun, "own" if own else "seen", pose], second and gun != "rpg7" and Motions.on(), pose == "aim" and not own and gun != "rpg7" and Motions.on(), bends)
 				v.free()
 				s.free()
 		_follow(gun, game, effects)
@@ -73,7 +75,8 @@ func _ready() -> void:
 	get_tree().quit(1 if _bad else 0)
 
 
-## Takes a soldier through aiming, looking up and down, sprinting and a reload, and looks for an elbow that jumps.
+## Takes a soldier through aiming, looking up and down, sprinting and a reload, and looks for an elbow that jumps. Then
+## through a throw, and looks at the wrist while the grenade is held. The swing itself bends it further for a few frames.
 func _follow(gun: String, game: Match, effects: Effects) -> void:
 	var held := WeaponStats.from_table(gun)
 	var second := Armory.sidearm(gun)
@@ -93,7 +96,10 @@ func _follow(gun: String, game: Match, effects: Effects) -> void:
 	var was := []
 	var most := [0.0, 0.0]
 	var when := [0, 0]
-	for i in 600:
+	var bent := 0.0
+	var frames := 0
+	var frag := Armory.equipment("frag")
+	for i in 780:
 		var t := i / 60.0
 		st.aim_amount = smoothstep(1.5, 1.7, t) * (1 - smoothstep(5.0, 5.2, t))
 		st.pitch = sin((t - 2.0) * 2.5) * 1.1 if t > 2.0 and t < 4.5 else 0.0
@@ -101,9 +107,18 @@ func _follow(gun: String, game: Match, effects: Effects) -> void:
 		s.velocity = Vector3(0, 0, -6.5) if st.sprinting else Vector3.ZERO
 		st.reload_total = 2.0
 		st.reload_left = clampf(9.5 - t, 0, 2) if t > 7.5 else 0.0
+		if t >= 10.0 and t < 12.0 + frag.throw_s:
+			st.action = PlayerState.Act.COOK if t < 12.0 else PlayerState.Act.THROW
+			st.action_total = 4.0 if t < 12.0 else frag.throw_s
+			st.action_left = st.action_total - (t - (10.0 if t < 12.0 else 12.0))
+		else:
+			st.action = PlayerState.Act.NONE
 		v._process(1 / 60.0)
+		if t > 10.5 and t < 12.0:
+			bent += _bend(v._body.hands[0].basis, v._limbs[2][1].transform.basis.y, true).z
+			frames += 1
 		var now := [v._limbs[2][1].position, v._limbs[3][1].position]
-		if i > 60:
+		if i > 60 and t < 10.0:
 			for k in 2:
 				var far: float = now[k].distance_to(was[k])
 				if far > most[k]:
@@ -113,6 +128,9 @@ func _follow(gun: String, game: Match, effects: Effects) -> void:
 	var fine: bool = maxf(most[0], most[1]) < JUMP
 	_bad += int(not fine)
 	print("%s %-24s left elbow %.3f m in a frame at %.1f s, right %.3f at %.1f" % ["ok  " if fine else "FAIL", gun + " moving", most[0], when[0] / 60.0, most[1], when[1] / 60.0])
+	var straight := bent / frames < HOLDING or not Motions.on() or gun == "rpg7"
+	_bad += int(not straight)
+	print("%s %-24s left %4.0f on average" % ["ok  " if straight else "FAIL", gun + " grenade in hand", bent / frames])
 	v.free()
 	s.free()
 
@@ -123,8 +141,9 @@ func _bend(hand: Basis, along: Vector3, left: bool) -> Vector3:
 	return Vector3(rad_to_deg(asin(clampf(-arm.y, -1, 1))), rad_to_deg(asin(clampf(-arm.x if left else arm.x, -1, 1))), rad_to_deg(arm.angle_to(Vector3.BACK)))
 
 
-func _tell(what: String, second: bool, bends: Array) -> void:
+## second: whether either wrist fails if bent too far. right: whether the right one does.
+func _tell(what: String, second: bool, right: bool, bends: Array) -> void:
 	var worst := maxf(bends[0].z, bends[1].z)
-	var says := "ok  " if worst < LIMIT else "FAIL" if second else "bent"
+	var says := "ok  " if worst < LIMIT else "FAIL" if second or (right and bends[0].z >= LIMIT) else "bent"
 	_bad += int(says == "FAIL")
 	print("%s %-24s right %4.0f (%4.0f %4.0f)   left %4.0f (%4.0f %4.0f)" % [says, what, bends[0].z, bends[0].x, bends[0].y, bends[1].z, bends[1].x, bends[1].y])
