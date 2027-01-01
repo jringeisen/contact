@@ -1,6 +1,6 @@
 extends Node3D
 ## Closing Ground without a picture: the flight and the fall, what lies about, armor, the area, who wins, and cars.
-## Run: godot --headless --fixed-fps 60 --path . res://tests/royale.tscn [-- drop loot plates marks told wounded aid radio recall power area cars nav mates bots]
+## Run: godot --headless --fixed-fps 60 --path . res://tests/royale.tscn [-- drop loot plates marks told wounded aid odds radio recall power area cars nav mates bots]
 ## Each part can run by itself, and all but "bots" run when none is named. "bots" plays whole rounds between bots;
 ## SALTS says which, and tests/rounds.py plays many at once and sums them up. With PEOPLE=1 a bot plays as if it were a person, whom its squad goes along with.
 
@@ -93,7 +93,7 @@ func land(places: Array) -> void:
 func _ready() -> void:
 	var parts := Array(OS.get_cmdline_user_args())
 	if parts.is_empty():
-		parts = ["drop", "loot", "plates", "marks", "told", "wounded", "aid", "radio", "recall", "power", "area", "cars", "nav", "mates"]
+		parts = ["drop", "loot", "plates", "marks", "told", "wounded", "aid", "odds", "radio", "recall", "power", "area", "cars", "nav", "mates"]
 	level = Levels.make("island")
 	add_child(level)
 	await ticks(3)
@@ -750,6 +750,44 @@ func _recall() -> void:
 		t += 1
 	var near := game.soldiers[0].global_position.distance_to(game.soldiers[1].global_position)
 	check(near < 90.0, "whoever comes back lands near them (%.0f m)" % near)
+
+
+## A bot that sees more enemies than there are of its own pulls back; against one it stays and fights.
+func _odds() -> void:
+	while not level.walkable():
+		await ticks(5)
+	for foes: int in [3, 1]:
+		await start(9)
+		var r := game.royale
+		game.tick = int(r.off_land * 60) + 300
+		var bot := game.soldiers[3]
+		for o in game.soldiers:
+			o.state.move = PlayerState.Move.NORMAL
+			if o != bot and (o.state.team != 2 or o.state.id >= 6 + foes):
+				o.state.alive = false
+				o.global_position = Vector3(0, -50, 0)
+		var at := Vector3(-60.3, level.floor_at(Vector3(-60.3, 0, 26.4)) + .1, 26.4)
+		bot.spawn(at, 0)
+		bot.hold(0, WeaponStats.from_table("m4"), 30, 180)
+		var enemies := []
+		for k in foes:
+			var e := game.soldiers[6 + k]
+			var p := Vector3(-62.0 + k * 2.5, 0, -2.0)
+			p.y = level.floor_at(p) + .1
+			e.spawn(p, PI)
+			enemies.append(e)
+			game.brains[e] = Hand.new()
+		var brain := RoyaleBrain.new(bot, game, .5)
+		game.brains[bot] = brain
+		var went := false
+		for i in 60 * 6:
+			await ticks(1)
+			bot.state.health = 100.0
+			for e: Soldier in enemies:
+				e.state.health = 100.0
+			went = went or brain._back_to != Vector3.INF
+		var near: float = bot.global_position.distance_to(enemies[0].global_position)
+		check(went == (foes > 1), "against %d in sight it %s (now %.0f m off)" % [foes, "pulls back" if went else "fights on", near])
 
 
 ## The sweep, the supplies and the lamp.

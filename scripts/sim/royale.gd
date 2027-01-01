@@ -38,7 +38,7 @@ const CROWDED := 12  ## places for things near one without a name that make it w
 const NEXT_LANDING := 60.0  ## metres from there to the next such place
 const CHOOSERS := 2  ## bots that may choose where to go in one tick
 ## Seconds before an area starts to close, seconds it takes, radius after it, and what a second outside costs.
-const AREAS := [[85.0, 60.0, 250.0, 2.0], [50.0, 45.0, 140.0, 4.0], [40.0, 40.0, 70.0, 7.0], [30.0, 30.0, 28.0, 10.0], [20.0, 45.0, 0.0, 14.0]]
+const AREAS := [[85.0, 60.0, 250.0, 2.0], [35.0, 40.0, 170.0, 4.0], [30.0, 35.0, 100.0, 7.0], [30.0, 30.0, 28.0, 10.0], [20.0, 45.0, 0.0, 14.0]]
 const FIRST_RADIUS := 560.0
 const RARE := {"rpg7": .3, "m82": .4, "m249": .5}  ## how often next to other guns
 const NAMES := {"ammo": "Ammo", "armor": "Armor plate", "frag": "Frag grenades", "tag": "Tag"}

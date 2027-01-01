@@ -24,6 +24,10 @@ const POWERS := 90.0  ## metres it goes to a radio that does something else for 
 const CALL_FROM := 400.0  ## metres it goes to a radio
 const TAG_FROM := 180.0  ## and to a tag
 
+const TOO_CLOSE := 14.0  ## metres to an enemy from which turning to run is worse than fighting on
+const REMEMBERS := 6.0  ## seconds it counts on an enemy still being about after it saw them
+const TOGETHER := 50.0  ## metres within which those of its squad count as on its side in a fight
+
 const CALLS_EVERY := 12.0  ## seconds between the enemies that bots of one squad point out
 
 var want: Royale.Loot  ## going to get this
@@ -60,6 +64,11 @@ var _was_at := Vector3.ZERO
 var _held_up := 0.0  ## time without getting anywhere
 var _stray := 0.0  ## time left walking off in any direction, to get free
 
+var _met := {}  ## enemy -> the tick it last saw them
+var _back_to := Vector3.INF  ## where it is pulling back to
+var _back_time := 0.0  ## seconds it gives that at most
+var _odds_wait := 0.0
+
 
 func _init(p_me: Soldier, p_match: Match, p_skill: float) -> void:
 	super(p_me, p_match, p_skill)
@@ -86,6 +95,8 @@ func reset() -> void:
 	_called = null
 	_aid = null
 	_bait = null
+	_met.clear()
+	_back_to = Vector3.INF
 
 
 func hear(at: Vector3, from_team: int, reach := WeaponStats.HEARD_FROM) -> void:
@@ -125,6 +136,7 @@ func command(delta: float) -> PlayerCommand:
 				return _ride_along(delta)
 	_answer(delta)
 	_mind_wounded(delta)
+	_mind_odds(delta)
 	var c := super(delta)
 	_get_free(c, delta)
 	_tend(c, delta)
@@ -204,6 +216,65 @@ func _mind_wounded(delta: float) -> void:
 		_leave_things()
 		_told = Vector3.INF
 		_repath = 0.0
+
+
+## Pulls back from more enemies than there are of its own. Whoever gets away can come back for the wounded, or take a
+## tag to a radio; a squad that fights on to the last is simply gone. It counts only those it has seen.
+func _mind_odds(delta: float) -> void:
+	_back_time -= delta
+	if _back_to != Vector3.INF and (_back_time <= 0.0 or _fleeing or me.global_position.distance_to(_back_to) < 3.0):
+		_back_to = Vector3.INF
+		_repath = 0.0
+	_odds_wait -= delta
+	if _odds_wait > 0.0:
+		return
+	_odds_wait = .4
+	if _visible:
+		for s in game.soldiers:
+			if s.state.team != me.state.team and s.state.on_foot() and not s.state.wounded \
+					and (s == _target or s.global_position.distance_to(_target.global_position) < TOGETHER and can_see(s)):
+				_met[s] = game.tick
+	if _back_to != Vector3.INF or _fleeing or not _armed() or not (_visible or _lost_for < 1.5) or not _outnumbered():
+		return
+	if me.global_position.distance_to(_last_known) < TOO_CLOSE:
+		return
+	var at := _way_out()
+	if at == Vector3.INF:
+		_odds_wait = 2.0
+		return
+	_leave_things()
+	_back_to = at
+	_back_time = 12.0
+	_repath = _back_time
+	_go_to(at)
+
+
+func _outnumbered() -> bool:
+	var foes := 0
+	for s: Soldier in _met:
+		foes += int(game.tick - _met[s] < REMEMBERS * Royale.TICKS and s.state.alive and not s.state.wounded)
+	var own := 0
+	for s in game.soldiers:
+		own += int(s.state.team == me.state.team and s.state.on_foot() and not s.state.wounded and s.global_position.distance_to(me.global_position) < TOGETHER)
+	return foes > own
+
+
+## Somewhere away from the enemy and out of their sight that the area leaves alone for a while, or INF.
+func _way_out() -> Vector3:
+	var here := me.global_position
+	var away := ((here - _last_known) * Vector3(1, 0, 1)).normalized()
+	var space := me.get_world_3d().direct_space_state
+	for i in 10:  # the nearest first
+		var p := here + away.rotated(Vector3.UP, _rng.randf_range(-1.1, 1.1)) * (18.0 + i * 4.0)
+		p.y = game.level.floor_at(p)
+		if game.level.inland(p) < 4.0 or _royale.safe_by(p, game.tick) < 15.0:
+			continue
+		if space.intersect_ray(PhysicsRayQueryParameters3D.create(_last_known + Vector3.UP * 1.5, p + Vector3.UP * 1.5, Soldier.LAYER_WORLD)).is_empty():
+			continue
+		var at := NavigationServer3D.map_get_closest_point(me.get_world_3d().navigation_map, p)
+		if at.distance_to(p) < 2.0:
+			return at
+	return Vector3.INF
 
 
 ## An enemy in sight who can shoot back and is near, or a hit a moment ago.
@@ -546,6 +617,8 @@ func _leave_things() -> void:
 func _pressing() -> bool:
 	if _fleeing and _royale.safe_by(me.global_position, game.tick) < 25.0 and not me.weapon.unarmed():
 		return _path_i < _path.size()
+	if _back_to != Vector3.INF:
+		return _path_i < _path.size()
 	if _errand == Vector3.INF or _in_danger() or me.weapon.unarmed():
 		return false
 	# An enemy far off does not keep it from a squadmate who needs it.
@@ -711,6 +784,9 @@ func _choose_destination() -> void:
 		return  # in a moment
 	_chose = game.tick
 	_repath = _rng.randf_range(7.0, 12.0)
+	if _back_to != Vector3.INF and not _fleeing:
+		_go_to(_back_to)
+		return
 	if _aid:
 		_go_to(_aid.global_position)
 		_repath = 1.5
@@ -734,7 +810,7 @@ func _choose_destination() -> void:
 	if _flank != Vector3.INF and here.distance_to(_flank) < 3.0:
 		_flank = Vector3.INF
 		_lost_for = minf(_lost_for, 3.0)
-	if armed and _lost_for < 6.0 and here.distance_to(_last_known) < 80.0:
+	if armed and _lost_for < 6.0 and not _outnumbered() and here.distance_to(_last_known) < 80.0:
 		if not _flank_considered:
 			_flank_considered = true
 			if _rng.randf() < Tuning.rounds().bot_flank_chance:

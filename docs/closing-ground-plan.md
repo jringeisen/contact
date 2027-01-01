@@ -225,6 +225,31 @@ whoever is helped up made no clear difference in 12 to 24 rounds each, so they s
 **Not reached:** three squads at area 3. Squads of bots stay close together and fall together. Stage 3 by itself was only measured over
 10 rounds at a time.
 
+## After Stage 5: a fuller ending
+
+Bots never broke off a fight. Outnumbered, they shot on and then went after whoever they had lost sight of, so a squad was gone within
+seconds of its first loss. Now they pull back from more enemies than they are themselves, counting only those they have seen. Aim and
+damage are as they were. With that the second and third areas could start closing sooner, and they leave more room: 170 and 100 m, where
+it was 140 and 70. Middle values of 24 rounds (`closing-ground-ending.json`):
+
+| | Stage 5 | Now | Target |
+| --- | --- | --- | --- |
+| Round ends | 385 s | 410 s | 360 to 450 s |
+| First death, after the first landing | 66 s | 71 s | 40 s or more |
+| People left when area 1 has closed | 12 | 14 | 12 or more |
+| Squads left when area 3 has closed | 2 | 3 | 3 or more |
+| Rounds still going when area 3 has closed | 6 of 24 | 21 of 24 | most |
+| Rounds with three squads or more then | 0 of 24 | 12 of 24 | most |
+| Rounds still going after 407 s | 6 of 24 | 14 of 24 | |
+| Longest quiet stretch | 50 s | 47 s | under 60 s |
+| People called back in a round | 0.5 | 0.3 | |
+
+Area 3 closes 42 s earlier than in Stage 5, which is part of why more rounds see it; the row for 407 s compares the same moment. In 5 of 24
+rounds the quiet stretch was still over a minute, 120 s at worst. Calls end sooner too, as they stop when area 3 begins to close.
+
+Tried and left out, in 12 rounds each: calls until area 3 has closed, a last survivor who avoids even fights, and weakened squads that
+are not drawn to calls.
+
 ## Room left in messages
 
 The largest state message was 1,325 bytes before all this, and 1,351 after Stage 5. ENet splits at roughly 1,360 (worked out from its default of 1,392 less headers, not
