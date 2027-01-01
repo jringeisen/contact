@@ -206,11 +206,29 @@ beam had to be much brighter than planned before anyone would notice it. Looked 
 Tune `AREAS`, `loot_share` and the landings against the targets above. Expect Stages 2 and 3 to lengthen rounds by themselves, so this
 comes last. If the end is still quiet, close areas 2 and 3 sooner before anything else.
 
+**How it went:** middle values of 24 rounds of bots (48 before all), as `tests/rounds.py` gives them:
+
+| | Before all | Stage 1 | Stage 2 | Stage 4 | Stage 5 | Target |
+| --- | --- | --- | --- | --- | --- | --- |
+| Round ends | 325 s | 340 s | 334 s | 343 s | 385 s | 360 to 450 s |
+| First death, after the first landing | 22 s | 57 s | 55 s | 55 s | 66 s | 40 s or more |
+| People left when area 1 has closed | 7 | 13 | 14 | 12 | 12 | 12 or more |
+| Squads left when area 3 has closed | 2 | 2 | 2 | 2 | 2 | 3 or more |
+| Longest quiet stretch | 74 s | 60 s | 44 s | 47 s | 50 s | under 60 s |
+
+Only `area_pace` changed, from 1 to 1.2. It makes rounds longer and nothing else better: 6 of 24 were still going when area 3 had closed,
+where it was 12 of 24 at Stage 4, and in 8 of 24 the longest quiet stretch was over a minute (113 s at worst). Closing areas 2 and 3
+sooner was tried and taken back: 17 of 24 then saw area 3 close, but only because it closed 35 s earlier, and rounds ended at 318 s. Both
+together gave 351 s and 8 of 24, with a quiet stretch over a minute in 2. Quicker radios, a third plate and more health for
+whoever is helped up made no clear difference in 12 to 24 rounds each, so they stayed as they were.
+
+**Not reached:** three squads at area 3. Squads of bots stay close together and fall together. Stage 3 by itself was only measured over
+10 rounds at a time.
+
 ## Room left in messages
 
-The largest state message was 1,325 bytes. ENet splits at roughly 1,360 (worked out from its default of 1,392 less headers, not
-tested), which leaves about 35. Stages 1 to 4 need 2 for the squad's health; the rest are events, or values in bytes already
-sent. One more byte for each soldier (24) would only just fit.
+The largest state message was 1,325 bytes before all this, and 1,351 after Stage 5. ENet splits at roughly 1,360 (worked out from its default of 1,392 less headers, not
+tested), which leaves about 10. One more byte for each soldier (24) would no longer fit.
 
 ## Not known yet
 

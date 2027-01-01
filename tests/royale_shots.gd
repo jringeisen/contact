@@ -32,6 +32,9 @@ var brains := {}
 func frames(n: int) -> void:
 	for i in n:
 		RenderingServer.render_loop_enabled = i >= n - 5
+		if get_tree().paused:  # the window has lost the focus
+			get_tree().paused = false
+			game.menu.hide()
 		await get_tree().process_frame
 
 
@@ -185,6 +188,11 @@ func _ready() -> void:
 		game.input.pitch = 1.1
 		await frames(70)
 		await save("radio_back")
+		var over: Vector3 = r.returner(r.on_air[0], m.tick).origin
+		look(over + Vector3(22, -9, 26), over, 50)
+		await frames(3)
+		await save("radio_helicopter")
+		own()
 	if "powers" in only:
 		for s in m.soldiers:
 			s.state.move = PlayerState.Move.NORMAL
@@ -232,8 +240,6 @@ func _ready() -> void:
 		for k in 3:
 			look([Vector3(250, 30, -10), Vector3(300, 14, 10), Vector3(262, 24, -90)][k], game.level.lamp, 60)
 			await frames(40)
-			get_tree().paused = false
-			game.menu.hide()
 			await frames(8)
 			await save("powers_lamp%d" % k)
 		own()

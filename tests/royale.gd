@@ -1119,7 +1119,7 @@ func _bots() -> void:
 					still[s] = [s.global_position, 0]
 				if not armed_at.has(s) and not s.weapon.unarmed():
 					armed_at[s] = game.tick - landed[s]
-				if s.global_position.distance_to(still[s][0]) > 2.0:
+				if s.global_position.distance_to(still[s][0]) > 2.0 or s.state.wounded:  # who may lie and wait for help
 					still[s] = [s.global_position, 0]
 				still[s][1] += 1
 				if still[s][1] == 60 * 25:

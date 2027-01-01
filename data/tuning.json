@@ -175,7 +175,7 @@
   "lamp_s": 45.0,
   "mark_s": 8.0,
   "mark_wait_s": 1.0,
-  "area_pace": 1.0,
+  "area_pace": 1.2,
   "area_hurt": 1.0,
   "loot_share": 0.85,
   "car_top_mps": 23.0,
