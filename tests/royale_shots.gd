@@ -216,13 +216,13 @@ func _ready() -> void:
 				game.input.pitch = -.15
 				await frames(30)
 				await save("outdoors_%d_q%d" % [i, Settings.quality])
-	if "marks" in only:  # what the squad points out, and plates: none on and two carried
+	if "marks" in only:  # what the squad points out, and two spare plates
 		on_ground(p, town)
 		for i in range(1, 3):
 			on_ground(m.soldiers[i], town + Vector3(i * 3.0 - 4.5, 0, -7), PI)
 		m.soldiers[1].state.health = 40.0
 		p.hold(0, WeaponStats.from_table("m4"), 30, 60)
-		p.state.armor = 0.0
+		p.state.armor = 100.0
 		p.state.plates = 2
 		var thing: Royale.Loot = r.near(town, 9.0)[0]
 		var all := [[p, "place", town + Vector3(-9, 0, -26), -1], [m.soldiers[1], "enemy", town + Vector3(5, 1, -18), -1], [m.soldiers[2], "thing", thing.at, thing.id]]

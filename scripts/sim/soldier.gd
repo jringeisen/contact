@@ -760,9 +760,9 @@ func _keeps_hold(cmd: PlayerCommand) -> bool:
 	return cmd.flash if state.flash_held else cmd.special
 
 
-## Whether there is a plate to fit, and room for most of it.
+## Whether there is a plate to fit by hand, and room for most of it. In Closing Ground they go on by themselves.
 func can_fit() -> bool:
-	return state.plates > 0 and state.armor <= Royale.MOST_ARMOR - Royale.PLATE * .5
+	return game.royale == null and state.plates > 0 and Royale.has_room(state)
 
 
 func _begin(act: PlayerState.Act, time: float) -> void:

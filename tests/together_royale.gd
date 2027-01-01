@@ -92,7 +92,7 @@ func host() -> void:
 	theirs.ends = m.tick + 300
 	r.point_out(theirs)
 	await hear("saw_marks")
-	check(await until(func() -> bool: return her.state.armor == 50.0, 5) and her.state.plates == 0, "they fit a plate")
+	check(await until(func() -> bool: return her.state.armor == 50.0, 5) and her.state.plates == 0, "their spare plate goes on")
 	say("plated")
 	await hear("saw_plate")
 	place(foe, Vector3(-120, game.level.floor_at(Vector3(-120, 0, 60)) + .05, 60), 0)  # out of the way of the car
@@ -235,7 +235,6 @@ func join(args: PackedStringArray) -> void:
 	for bad: Array in [["mark", 99, "place", Vector3.ZERO, 0, 9], ["mark", 1, "tank", Vector3.ZERO, 0, 9], ["mark", 1, "place", Vector3.INF, 0, 9], ["mark", 1, "place"]]:
 		check(not s._valid_event(bad), "a damaged mark is dropped")
 	say("saw_marks")
-	tap(KEY_T)
 	await hear("plated")
 	check(await until(func() -> bool: return me.state.armor == 50.0 and me.state.plates == 0, 3), "has the plate on")
 	say("saw_plate")

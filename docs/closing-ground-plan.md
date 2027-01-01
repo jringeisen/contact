@@ -67,12 +67,13 @@ These are bots. They show pace and balance, not fun, and people may play quite d
 
 **Rules**
 - Bot squads weigh other squads' landing places by distance, not only within 60 m. Jumping beside someone stays possible.
-- Plates are carried, two at most, and fitted with T in 1.1 s. This is what operations do already (`Act.PLATE`, `state.plates`).
+- Plates go on by themselves, as the owner wants it; fitting them with T was built first. Two are carried at most as spares, and one goes
+  on when there is room and nobody has hit them for 3 s.
   Two fitted and two carried is the most. The fallen leave what they carried.
 - A new key, `mark`, marks what is looked at: a place, an enemy or a thing. The squad sees it in the world and on the big map for
   8 s. An enemy's mark stays where they were. One mark each, and 1 s between marks.
 
-**Starting numbers:** `plates_most` 2, `mark_s` 8, `mark_wait_s` 1, `land_apart_m` 180. The reach is a constant, `MARK_REACH` 800 m, since
+**Starting numbers:** `plates_most` 2, `plate_wait_s` 3, `mark_s` 8, `mark_wait_s` 1, `land_apart_m` 180. The reach is a constant, `MARK_REACH` 800 m, since
 tuning allows 200 at most and a place has to be markable from the helicopter.
 
 **Files:** `royale.gd` (`wants`, `_collect`, `fell`), `royale_brain.gd`, `royale_hud.gd`, `big_map.gd`, `key_bindings.gd`,
@@ -81,13 +82,13 @@ tuning allows 200 at most and a place has to be markable from the helicopter.
 **Online:** `mark` takes one of the two bits left in `MORE`. The host works out what was looked at and tells only the squad.
 `state.plates` is in `Soldier.save` already.
 
-**Bots:** fit plates when nobody is in sight, in cover if they can. They go to a marked place, look towards a marked enemy, and leave a
+**Bots:** go to a marked place, look towards a marked enemy, and leave a
 marked thing to whoever marked it.
 
 **Also fix here:** on a computer that joined, the bars of one's squadmates are always full, because only one's own health is sent
 (`Wire.pack_match`, `RoyaleHud._squad`). Two bytes for the two others put that right, and Stage 2 needs them.
 
-**Risk:** low. Fitting by hand makes the first fights deadlier for whoever forgets, so the HUD has to say so.
+**Risk:** low. Spares that go on by themselves make whoever gets away from a fight hard to finish, so `plate_wait_s` must not get short.
 
 **How it went:** spreading the landing places alone changed next to nothing. Squads landed apart and then all walked to the town, where
 most things lie: three in four early kills were there. Things to find outdoors, and bots that search round their own landing place first,
@@ -95,17 +96,17 @@ made the difference. Middle values of 24 rounds after (`closing-ground-stage-1.j
 
 | | Before | After |
 | --- | --- | --- |
-| Round ends | 325 s | 336 s |
-| First death, after the first landing | 22 s | 52 s |
-| People left when area 1 has closed | 7 | 12 |
+| Round ends | 325 s | 340 s |
+| First death, after the first landing | 22 s | 57 s |
+| People left when area 1 has closed | 7 | 13 |
 | Squads left when area 1 has closed | 3 | 6 |
 | Squads left when area 2 has closed | 2 | 3 |
 | Squads left when area 3 has closed | 2 | 2 |
-| Longest quiet stretch | 74 s | 46 s |
-| Deaths by the area | 1% | 2% |
-| Largest message to a player | 1,325 bytes | 1,336 bytes |
+| Longest quiet stretch | 74 s | 60 s |
+| Deaths by the area | 1% | 1% |
+| Largest message to a player | 1,325 bytes | 1,340 bytes |
 
-Still short of the targets: how long a round lasts, and squads left at area 3.
+Still short of the targets: how long a round lasts, and squads left at area 3. The quiet stretch is right at its limit.
 
 ## Stage 2: wounded, not out
 

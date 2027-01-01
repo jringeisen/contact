@@ -456,10 +456,23 @@ func wants(s: Soldier, l: Loot) -> bool:
 					return true
 			return false
 		"armor":
-			return st.plates < int(Tuning.royale().plates_most)
+			return has_room(st) or st.plates < int(Tuning.royale().plates_most)
 		"frag":
 			return st.grenades < MOST_FRAGS
 	return false
+
+
+## Whether most of another plate would fit on.
+static func has_room(st: PlayerState) -> bool:
+	return st.armor <= MOST_ARMOR - PLATE * .5
+
+
+## A plate that is carried goes on by itself once nobody has hit them for a while. It leaves the hands free, and the
+## wait keeps it from making someone tougher in the middle of a fight.
+func _fit_spare(st: PlayerState) -> void:
+	if st.plates > 0 and has_room(st) and st.since_damage > float(Tuning.royale().plate_wait_s):
+		st.plates -= 1
+		st.armor = minf(MOST_ARMOR, st.armor + PLATE)
 
 
 func _collect(s: Soldier, l: Loot) -> void:
@@ -474,7 +487,10 @@ func _collect(s: Soldier, l: Loot) -> void:
 				else:
 					st.stowed_reserve = maxi(st.stowed_reserve, mini(g.reserve, st.stowed_reserve + g.magazine * 2))
 		"armor":
-			st.plates += 1  # fitted by hand, see Soldier.can_fit
+			if has_room(st):
+				st.armor = minf(MOST_ARMOR, st.armor + PLATE)
+			else:
+				st.plates += 1
 		"frag":
 			st.grenades = mini(MOST_FRAGS, st.grenades + 2)
 	collected.emit(s, l.kind)
@@ -556,6 +572,8 @@ func step(delta: float) -> void:
 		c.step(delta)
 	if game.tick % 6 == 0:
 		for s in game.soldiers:
+			if s.state.alive:
+				_fit_spare(s.state)
 			if s.state.alive and s.state.move in [PlayerState.Move.NORMAL, PlayerState.Move.SLIDE]:
 				for l in near(s.global_position, TOUCH):
 					if l.kind != "gun" and wants(s, l):

@@ -7,6 +7,8 @@ const AMBER := Color(1.0, .62, .28)
 const STEEL := Color(.45, .72, 1.0)
 const EDGE := 56.0
 
+var _spares := 0  ## plates carried and armor worn when last drawn, to hear one go on
+var _armor_was := 0.0
 var hud: Hud
 var game: Match
 var royale: Royale
@@ -38,9 +40,7 @@ func setup(p_hud: Hud, p_view: FirstPersonView, p_map: Minimap) -> void:
 	royale.collected.connect(func(s: Soldier, what: String) -> void:
 		if s == soldier:
 			hud.award(Royale.NAMES[what], 0)
-			Sfx.play_ui({"ammo": "shell_in", "armor": "switch", "frag": "pin"}[what], -8)
-			if what == "armor" and soldier.state.armor <= 0.0:
-				hud.notice("%s fits the plate. Stand where nobody sees you" % KeyBindings.key("plate")))
+			Sfx.play_ui({"ammo": "shell_in", "armor": "switch", "frag": "pin"}[what], -8))
 	royale.marked.connect(func(m: Royale.Mark) -> void:
 		if m.by.state.team == soldier.state.team:
 			Sfx.play_ui("radio", -16))
@@ -231,9 +231,12 @@ func _armor(st: PlayerState) -> void:
 		draw_rect(Rect2(at + Vector2(i * 112, 0), Vector2(108, 6)), Hud.SHADE)
 		draw_rect(Rect2(at + Vector2(i * 112, 0), Vector2(108 * share, 6)), STEEL)
 	if st.plates > 0:  # those still carried, beside the health
-		var held := "%d plate%s" % [st.plates, "" if st.plates == 1 else "s"]
-		var ready := soldier.can_fit()
-		_on(Vector2(EDGE + 220, size.y - 74), "%s   %s" % [KeyBindings.key("plate"), held] if ready else held, 18, STEEL if ready else Color(Hud.INK, .6), HORIZONTAL_ALIGNMENT_RIGHT)
+		var held := "%d spare plate%s" % [st.plates, "" if st.plates == 1 else "s"]
+		_on(Vector2(EDGE + 220, size.y - 74), held, 18, Color(Hud.INK, .7), HORIZONTAL_ALIGNMENT_RIGHT)
+	if st.plates < _spares and st.armor > _armor_was:
+		Sfx.play_ui("switch", -8)  # one of them has gone on
+	_spares = st.plates
+	_armor_was = st.armor
 
 
 ## A key in a box, and what it does.

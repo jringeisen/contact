@@ -202,7 +202,7 @@ func _loot() -> void:
 	lay.call("armor", "", here)
 	lay.call("frag", "", here)
 	await ticks(12)
-	check(s.state.reserve == 71 and s.state.plates == 1 and s.state.armor == 0.0 and s.state.grenades == 2, "ammo, plates and grenades are taken by walking over them %s" % [[s.state.reserve, s.state.plates, s.state.grenades]])
+	check(s.state.reserve == 71 and s.state.plates == 0 and s.state.armor == 50.0 and s.state.grenades == 2, "ammo, plates and grenades are taken by walking over them %s" % [[s.state.reserve, s.state.armor, s.state.grenades]])
 	s.state.plates = 0
 	s.state.armor = 100.0
 	var foe := game.soldiers[3]
@@ -239,30 +239,27 @@ func _plates() -> void:
 		l.kind = "armor"
 		r.put(l, here)
 	var lying := func() -> int: return r.near(s.global_position, 2.5).filter(func(l: Royale.Loot) -> bool: return l.kind == "armor").size()
-	hand.c.plate = true
-	await ticks(3)
-	check(s.state.action == PlayerState.Act.NONE, "nothing to fit without a plate")
-	for i in 3:
+	for i in 5:
 		lay.call()
-	await ticks(20)
-	check(s.state.plates == 2 and lying.call() == 1 and s.state.armor == 0.0, "two are carried at most, the third stays, and none fits itself")
+	await ticks(40)
+	check(s.state.armor == 100.0 and s.state.plates == 2 and lying.call() == 1, "two go straight on, two are carried, and the fifth stays (%s, %d, %d)" % [s.state.armor, s.state.plates, lying.call()])
+	r.take(r.near(s.global_position, 2.5).filter(func(l: Royale.Loot) -> bool: return l.kind == "armor")[0], s)
+	game.apply_damage(s, game.soldiers[3], 50, false)
+	await ticks(60 * 2)
+	check(s.state.armor == 50.0 and s.state.plates == 2, "no spare goes on in the middle of a fight (%s)" % s.state.armor)
+	game.apply_damage(s, game.soldiers[3], 10, false)
+	await ticks(60 * 2)
+	check(s.state.armor == 40.0 and s.state.plates == 2, "and each hit starts the wait again (%s)" % s.state.armor)
 	hand.c.plate = true
 	await ticks(3)
-	check(s.state.action == PlayerState.Act.PLATE, "T begins to fit one")
-	hand.c.fire = true
-	await ticks(20)
-	check(s.state.ammo == 30 and s.state.armor == 0.0, "which takes a moment, without firing")
-	hand.c.fire = false
-	await ticks(60)
-	check(s.state.armor == 50.0, "then it is on")
-	await ticks(12)
-	check(s.state.plates == 2 and lying.call() == 0, "and there is room to carry another")
-	hand.c.plate = true
-	await ticks(90)
-	check(s.state.armor == 100.0 and s.state.plates == 1, "a second can be fitted")
-	hand.c.plate = true
-	await ticks(90)
-	check(s.state.armor == 100.0 and s.state.plates == 1, "but not a third")
+	check(s.state.action == PlayerState.Act.NONE, "T does nothing here")
+	s.state.ammo = 30
+	for i in 75:
+		hand.c.fire = i > 30
+		await ticks(1)
+	check(s.state.armor == 90.0 and s.state.plates == 1 and s.state.ammo < 30, "then one goes on by itself, while firing (%s, %d, %d)" % [s.state.armor, s.state.plates, s.state.ammo])
+	await ticks(30)
+	check(s.state.plates == 1, "the other waits until there is room for it")
 	game.apply_damage(s, game.soldiers[3], 500, false)
 	await ticks(3)
 	check(lying.call() == 1, "whoever falls leaves the one still carried; those fitted are shot through (%d)" % lying.call())
@@ -270,12 +267,13 @@ func _plates() -> void:
 	var bot := game.soldiers[1]
 	bot.hold(0, WeaponStats.from_table("m4"), 30, 60)
 	bot.state.plates = 2
+	bot.state.armor = 0.0
 	for o in game.soldiers:
 		if o.state.team != 0:
 			o.spawn(Vector3(140 + o.state.id * 2, level.floor_at(Vector3(140 + o.state.id * 2, 0, 90)) + .05, 90), 0)
 	game.brains[bot] = RoyaleBrain.new(bot, game, .5)
-	await ticks(60 * 8)
-	check(bot.state.armor == 100.0 and bot.state.plates == 0, "a bot fits its own (%s, %d left)" % [bot.state.armor, bot.state.plates])
+	await ticks(60)
+	check(bot.state.armor == 100.0 and bot.state.plates == 0, "a bot's go on too (%s, %d left)" % [bot.state.armor, bot.state.plates])
 
 
 ## What people point out, and who hears of it.

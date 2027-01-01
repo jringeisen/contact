@@ -99,7 +99,6 @@ func command(delta: float) -> PlayerCommand:
 	_answer(delta)
 	var c := super(delta)
 	_get_free(c, delta)
-	_fit_plate(c)
 	_call_out(c)
 	return c
 
@@ -137,13 +136,6 @@ func _answer(delta: float) -> void:
 			if want and want.id == last.loot:
 				want = null
 				_repath = 0.0
-
-
-## Fits a plate once nobody has been about for a moment, or behind cover.
-func _fit_plate(c: PlayerCommand) -> void:
-	if me.can_fit() and not me.state.busy() and not me.state.reloading() and not c.reload and not _visible and _lost_for > (1.0 if _cover else 3.0) \
-			and me.state.since_damage > 1.0 and c.slot == me.state.slot:
-		c.plate = true
 
 
 ## Points out an enemy it has just made out, if a person in its squad is there to be told. Not each of them every time.

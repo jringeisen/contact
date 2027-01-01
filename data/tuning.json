@@ -157,6 +157,7 @@
   "chute_turn": 14.0,
   "land_apart_m": 180.0,
   "plates_most": 2,
+  "plate_wait_s": 3.0,
   "mark_s": 8.0,
   "mark_wait_s": 1.0,
   "area_pace": 1.0,
