@@ -2,7 +2,7 @@ extends Node3D
 ## How far each wrist is bent, for every gun and way of holding it: a soldier's as others see it, and the player's own.
 ## Run: godot --headless --path . res://tests/wrists.tscn -- [gun ...]
 ## Each wrist is in degrees: altogether, then sideways (towards the little finger is positive) and back (towards the palm is positive).
-## A pistol that bends one too far fails, and so does any gun but the launcher whose right wrist does when a soldier stands and aims.
+## A pistol that bends one too far fails, and so does any gun but the launcher whose right wrist does when a soldier stands and aims, or in the player's own view.
 ## The rest are only told of as "bent": one hold has to do for every pose, so sprinting or lying down some wrists still are.
 ## Without models/motions.res the arms are laid out more plainly and nothing fails for being bent.
 
@@ -29,7 +29,7 @@ func _ready() -> void:
 		var held := WeaponStats.from_table(gun)
 		var second := Armory.sidearm(gun)
 		for own: bool in [false, true]:
-			for pose: String in (["hip", "aim"] if own else POSES):
+			for pose: String in (["hip", "aim", "prone", "prone_aim"] if own else POSES):
 				var s := Soldier.new()
 				s.setup(game, 0, "Voss", 0, not own, WeaponStats.from_table("m4") if second else held, held if second else WeaponStats.from_table("glock"))
 				add_child(s)
@@ -67,7 +67,7 @@ func _ready() -> void:
 						hand = v._body.hands[0 if left else 1]
 						along = v._limbs[2 if left else 3][1].transform.basis.y
 					bends.append(_bend(hand.basis, along, left))
-				_tell("%s %s %s" % [gun, "own" if own else "seen", pose], second and gun != "rpg7" and Motions.on(), pose == "aim" and not own and gun != "rpg7" and Motions.on(), bends)
+				_tell("%s %s %s" % [gun, "own" if own else "seen", pose], second and gun != "rpg7" and Motions.on(), (own or pose == "aim") and gun != "rpg7" and Motions.on(), bends)
 				v.free()
 				s.free()
 		_follow(gun, game, effects)
