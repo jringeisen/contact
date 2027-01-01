@@ -208,6 +208,17 @@ func host() -> void:
 	var fell_to: Vector3 = await hear("back_down", 40)
 	check(her.global_position.distance_to(fell_to) < .2, "and both agree where they came down (%.2f m apart)" % her.global_position.distance_to(fell_to))
 	me.state.health = 100.0
+	# What else the radios do.
+	var all_three := []
+	for kind: String in ["sweep", "supply", "lamp"]:
+		r._call(r.radios.filter(func(o: Royale.Radio) -> bool: return o.kind == kind)[0], me)
+		all_three.append([r.on_air[-1].radio.id, r.on_air[-1].tick, r.on_air[-1].over])
+	say("powers", [all_three, r.foreseen(0, m.tick)])
+	check(await until(func() -> bool: return r.on_air[-2].out == 1, 40), "the supplies are down")
+	var lie := r.near(r.on_air[-2].over, 4.0).map(func(l: Royale.Loot) -> Array: return [l.id, l.kind, l.gun])
+	lie.sort()
+	say("supplies", lie)
+	await hear("saw_powers", 20)
 	put_down(her, foe)
 	for o in m.soldiers:
 		if o.state.team != 0 and o.state.alive:
@@ -392,6 +403,18 @@ func join(args: PackedStringArray) -> void:
 	check(r.corrections - before <= 4, "the host corrected %d times on the way" % (r.corrections - before))
 	await wait(.5)
 	say("back_down", me.global_position)
+	var powers: Array = await hear("powers", 20)
+	await until(func() -> bool: return told.size() == 4, 3)
+	check(told.slice(1).map(func(c: Royale.Call) -> Array: return [c.radio.id, c.tick, c.over]) == powers[0], "hears of the radar, the supplies and the lamp")
+	check(ro.foreseen(0, r.tick) == powers[1] and not powers[1].is_empty(), "sees the same area after the next")
+	check(ro.sweeping(0, r.tick) != Vector3.INF, "has the radar too")
+	var lie: Array = await hear("supplies", 45)
+	var mine := func() -> Array:
+		var there := ro.near(told[2].over, 4.0).map(func(l: Royale.Loot) -> Array: return [l.id, l.kind, l.gun])
+		there.sort()
+		return there
+	check(await until(func() -> bool: return mine.call() == lie, 3) and lie.size() >= 7, "finds the same %d things where they came down" % lie.size())
+	say("saw_powers")
 	check(await until(func() -> bool: return not me.state.alive, 8), "dies for good")
 	await wait(3.5)
 	check(await until(func() -> bool: return r.over, 10) and ro.places.get(0) == 1, "and still wins with them")

@@ -198,6 +198,9 @@ computer knows the areas already. `Support` has the sweep, and `Royale.put` lays
 
 **Risk:** the falling crate is not to be solid. The lamp's beam has to be looked at for frame rate, and with OpenGL.
 
+**How it went:** all three are more kinds of the radio from Stage 3, with the same event, so joiners needed nothing new. In daylight the
+beam had to be much brighter than planned before anyone would notice it. Looked at with OpenGL too.
+
 ## Stage 5: pace and ending
 
 Tune `AREAS`, `loot_share` and the landings against the targets above. Expect Stages 2 and 3 to lengthen rounds by themselves, so this

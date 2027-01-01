@@ -20,6 +20,7 @@ const WAITERS := .25  ## share of bots that leave someone wounded lying there, t
 const FINISHES := 14.0  ## metres from which a bot shoots someone wounded. From further off it has to come over, which leaves their squad some time.
 
 const LURES := 250.0  ## metres from which a call by radio draws other squads, one in three
+const POWERS := 90.0  ## metres it goes to a radio that does something else for its squad
 const CALL_FROM := 400.0  ## metres it goes to a radio
 const TAG_FROM := 180.0  ## and to a tag
 
@@ -248,6 +249,16 @@ func _radio() -> Royale.Radio:
 	return best
 
 
+## A radio close by that does something else for its squad, or null. People are left to use them as they like.
+func _power() -> Royale.Radio:
+	if _person():
+		return null
+	for r in _royale.radios:
+		if r.kind != "back" and not r.used and _royale.would_do(r, me) and r.at.distance_to(me.global_position) < POWERS and _royale.safe_by(r.at, game.tick + 20.0 * Royale.TICKS) > 10.0:
+			return r
+	return null
+
+
 ## A tag of its squad's that lies about, with nobody after it.
 func _tag() -> Royale.Loot:
 	if not _royale.may_call():
@@ -265,7 +276,12 @@ func _tag() -> Royale.Loot:
 ## Where another squad has just called from, if this one is drawn there.
 func _drawn_to() -> Vector3:
 	for c in _royale.on_air:
-		if c.by.state.team != me.state.team and game.tick < c.tick + 32.0 * Royale.TICKS and hash([game.salt, c.tick, me.state.team]) % 3 == 0 \
+		var own := c.by.state.team == me.state.team
+		if c.radio.kind == "supply":  # worth it for anyone, half of them
+			if (own or hash([game.salt, c.tick, me.state.team]) % 2 == 0) and game.tick < c.tick + 45.0 * Royale.TICKS \
+					and c.over.distance_to(me.global_position) < LURES and _royale.safe_by(c.over, game.tick) > 15.0:
+				return c.over
+		elif not own and game.tick < c.tick + 32.0 * Royale.TICKS and hash([game.salt, c.tick, me.state.team]) % 3 == 0 \
 				and c.radio.at.distance_to(me.global_position) < LURES and _royale.safe_by(c.radio.at, game.tick) > 20.0:
 			return c.radio.at
 	return Vector3.INF
@@ -760,6 +776,25 @@ func _choose_destination() -> void:
 		_go_to(_around(lure, 6.0, 14.0))
 		_repath = 5.0
 		return
+	var power := _power() if armed else null
+	if power:
+		heading = power.at
+		_repath = 3.0
+		if here.distance_to(power.at) > 1.6:
+			_go_to(power.at)
+		return
+	var radar := _royale.sweeping(me.state.team, game.tick)
+	if radar != Vector3.INF and armed:  # at the nearest of those it shows
+		var foe: Soldier
+		for s in game.soldiers:
+			if s.state.team != me.state.team and s.state.on_foot() and s.global_position.distance_to(radar) < float(Tuning.royale().sweep_m) \
+					and (foe == null or s.global_position.distance_to(here) < foe.global_position.distance_to(here)):
+				foe = s
+		if foe:
+			heading = foe.global_position
+			_go_to(heading)
+			_repath = 3.0
+			return
 	# Leads: on through the island, towards where the area is going, by way of places with things.
 	if heading != Vector3.INF and here.distance_to(heading) < 6.0:
 		heading = Vector3.INF
@@ -854,7 +889,9 @@ func _around(at: Vector3, least: float, most: float) -> Vector3:
 
 ## Somewhere in the next area, no further in than needed at first.
 func _safe_place() -> Vector3:
-	var next := _royale.next_area(game.tick)
+	var next := _royale.foreseen(me.state.team, game.tick)  # further in at once, if it knows where
+	if next.is_empty():
+		next = _royale.next_area(game.tick)
 	var middle: Vector3 = next[0]
 	var here := me.global_position
 	var line := (here - middle) * Vector3(1, 0, 1)

@@ -24,6 +24,9 @@ var _dropped := []  ## canopies let go: [node, age, drift]
 var _things := {}  ## loot id -> node
 var _wait := 0.0
 var _lamps := []  ## the light on each of `royale.radios`
+var _crates := {}  ## Call -> [the crate, its parachute or null]
+var _beams := Node3D.new()  ## of the lighthouse
+var _beams_shown := 0  ## pictures in which they are drawn whether or not it is lit, see rehearse
 var _returners := {}  ## Call -> the helicopter that brings people back
 var _wall := MeshInstance3D.new()
 var _wall_look := ShaderMaterial.new()
@@ -70,7 +73,7 @@ func setup(m: Match, p: Soldier, v: FirstPersonView, e: Effects) -> void:
 
 
 func _ready() -> void:
-	_models = {"ammo": FieldModels.thing("ammo"), "armor": FieldModels.thing("armor"), "frag": FieldModels.thing("frag"), "tag": FieldModels.thing("tag"), "transport": FieldModels.transport()}
+	_models = {"ammo": FieldModels.thing("ammo"), "armor": FieldModels.thing("armor"), "frag": FieldModels.thing("frag"), "tag": FieldModels.thing("tag"), "crate": FieldModels.thing("crate"), "transport": FieldModels.transport()}
 	for i in Royale.FLYERS:
 		var n: Node3D = _models.transport.duplicate()
 		add_child(n)
@@ -85,6 +88,7 @@ func _ready() -> void:
 	game.impact.connect(func(h: Impact) -> void: cars[h.car].crash(h))
 	for r in royale.radios:
 		_stand(r)
+	_make_beams()
 	royale.called.connect(func(c: Royale.Call) -> void:
 		Sfx.play_at("radio", c.radio.at + Vector3.UP, 4, 120))
 	game.car_back.connect(func(c: Car) -> void: cars[c.id].mend())
@@ -125,6 +129,7 @@ func rehearse(at: Vector3, right: Vector3) -> void:
 		effects.crash(at, Vector3.UP, kind, 1.0, right)
 	effects.glass(at, Vector3.UP, 4)
 	effects.engine_smoke(at, true)
+	_beams_shown = 12
 
 
 func _exit_tree() -> void:
@@ -156,6 +161,8 @@ func _process(delta: float) -> void:
 	var now := game.now() + Engine.get_physics_interpolation_fraction() - 1.0
 	_fly(now, delta)
 	_bring_back(now, delta)
+	_bring_supplies(now)
+	_turn_lamp(now)
 	_blink()
 	_open_canopies(delta)
 	_wait -= delta
@@ -208,6 +215,64 @@ func _bring_back(now: float, delta: float) -> void:
 		n.global_transform = royale.returner(c, now)
 		n.get_node("rotor").rotation.y += delta * 31.0
 		n.get_node("tail_rotor").rotation.x += delta * 60.0
+
+
+## A crate under a parachute, which everyone can see come down.
+func _bring_supplies(now: float) -> void:
+	for c in royale.on_air:
+		if c.radio.kind == "supply" and not _crates.has(c):
+			var n: Node3D = _models.crate.duplicate()
+			add_child(n)
+			Materials.light(n)
+			var cloth := FieldModels.canopy(Color(.86, .45, .12), Color(.90, .88, .80))
+			add_child(cloth)
+			_crates[c] = [n, cloth]
+			Sfx.play_at("canopy", royale.supply_at(c, now), 4, 150)
+	for c: Royale.Call in _crates.keys():
+		var row: Array = _crates[c]
+		if not royale.on_air.has(c):
+			row[0].queue_free()
+			_crates.erase(c)
+			continue
+		row[0].global_position = royale.supply_at(c, now)
+		if row[1] and now >= royale.supply_down(c):
+			_dropped.append([row[1], 0.0, Vector3(1.2, 0, 1.6)])
+			row[1] = null
+			Sfx.play_at("crash_crate", c.over, 0, 70)
+		elif row[1]:
+			row[1].global_position = royale.supply_at(c, now) + Vector3.DOWN * .6
+
+
+func _make_beams() -> void:
+	add_child(_beams)
+	_beams.visible = false
+	if game.level.lamp == Vector3.INF:
+		return
+	var cone := CylinderMesh.new()
+	cone.top_radius = .7
+	cone.bottom_radius = 17.0
+	cone.height = 320.0
+	cone.radial_segments = 40
+	cone.rings = 1
+	cone.cap_top = false
+	cone.cap_bottom = false
+	var look := ShaderMaterial.new()
+	look.shader = preload("res://scripts/view/beam.gdshader")
+	for side: float in [1.0, -1.0]:
+		var n := MeshInstance3D.new()
+		n.mesh = cone
+		n.material_override = look
+		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		n.transform = Transform3D(Basis(Vector3.RIGHT, side * (PI / 2 - .03)), Vector3(0, -4.8, -side * 160.0))
+		_beams.add_child(n)
+	_beams.global_position = game.level.lamp
+
+
+func _turn_lamp(now: float) -> void:
+	var lit := royale.on_air.any(func(c: Royale.Call) -> bool: return c.radio.kind == "lamp" and now < c.tick + float(Tuning.royale().lamp_s) * Royale.TICKS)
+	_beams_shown -= 1
+	_beams.visible = lit or _beams_shown > 0
+	_beams.rotation.y = fmod(now / Royale.TICKS / 7.0, 1.0) * TAU
 
 
 func _stand(r: Royale.Radio) -> void:

@@ -237,6 +237,13 @@ static func thing(kind: String) -> Node3D:
 			_bar(root, dark, [Vector3(-.05, .006, -.10), Vector3(-.075, .006, 0), Vector3(-.02, .008, .06), Vector3(.05, .006, .02), Vector3(.045, .006, -.09), Vector3(-.05, .006, -.10)], .0022)
 			for i in 2:
 				Parts.add(root, Parts.block(Vector3(.03, .003, .052), .001), tin, Vector3(-.02 + .035 * i, .006 + .003 * i, .085)).rotation.y = .3 - .8 * i
+		"crate":  # what comes down by parachute
+			var wood := AirModels._coat(Color(.36, .30, .19))
+			Parts.add(root, Parts.block(Vector3(.95, .62, .70), .015), wood, Vector3(0, .36, 0))
+			for x: float in [-.3, .3]:
+				Parts.add(root, Parts.block(Vector3(.09, .66, .74), .006), dark, Vector3(x, .36, 0))
+				Parts.add(root, Parts.block(Vector3(.10, .06, .74), .006), wood, Vector3(x, .03, 0))
+			Parts.add(root, Parts.block(Vector3(.30, .20, .72), .004), AirModels._coat(Color(.80, .42, .12)), Vector3(0, .40, 0))
 		"radio":  # a set on a crate, with a tall aerial
 			var wood := AirModels._coat(Color(.34, .27, .17))
 			Parts.add(root, Parts.block(Vector3(.62, .46, .44), .012), wood, Vector3(0, .23, 0))

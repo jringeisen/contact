@@ -63,7 +63,7 @@ class Loot:
 ## Stands beside a building. Whoever holds the key there calls for something, and everyone hears who and where.
 class Radio:
 	var id := 0
-	var kind := "back"  ## what it calls: back, for those of the squad who are out
+	var kind := "back"  ## what it calls: back, for those of the squad who are out; sweep, supply or lamp, see `_call`
 	var place := ""
 	var at := Vector3.ZERO
 	var used := false  ## each works once
@@ -73,9 +73,9 @@ class Call:
 	var radio: Radio
 	var by: Soldier
 	var tick := 0
-	var over := Vector3.ZERO  ## where it comes to
+	var over := Vector3.ZERO  ## where it comes to, if anything does
 	var back: Array[Soldier] = []
-	var out := 0  ## how many of them have jumped; only the host counts
+	var out := 0  ## how many of them have jumped, or whether the supplies are down; only the host counts
 
 	func pack() -> Array:
 		return ["called", radio.id, by.state.id, tick, over, back.map(func(s: Soldier) -> int: return s.state.id)]
@@ -106,6 +106,7 @@ var downs := {}  ## Soldier -> Down, for those who are wounded; only the host kn
 var radios: Array[Radio] = []  ## those that work in this round
 var on_air: Array[Call] = []  ## calls of the last minute
 var tags := {}  ## id of someone who is out -> the one of their squad who carries their tag
+var foresees := {}  ## squad -> which of `areas` the lighthouse has shown it
 var coming := {}  ## id of someone who is out -> the Call that brings them back
 var marks := {}  ## Soldier -> the Mark they made last
 var from := Vector3.ZERO  ## where the first helicopter is at tick 0
@@ -297,10 +298,20 @@ func _plan_areas(rng: RandomNumberGenerator) -> void:
 
 
 func _area(tick: float) -> Array:
-	for a: Array in areas:
-		if tick < a[1]:
-			return a
-	return areas[-1]
+	return areas[_area_index(tick)]
+
+
+func _area_index(tick: float) -> int:
+	for i in areas.size():
+		if tick < areas[i][1]:
+			return i
+	return areas.size() - 1
+
+
+## [middle, radius] of the area after the next one, if a squad has seen it from the lighthouse, or nothing.
+func foreseen(team: int, tick: float) -> Array:
+	var i: int = foresees.get(team, -1)
+	return [areas[i][3], areas[i][5]] if i > _area_index(tick) else []
 
 
 ## [middle, radius] of the area that is safe now.
@@ -725,7 +736,13 @@ func radio_for(s: Soldier) -> Radio:
 
 
 func would_do(r: Radio, s: Soldier) -> bool:
-	return r.kind == "back" and may_call() and not to_call(s.state.team).is_empty()
+	match r.kind:
+		"back":
+			return may_call() and not to_call(s.state.team).is_empty()
+		"lamp":
+			var i := _area_index(game.tick) + 1
+			return i < areas.size() and areas[i][5] > 0.0
+	return true
 
 
 ## Nobody comes back once the third area begins to close.
@@ -753,6 +770,11 @@ func _call(r: Radio, s: Soldier) -> void:
 	c.by = s
 	c.tick = game.tick
 	c.over = r.at
+	if r.kind == "supply":
+		c.over = _supply_place(r.at)
+	if r.kind != "back":
+		hear_call(c)
+		return
 	c.back = to_call(s.state.team)
 	# The area may have gone from there by the time they land.
 	var then := area(game.tick + (float(Tuning.royale().back_after_s) + 20.0) * TICKS)
@@ -776,6 +798,8 @@ func unpack_call(row: Array) -> void:
 func hear_call(c: Call) -> void:
 	c.radio.used = true
 	on_air.append(c)
+	if c.radio.kind == "lamp":
+		foresees[c.by.state.team] = mini(_area_index(c.tick) + 1, areas.size() - 1)
 	for s in c.back:
 		tags.erase(s.state.id)
 		coming[s.state.id] = c
@@ -800,8 +824,69 @@ func returner(c: Call, tick: float) -> Transform3D:
 	return Transform3D(Basis.looking_at(way), c.over + Vector3.UP * float(t.back_height_m) + way * float(t.flight_speed) * (tick - back_at(c)) / TICKS)
 
 
+## Open ground 60 to 120 m from the radio, where it is safe for a while after it is down.
+func _supply_place(from_: Vector3) -> Vector3:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([game.salt, game.tick, "supply"])
+	var then := game.tick + (float(Tuning.royale().supply_falls_s) + 25.0) * TICKS
+	var best := from_
+	for i in 60:
+		var p := from_ + Vector3.FORWARD.rotated(Vector3.UP, rng.randf() * TAU) * rng.randf_range(60.0, 120.0)
+		p.y = game.level.floor_at(p)
+		if game.level.inland(p) > 12.0 and game.open_sky(p + Vector3.UP) and absf(game.level.floor_at(p + Vector3.RIGHT * 2) - p.y) < .6 and absf(game.level.floor_at(p + Vector3.BACK * 2) - p.y) < .6:
+			best = p
+			if safe_by(p, then) > 10.0:
+				break
+	return best
+
+
+func supply_down(c: Call) -> float:
+	return c.tick + float(Tuning.royale().supply_falls_s) * TICKS
+
+
+## Where the crate hangs under its parachute, or stands.
+func supply_at(c: Call, tick: float) -> Vector3:
+	var left := clampf((supply_down(c) - tick) / maxf(1.0, supply_down(c) - c.tick), 0.0, 1.0)
+	return c.over + Vector3(sin(tick * .012) * 1.5 * minf(1.0, left * 6.0), left * float(Tuning.royale().supply_height_m), cos(tick * .009) * 1.5 * minf(1.0, left * 6.0))
+
+
+## A rare gun with something in every place it takes, and what one needs to live longer.
+func _unpack_supplies(c: Call) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([game.salt, c.tick, "crate"])
+	var gun := Loot.new()
+	gun.gun = ["m82", "m249"][rng.randi() % 2]
+	var fitted := {}
+	for slot: String in Armory.slots(gun.gun):
+		var parts := Armory.fitting(gun.gun, slot)
+		if parts:
+			fitted[slot] = parts[rng.randi() % parts.size()].id
+	gun.build = Armory.allowed(gun.gun, {"attachments": fitted, "marks": {}})
+	var w := WeaponStats.from_table(gun.gun, gun.build)
+	gun.ammo = w.magazine
+	gun.reserve = w.reserve
+	var all: Array[Loot] = [gun]
+	for kind: String in ["armor", "armor", "armor", "armor", "frag", "ammo"]:
+		var l := Loot.new()
+		l.kind = kind
+		all.append(l)
+	for i in all.size():
+		put(all[i], c.over + Vector3.FORWARD.rotated(Vector3.UP, TAU * i / all.size()) * 1.3 + Vector3.UP)
+
+
+## Whether a squad has just had those near the radar marked; then the radar, or else INF.
+func sweeping(team: int, tick: float) -> Vector3:
+	for c in on_air:
+		if c.radio.kind == "sweep" and c.by.state.team == team and tick < c.tick + float(Tuning.royale().sweep_s) * TICKS:
+			return c.radio.at
+	return Vector3.INF
+
+
 func _bring_back() -> void:
 	for c in on_air:
+		if c.radio.kind == "supply" and c.out == 0 and game.tick >= supply_down(c):
+			c.out = 1
+			_unpack_supplies(c)
 		if c.out >= c.back.size() or game.tick < back_at(c) + c.out * 22:
 			continue
 		var s := c.back[c.out]

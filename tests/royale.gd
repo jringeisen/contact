@@ -1,6 +1,6 @@
 extends Node3D
 ## Closing Ground without a picture: the flight and the fall, what lies about, armor, the area, who wins, and cars.
-## Run: godot --headless --fixed-fps 60 --path . res://tests/royale.tscn [-- drop loot plates marks told wounded aid radio recall area cars nav mates bots]
+## Run: godot --headless --fixed-fps 60 --path . res://tests/royale.tscn [-- drop loot plates marks told wounded aid radio recall power area cars nav mates bots]
 ## Each part can run by itself, and all but "bots" run when none is named. "bots" plays whole rounds between bots;
 ## SALTS says which, and tests/rounds.py plays many at once and sums them up. With PEOPLE=1 a bot plays as if it were a person, whom its squad goes along with.
 
@@ -93,7 +93,7 @@ func land(places: Array) -> void:
 func _ready() -> void:
 	var parts := Array(OS.get_cmdline_user_args())
 	if parts.is_empty():
-		parts = ["drop", "loot", "plates", "marks", "told", "wounded", "aid", "radio", "recall", "area", "cars", "nav", "mates"]
+		parts = ["drop", "loot", "plates", "marks", "told", "wounded", "aid", "radio", "recall", "power", "area", "cars", "nav", "mates"]
 	level = Levels.make("island")
 	add_child(level)
 	await ticks(3)
@@ -750,6 +750,80 @@ func _recall() -> void:
 		t += 1
 	var near := game.soldiers[0].global_position.distance_to(game.soldiers[1].global_position)
 	check(near < 90.0, "whoever comes back lands near them (%.0f m)" % near)
+
+
+## The sweep, the supplies and the lamp.
+func _power() -> void:
+	while not level.walkable():
+		await ticks(5)
+	await start(7)
+	var r := game.royale
+	var s := game.soldiers[0]
+	var hand: Hand = game.brains[s]
+	land([Vector3(-60.3, 0, 26.4)])
+	game.tick = int(r.off_land * 60) + 300
+	var news := []
+	r.called.connect(func(c: Royale.Call) -> void: news.append(c))
+	var at := func(kind: String) -> Royale.Radio: return r.radios.filter(func(o: Royale.Radio) -> bool: return o.kind == kind)[0]
+	var hold_at := func(kind: String) -> void:
+		s.spawn(at.call(kind).at + Vector3(0, .1, 1.3), 0)
+		await ticks(4)
+		for i in 375:
+			hand.c.help = true
+			await ticks(1)
+	await hold_at.call("sweep")
+	check(news.size() == 1 and news[0].radio.kind == "sweep", "the radar is switched on")
+	check(r.sweeping(0, game.tick) == at.call("sweep").at and r.sweeping(1, game.tick) == Vector3.INF, "for their squad and no other")
+	check(r.sweeping(0, news[0].tick + 60 * 21) == Vector3.INF, "for 20 s")
+	await hold_at.call("lamp")
+	var i := r._area_index(game.tick)
+	check(news.size() == 2 and r.foreseen(0, game.tick) == [r.areas[i + 1][3], r.areas[i + 1][5]] and r.foreseen(1, game.tick).is_empty(), "the lamp shows them the area after the next")
+	check(r.foreseen(0, r.areas[i][1] + 5).is_empty(), "until that is the next one")
+	await hold_at.call("supply")
+	check(news.size() == 3, "supplies are called for")
+	var c: Royale.Call = news[-1]
+	var far := c.over.distance_to(c.radio.at)
+	check(far > 55.0 and far < 125.0, "they come down %.0f m away" % far)
+	check(r.supply_at(c, c.tick + 1).y > c.over.y + 100.0 and r.supply_at(c, r.supply_down(c)).distance_to(c.over) < .1, "slowly, from high up")
+	var count := r.loot.size()
+	await ticks(60 * 15)
+	check(r.loot.size() == count, "nothing lies there yet")
+	await ticks(60 * 17)
+	var about := r.near(c.over, 4.0)
+	check(r.loot.size() == count + 7 and about.size() >= 7, "then seven things do (%d)" % about.size())
+	var gun: Royale.Loot = about.filter(func(l: Royale.Loot) -> bool: return l.kind == "gun")[0]
+	check(gun.gun in ["m82", "m249"] and gun.build.attachments.size() >= 2, "one a rare gun, fitted out: %s %s" % [gun.gun, gun.build.attachments])
+	var path := Ways.path(get_world_3d().navigation_map, level.names()[0][1], c.over)
+	check(path and path[-1].distance_to(c.over) < 2.0, "where one can walk to")
+	# Many places for supplies, all sound.
+	var bad := 0
+	for k in 40:
+		game.tick += 7
+		var p := r._supply_place(c.radio.at)
+		if level.inland(p) < 10.0 or not game.open_sky(p + Vector3.UP) or p.distance_to(c.radio.at) < 50.0:
+			bad += 1
+	check(bad == 0, "none of 40 more comes down in the sea or on a roof (%d)" % bad)
+	# Bots use them.
+	await start(8)
+	r = game.royale
+	game.tick = int(r.off_land * 60) + 300
+	var bot := game.soldiers[3]
+	for o in game.soldiers:
+		o.state.move = PlayerState.Move.NORMAL
+		if o != bot:
+			o.state.alive = false
+			o.global_position = Vector3(0, -50, 0)
+	bot.spawn(r.radios.filter(func(o: Royale.Radio) -> bool: return o.kind == "sweep")[0].at + Vector3(8, 1.0, 6), 0)
+	bot.hold(0, WeaponStats.from_table("m4"), 30, 180)
+	bot.state.plates = 2
+	bot.state.armor = 100.0
+	bot.state.grenades = 4
+	game.brains[bot] = RoyaleBrain.new(bot, game, .5)
+	var t := 0
+	while r.on_air.is_empty() and t < 60 * 60:
+		await ticks(1)
+		t += 1
+	check(not r.on_air.is_empty() and r.on_air[0].by == bot, "a bot close by switches the radar on (after %.0f s)" % (t / 60.0))
 
 
 func _area() -> void:

@@ -51,10 +51,13 @@ func setup(p_hud: Hud, p_view: FirstPersonView, p_map: Minimap) -> void:
 			hud.alert("%s helped %s up" % ["You" if by == soldier else by.state.name, "you" if s == soldier else s.state.name], true))
 	royale.called.connect(func(k: Royale.Call) -> void:
 		Sfx.play_ui("radio", -8)
+		var t := Tuning.royale()
 		if k.by.state.team == soldier.state.team:
-			hud.alert("%s called for %s" % ["You" if k.by == soldier else k.by.state.name, _names(k.back)], true)
+			hud.alert({"back": "%s called for %s" % ["You" if k.by == soldier else k.by.state.name, _names(k.back)], "sweep": "Enemies within %d m of the radar are marked" % roundi(t.sweep_m),
+				"supply": "Supplies come down %d m from here" % roundi(k.over.distance_to(_here())), "lamp": "The area after the next is on your map"}[k.radio.kind], true)
 		else:
-			hud.alert("Squad %d is calling someone back: %s" % [k.by.state.team + 1, k.radio.place], false))
+			hud.alert({"back": "Squad %d is calling someone back: %s", "sweep": "Squad %d has the radar on: %s", "supply": "Squad %d called for supplies: %s",
+				"lamp": "Squad %d has lit the lamp: %s"}[k.radio.kind] % [k.by.state.team + 1, k.radio.place], false))
 	royale.marked.connect(func(m: Royale.Mark) -> void:
 		if m.by.state.team == soldier.state.team:
 			Sfx.play_ui("radio", -16))
@@ -249,16 +252,21 @@ func _hope() -> String:
 
 ## Tags of the squad that lie about, and the nearest radio once one is carried.
 func _tags(c: Vector2) -> void:
-	if not soldier.state.alive or soldier.state.flying() or not royale.may_call():
+	if not soldier.state.alive or soldier.state.flying() or soldier.state.wounded:
 		return
 	for l: Royale.Loot in royale.loot.values():
-		if l.kind == "tag" and royale.wants(soldier, l):
+		if l.kind == "tag" and royale.may_call() and royale.wants(soldier, l):
 			var p := _on_screen(c, l.at + Vector3.UP * .5)
 			draw_circle(p, 12, Color(0, 0, 0, .55), true, -1, true)
 			draw_rect(Rect2(p - Vector2(4, 6), Vector2(8, 12)), Hud.ALLY)
 			draw_circle(p + Vector2(0, -3), 1.6, Color(0, 0, 0, .8))
 			_on(p + Vector2(0, 30), "%s's tag  %d m" % [game.soldiers[l.ammo].state.name, roundi(_here().distance_to(l.at))], 16, Hud.ALLY, HORIZONTAL_ALIGNMENT_CENTER)
-	if royale.to_call(soldier.state.team).is_empty():
+	for k in royale.on_air:
+		if k.radio.kind == "supply" and k.by.state.team == soldier.state.team and game.now() < k.tick + 50.0 * Royale.TICKS:
+			var p := _on_screen(c, royale.supply_at(k, game.now()) + Vector3.UP)
+			radio_sign(self, "supply", p, 10.0, AMBER)
+			_on(p + Vector2(0, 30), "%d m" % roundi(_here().distance_to(k.over)), 16, AMBER, HORIZONTAL_ALIGNMENT_CENTER)
+	if not royale.may_call() or royale.to_call(soldier.state.team).is_empty():
 		return
 	var best: Royale.Radio
 	for r in royale.radios:
@@ -271,8 +279,27 @@ func _tags(c: Vector2) -> void:
 
 
 ## A mast with waves to both sides.
-static func radio_sign(on: CanvasItem, _kind: String, p: Vector2, r: float, ink: Color) -> void:
+## The others: a dish's sweep, a crate under a parachute, and a lamp with its beams.
+static func radio_sign(on: CanvasItem, kind: String, p: Vector2, r: float, ink: Color) -> void:
 	on.draw_circle(p, r + 3.0, Color(0, 0, 0, .6 * ink.a), true, -1, true)
+	match kind:
+		"sweep":
+			on.draw_arc(p, r * .8, 0, TAU, 24, ink, 1.6, true)
+			on.draw_line(p, p + Vector2(.55, -.55) * r, ink, 1.8, true)
+			on.draw_circle(p + Vector2(-.3, .25) * r, 1.6, ink, true, -1, true)
+			return
+		"supply":
+			on.draw_arc(p + Vector2(0, -r * .05), r * .75, PI, TAU, 16, ink, 2.0, true)
+			for side: float in [-1.0, 1.0]:
+				on.draw_line(p + Vector2(side * r * .75, -r * .05), p + Vector2(side * r * .2, r * .4), ink, 1.2, true)
+			on.draw_rect(Rect2(p + Vector2(-.28, .38) * r, Vector2(.56, .5) * r), ink)
+			return
+		"lamp":
+			on.draw_circle(p, r * .26, ink, true, -1, true)
+			for side: float in [-1.0, 1.0]:
+				on.draw_line(p + Vector2(side * .4, -.12) * r, p + Vector2(side * .95, -.45) * r, ink, 1.6, true)
+				on.draw_line(p + Vector2(side * .4, .12) * r, p + Vector2(side * .95, .45) * r, ink, 1.6, true)
+			return
 	on.draw_line(p + Vector2(0, -r * .2), p + Vector2(0, r * .8), ink, 2.0, true)
 	on.draw_circle(p + Vector2(0, -r * .25), 2.0, ink, true, -1, true)
 	for side: float in [0.0, PI]:
@@ -412,7 +439,9 @@ func _prompts(c: Vector2, st: PlayerState) -> void:
 	if hurt and st.action != PlayerState.Act.TEND:
 		_key(low, KeyBindings.key("use"), "Hold to help %s up" % hurt.state.name)
 	elif royale.radio_for(soldier) and st.action != PlayerState.Act.TEND:
-		_key(low, KeyBindings.key("use"), "Hold to call back %s" % _names(royale.to_call(st.team)))
+		var what: String = {"back": "Hold to call back %s" % _names(royale.to_call(st.team)), "sweep": "Hold to find enemies within %d m" % roundi(Tuning.royale().sweep_m),
+			"supply": "Hold to call for supplies", "lamp": "Hold to light the lamp, and see the area after the next"}[royale.radio_for(soldier).kind]
+		_key(low, KeyBindings.key("use"), what)
 		_on(low + Vector2(0, 34), "Everyone will hear it", 16, Color(Hud.INK, .7), HORIZONTAL_ALIGNMENT_CENTER)
 	elif _found and royale.loot.get(_found.id) == _found:
 		var what := _found.title()
