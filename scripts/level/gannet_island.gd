@@ -27,6 +27,9 @@ const OUTDOORS := [
 	Vector2(204.5, -127.5), Vector2(177, -134.5), Vector2(172, -102), Vector2(208.5, -109.5), Vector2(197.5, -140),  # Fuel depot
 	Vector2(309.5, -1), Vector2(315, -61), Vector2(338.5, -15.5), Vector2(306, -79.5), Vector2(308.5, -34.5), Vector2(304, -18.5), Vector2(314.5, -48.5), Vector2(274.5, -49), Vector2(294, -10.5),  # Lighthouse
 ]
+## Radios, each on firm ground beside a building, with a way there. They are not solid, so nothing has to be worked out again for them.
+const RADIOS := [["back", "Town", Vector2(-21, 28)], ["back", "Harbor", Vector2(-17, 253)], ["back", "Farm", Vector2(-227, 195)], ["back", "Radar hill", Vector2(-142, -151)],
+	["back", "Airfield", Vector2(67, -253)], ["back", "Lighthouse", Vector2(333, -46)]]
 ## Fields with a stone wall round each part of 28 m: [middle, turn, parts across, parts down]
 const FIELDS := [[Vector2(-170, 80), .2, 5, 3], [Vector2(-110, 130), -.1, 4, 3], [Vector2(85, 145), .3, 3, 2], [Vector2(70, -90), .1, 4, 3], [Vector2(-90, -70), -.3, 4, 2],
 	[Vector2(180, 20), .15, 3, 3], [Vector2(-180, -100), .4, 3, 2], [Vector2(60, 95), 0.0, 3, 2], [Vector2(130, -160), .2, 3, 1], [Vector2(-280, 120), .1, 2, 3]]
@@ -146,6 +149,8 @@ func _build() -> void:
 			car_spots.append(Transform3D(Basis(Vector3.UP, atan2(-way.x, -way.y)), land.on(p)))
 	for p: Vector2 in OUTDOORS:  # last, so that what lies in the houses stays as it was
 		loot_spots.append(land.on(p) + Vector3.UP * .05)
+	for r: Array in RADIOS:
+		radio_spots.append([r[0], r[1], land.on(r[2])])
 	for i in 12:
 		var at := Vector2(-11 + (i % 3) * 3, 60 + int(i / 3.0) * 3)
 		var spot := Transform3D(Basis.IDENTITY, land.on(at) + Vector3.UP * .05)

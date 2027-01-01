@@ -180,6 +180,11 @@ the nearest working radio if the area allows. Of those within 250 m of a call, a
 **Risk:** middling. Everything that says "one life" has to change: the README, `Modes.goal`, `Royale`, and the comment in
 `Session._seat_late`, whose rule stays.
 
+**How it went:** the rules were the small part. Bots called only 0.3 times in a round: they nearly always have some enemy in sight, and
+stood still to fight them however far off. Now a bot on its way to someone wounded, a tag or a radio keeps going unless an enemy is
+within 45 m, which also raised the share of wounded who are helped up from 15 to 28 in 100. Calls are at 0.6 a round, more often where
+people play, one hopes. The plan's numbers after Stage 3 are in Stage 5's table.
+
 ## Stage 4: places with a purpose
 
 | Place | What it does | What it costs |

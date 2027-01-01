@@ -326,6 +326,25 @@ func spawn(at: Vector3, yaw: float) -> void:
 
 ## With nothing in the hands, in a helicopter's door.
 func fly_in() -> void:
+	_empty_hands()
+	state.move = PlayerState.Move.RIDE
+	state.yaw = game.royale.door_yaw(self)
+	fit_layers()
+	global_position = game.royale.rider_at(self, game.tick)
+	reset_physics_interpolation()
+
+
+## Out of a helicopter that has come for them, the way it flies, which is the way they look.
+func jump_in() -> void:
+	_empty_hands()
+	state.move = PlayerState.Move.FALL
+	state.move_time = 0.0
+	velocity = Basis(Vector3.UP, state.yaw) * Vector3.FORWARD * float(Tuning.royale().flight_speed) * .5 + Vector3.DOWN * 2.0
+	fit_layers()
+	reset_physics_interpolation()
+
+
+func _empty_hands() -> void:
 	for i in 2:
 		guns[i] = WeaponStats.from_table("")
 	weapon = guns[state.slot]
@@ -336,12 +355,7 @@ func fly_in() -> void:
 	state.grenades = 0
 	state.specials = 0
 	state.armor = 0.0
-	state.move = PlayerState.Move.RIDE
 	state.on_floor = false
-	state.yaw = game.royale.door_yaw(self)
-	fit_layers()
-	global_position = game.royale.rider_at(self, game.tick)
-	reset_physics_interpolation()
 
 
 ## Whether a car is solid for them. Those on the ground are driven over, and can crawl under a parked one.
@@ -741,7 +755,7 @@ func _step_action(cmd: PlayerCommand, delta: float) -> void:
 		_melee_ask = 0.0
 		return
 	if not state.busy():
-		if cmd.help and state.on_floor and game.royale and game.royale.tends(self):
+		if cmd.help and state.on_floor and game.royale and game.royale.task(self):
 			_begin(PlayerState.Act.TEND, game.royale.tend_time(self))
 		elif _melee_ask > 0.0:
 			_melee_ask = 0.0
@@ -797,7 +811,7 @@ func _step_action(cmd: PlayerCommand, delta: float) -> void:
 				state.plates -= 1
 				state.armor = minf(Royale.MOST_ARMOR, state.armor + Royale.PLATE)
 		PlayerState.Act.TEND:
-			if not cmd.help or not game.royale.tends(self):
+			if not cmd.help or not game.royale.task(self):
 				state.action_left = 0.0
 			elif state.action_left == 0.0:
 				game.tended(self)

@@ -187,6 +187,28 @@ func host() -> void:
 	check(her.state.health < 100, "the area hurts them (%.0f left)" % her.state.health)
 	put_down(her, foe)
 	await hear("watches")
+	# Their tag, a radio, and back they come.
+	await wait(.3)
+	var tags := r.loot.values().filter(func(l: Royale.Loot) -> bool: return l.kind == "tag" and l.ammo == 1)
+	check(tags.size() == 1, "they left a tag")
+	place(me, tags[0].at + Vector3(0, .1, 0), 0)
+	check(await until(func() -> bool: return r.tags.get(1) == me, 3), "we take it")
+	var calls := []
+	r.called.connect(func(c: Royale.Call) -> void: calls.append(c))
+	place(me, r.radios[0].at + Vector3(0, .1, 1.2), 0)
+	await wait(.3)
+	me.state.health = 100.0
+	key(KEY_F, true)
+	check(await until(func() -> bool: return not calls.is_empty(), 9), "and call from the %s" % r.radios[0].place)
+	key(KEY_F, false)
+	me.state.health = 100.0
+	place(me, calls[0].over + Vector3(6, .5, 0), 0)
+	say("called", [calls[0].radio.id, calls[0].tick, calls[0].over])
+	check(await until(func() -> bool: return her.state.alive and her.state.flying(), 24), "they jump again")
+	var fell_to: Vector3 = await hear("back_down", 40)
+	check(her.global_position.distance_to(fell_to) < .2, "and both agree where they came down (%.2f m apart)" % her.global_position.distance_to(fell_to))
+	me.state.health = 100.0
+	put_down(her, foe)
 	for o in m.soldiers:
 		if o.state.team != 0 and o.state.alive:
 			o.spawn(me.global_position + Vector3(0, 1, 0), 0)  # nobody told them to jump
@@ -356,7 +378,22 @@ func join(args: PackedStringArray) -> void:
 	check(await until(func() -> bool: return not me.state.alive, 5), "dies")
 	await wait(3.5)
 	check(game.view.watched != null and game.view.watched.state.team == 0 and game.view.watched != me, "and watches someone of the squad")
+	var told := []
+	ro.called.connect(func(c: Royale.Call) -> void: told.append(c))
 	say("watches")
+	check(await until(func() -> bool: return ro.tags.get(1) == r.soldiers[0], 6), "hears that the host has their tag")
+	var call: Array = await hear("called", 20)
+	await until(func() -> bool: return not told.is_empty(), 2)
+	check(told.size() == 1 and told[0].radio.id == call[0] and told[0].tick == call[1] and told[0].over == call[2] and ro.coming.has(1), "hears the call, and is waited for")
+	check(await until(func() -> bool: return me.state.alive, 24) and me.state.flying(), "is in the air again")
+	before = r.corrections
+	check(me.weapon.unarmed() and game.view.watched == null, "with empty hands, looking out of their own eyes")
+	check(await until(func() -> bool: return me.state.on_floor and not me.state.flying(), 40), "and lands")
+	check(r.corrections - before <= 4, "the host corrected %d times on the way" % (r.corrections - before))
+	await wait(.5)
+	say("back_down", me.global_position)
+	check(await until(func() -> bool: return not me.state.alive, 8), "dies for good")
+	await wait(3.5)
 	check(await until(func() -> bool: return r.over, 10) and ro.places.get(0) == 1, "and still wins with them")
 	await wait(2.5)
 	say("done")

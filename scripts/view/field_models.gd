@@ -232,6 +232,20 @@ static func thing(kind: String) -> Node3D:
 	var olive := AirModels._coat(Color(.23, .25, .16))
 	var dark := AirModels._coat(DARK)
 	match kind:
+		"tag":  # two plates on a chain
+			var tin := AirModels._coat(Color(.55, .56, .55))
+			_bar(root, dark, [Vector3(-.05, .006, -.10), Vector3(-.075, .006, 0), Vector3(-.02, .008, .06), Vector3(.05, .006, .02), Vector3(.045, .006, -.09), Vector3(-.05, .006, -.10)], .0022)
+			for i in 2:
+				Parts.add(root, Parts.block(Vector3(.03, .003, .052), .001), tin, Vector3(-.02 + .035 * i, .006 + .003 * i, .085)).rotation.y = .3 - .8 * i
+		"radio":  # a set on a crate, with a tall aerial
+			var wood := AirModels._coat(Color(.34, .27, .17))
+			Parts.add(root, Parts.block(Vector3(.62, .46, .44), .012), wood, Vector3(0, .23, 0))
+			Parts.add(root, Parts.block(Vector3(.46, .30, .26), .016), olive, Vector3(0, .61, 0))
+			Parts.add(root, Parts.block(Vector3(.40, .22, .02), .004), dark, Vector3(0, .61, .135))
+			for i in 3:
+				Parts.add(root, Parts.turned([[-.012, .022], [.012, .018]], 12), olive, Vector3(-.12 + i * .09, .56, .152)).rotation.x = PI / 2
+			_bar(root, dark, [Vector3(.17, .76, -.08), Vector3(.19, 1.6, -.09), Vector3(.24, 2.5, -.12)], .007)
+			_bar(root, dark, [Vector3(-.10, .77, .05), Vector3(-.16, .80, .10), Vector3(-.20, .78, .14)], .018)
 		"ammo":
 			Parts.add(root, Parts.block(Vector3(.16, .17, .28), .008), olive, Vector3(0, .085, 0))
 			Parts.add(root, Parts.block(Vector3(.17, .025, .29), .006), olive, Vector3(0, .182, 0))

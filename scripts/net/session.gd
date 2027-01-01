@@ -201,7 +201,7 @@ func carry(m: Match) -> void:
 			_event(["hurt", amount, from], func(p: Dictionary) -> bool: return p.seat == s.state.id))
 		s.flinched.connect(func() -> void: _event(["flinched", s.state.id], Callable(), SHOTS))
 	m.spawned.connect(func(s: Soldier) -> void:
-		_event(["spawn", s.state.id, s.life, s.global_position, s.state.yaw, s.loadout()]))
+		_event(["spawn", s.state.id, s.life, s.global_position, s.state.yaw, s.loadout(), s.state.move == PlayerState.Move.FALL]))
 	m.hit_landed.connect(func(by: Soldier, victim: Soldier, head: bool, lethal: bool, amount: float) -> void:
 		_event(["hit", victim.state.id, head, lethal, amount, victim.state.armor], func(p: Dictionary) -> bool: return p.seat == by.state.id))
 	m.killed.connect(func(victim: Soldier, killer: Soldier, head: bool, how: String) -> void:
@@ -265,6 +265,7 @@ func carry(m: Match) -> void:
 			_event(k.pack(), func(p: Dictionary) -> bool: return m.soldiers[p.seat].state.team == k.by.state.team))
 		m.royale.went_down.connect(func(s: Soldier, by: Soldier, how: String) -> void: _event(["wounded", s.state.id, by.state.id, how]))
 		m.royale.helped_up.connect(func(s: Soldier, by: Soldier) -> void: _event(["helped", s.state.id, by.state.id]))
+		m.royale.called.connect(func(c: Royale.Call) -> void: _event(c.pack()))
 		m.royale.squad_out.connect(func(squad: int, place: int) -> void: _event(["squad_out", squad, place]))
 	m.finished.connect(func(winner: int) -> void:
 		_event(["finished", winner, m.score])
@@ -561,7 +562,7 @@ static func _versions_differ(theirs: Variant) -> String:
 ## Puts someone who comes during a round, or comes back, in a bot's place.
 func _seat_late(peer: ENetPacketPeer) -> void:
 	if _match.royale:
-		return  # one life each, so there is no place to take
+		return  # nobody comes in late: whoever is out comes back only if their squad calls them
 	var p: Dictionary = _people[peer]
 	var best := -1
 	for i in _info.roster.size():
@@ -640,7 +641,7 @@ func _valid_event(e: Array) -> bool:
 		"exploded": 3, "rocket": 5, "rocket_ended": 6, "earned": 2, "support": 8,
 		"support_ended": 3, "support_hit": 2, "support_hurt": 3, "support_fired": 6,
 		"incoming": 5, "point": 4, "finished": 3, "seat_named": 3,
-		"car": 6, "car_wrecked": 3, "crash": 2, "car_back": 2, "loot_taken": 3, "loot_put": 2, "armed": 5, "collected": 2, "squad_out": 3, "mark": 6, "wounded": 4, "helped": 3,
+		"car": 6, "car_wrecked": 3, "crash": 2, "car_back": 2, "loot_taken": 3, "loot_put": 2, "armed": 5, "collected": 2, "squad_out": 3, "mark": 6, "wounded": 4, "helped": 3, "called": 6,
 		"marked": 3, "decoy": 3, "mine": 4, "mine_gone": 2, "beacon": 4, "beacon_gone": 3, "plate": 3, "plate_taken": 3, "traded": 2,
 	}
 	if not least.has(e[0]) or e.size() < least[e[0]]:
@@ -648,7 +649,7 @@ func _valid_event(e: Array) -> bool:
 	var ns: int = _replica.soldiers.size()
 	var np: int = _replica.points.size()
 	var sid := func(i: int) -> bool: return e[i] is int and e[i] >= 0 and e[i] < ns
-	if e[0] in ["car", "car_wrecked", "crash", "car_back", "loot_taken", "loot_put", "armed", "collected", "squad_out", "mark", "wounded", "helped"]:
+	if e[0] in ["car", "car_wrecked", "crash", "car_back", "loot_taken", "loot_put", "armed", "collected", "squad_out", "mark", "wounded", "helped", "called"]:
 		return _replica.royale != null and _valid_royale(e, ns)
 	match e[0]:
 		"fired", "struck", "flinched", "spawn", "hit", "grenade", "rocket", "rocket_ended", "seat_named":
@@ -688,7 +689,8 @@ func _valid_royale(e: Array, ns: int) -> bool:
 		"loot_put":
 			var row: Variant = e[1]
 			return row is Array and row.size() == 7 and row[0] is int and row[1] is String and (row[1] == "gun" or Royale.NAMES.has(row[1])) \
-					and row[2] is Vector3 and row[2].is_finite() and known.call(row[3]) and (row[1] != "gun" or row[3] != "") and row[4] is Dictionary and row[5] is int and row[6] is int
+					and row[2] is Vector3 and row[2].is_finite() and known.call(row[3]) and (row[1] != "gun" or row[3] != "") and row[4] is Dictionary and row[5] is int and row[6] is int \
+					and (row[1] != "tag" or row[5] >= 0 and row[5] < ns)
 		"armed":
 			return e[1] is int and e[1] >= 0 and e[1] < ns and e[2] is int and e[2] in [0, 1] and known.call(e[3]) and e[4] is Dictionary
 		"collected":
@@ -697,6 +699,9 @@ func _valid_royale(e: Array, ns: int) -> bool:
 			return e[1] is int and e[2] is int
 		"wounded", "helped":
 			return e[1] is int and e[1] >= 0 and e[1] < ns and e[2] is int and e[2] >= 0 and e[2] < ns and (e[0] == "helped" or e[3] is String)
+		"called":
+			return e[1] is int and e[1] >= 0 and e[1] < _replica.royale.radios.size() and e[2] is int and e[2] >= 0 and e[2] < ns and e[3] is int and e[4] is Vector3 and e[4].is_finite() \
+					and e[5] is Array and e[5].size() < Royale.SQUAD and e[5].all(func(id: Variant) -> bool: return id is int and id >= 0 and id < ns)
 		"mark":
 			return e[1] is int and e[1] >= 0 and e[1] < ns and e[2] in ["place", "enemy", "thing"] and e[3] is Vector3 and e[3].is_finite() and e[4] is int and e[5] is int
 	return false
@@ -717,7 +722,7 @@ func _happened(tick: int, e: Array) -> void:
 		"hurt":
 			r.me.damaged.emit(e[1], e[2])
 		"spawn":
-			r.spawn_soldier(all[e[1]], e[2], e[3], e[4], e[5])
+			r.spawn_soldier(all[e[1]], e[2], e[3], e[4], e[5], e.size() > 6 and e[6] is bool and e[6])
 		"hit":
 			if e.size() > 5 and e[5] is float:
 				all[e[1]].state.armor = e[5]
@@ -829,6 +834,7 @@ func _happened(tick: int, e: Array) -> void:
 			var l: Royale.Loot = r.royale.loot.get(e[1])
 			if l:
 				r.royale.drop_out(e[1])
+				r.royale.took(l, all[e[2]])
 				r.royale.loot_taken.emit(l, all[e[2]])
 		"loot_put":
 			e[1][4] = Armory.allowed(e[1][3], e[1][4])
@@ -837,6 +843,8 @@ func _happened(tick: int, e: Array) -> void:
 			r.arm(all[e[1]], e[2], WeaponStats.from_table(e[3], Armory.allowed(e[3], e[4])))
 		"collected":
 			r.royale.collected.emit(r.me, e[1])
+		"called":
+			r.royale.unpack_call(e)
 		"wounded":
 			r.royale.went_down.emit(all[e[1]], all[e[2]], e[3])
 		"helped":

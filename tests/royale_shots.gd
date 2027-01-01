@@ -1,6 +1,6 @@
 extends Node3D
 ## Still pictures of Closing Ground, saved to the folder given after `--`, then any of: fly fall chute ground
-## loot outdoors marks wounded car edge watch map end. Needs a display: xvfb-run godot --path . --fixed-fps 60 res://tests/royale_shots.tscn -- <folder> car
+## loot outdoors marks wounded radio car edge watch map end. Needs a display: xvfb-run godot --path . --fixed-fps 60 res://tests/royale_shots.tscn -- <folder> car
 
 class Still extends RefCounted:
 	var c := PlayerCommand.new()
@@ -141,6 +141,50 @@ func _ready() -> void:
 		get_tree().paused = false
 		game.menu.hide()
 		await save("wounded_own")
+	if "radio" in only:
+		for s in m.soldiers:
+			s.state.move = PlayerState.Move.NORMAL
+			on_ground(s, Vector3(200 + s.state.id * 3, 0, 60))
+			s.hold(0, WeaponStats.from_table("m4"), 30, 90)
+		m.tick = int(r.off_land * 60) + 600
+		for i in r.radios.size():
+			var at := r.radios[i].at
+			var eye := at
+			for k in 12:  # from wherever it can be seen
+				eye = at + Vector3.FORWARD.rotated(Vector3.UP, k * .5236) * 5.0 + Vector3.UP * 1.9
+				if m.clear(eye, at + Vector3.UP * .8) and game.level.floor_at(eye) < eye.y - 1.0:
+					break
+			look(eye, at + Vector3.UP * .7)
+			await frames(25)
+			await save("radio_%d_%s" % [i, r.radios[i].kind])
+		own()
+		var mate := m.soldiers[1]
+		var foe := m.soldiers[4]
+		on_ground(p, Vector3(-60.3, 0, 26.4), 0.0)
+		on_ground(mate, Vector3(-59.3, 0, 22.4), 0.6)
+		on_ground(m.soldiers[2], Vector3(-64, 0, 18), 2.0)
+		await frames(20)
+		m.apply_damage(mate, foe, 500, false)
+		r.downs[mate].tick -= 60
+		m.apply_damage(mate, foe, 500, false)
+		await frames(90)
+		await save("radio_tag")
+		var at := r.radios[0].at
+		r.tags[1] = p
+		for id: int in r.loot.keys():
+			if r.loot[id].kind == "tag":
+				r.drop_out(id)
+		on_ground(p, at + Vector3(0, 0, 1.6), 0.0)
+		game.input.pitch = -.35
+		await frames(20)
+		await save("radio_prompt")
+		r._call(r.radios[0], p)
+		await frames(20)
+		await save("radio_called")
+		m.tick = int(r.back_at(r.on_air[0])) - 20
+		game.input.pitch = 1.1
+		await frames(70)
+		await save("radio_back")
 	if "fly" in only:
 		m.tick = int(r.over_land * 60.0) - 240
 		game.input.pitch = -.28

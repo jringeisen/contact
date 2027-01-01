@@ -52,6 +52,9 @@ def sums(rounds):
     if downs:
         out["wounded, in each round"] = "%.1f" % (downs / len(rounds))
         out["of them helped up"] = "%.0f%%" % (100.0 * sum(r["helped"] for r in rounds) / downs)
+    if any(r.get("calls") for r in rounds):
+        out["calls by radio, in each round"] = "%.1f" % (sum(len(r["calls"]) for r in rounds) / len(rounds))
+        out["people called back, in each round"] = "%.1f" % (sum(r["back"] for r in rounds) / len(rounds))
     alone = [a for r in rounds for a in r["alone"]]
     out["squad's first death to its last, s"] = (statistics.median(alone), min(alone), max(alone)) if alone else "-"
     for name, key in (("nearest enemy on landing, m", "apart"), ("distance of a kill by gun, m", "reach")):

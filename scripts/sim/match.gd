@@ -140,6 +140,15 @@ func respawn(s: Soldier) -> void:
 	spawned.emit(s)
 
 
+## Closing Ground: someone whose squad has called for them jumps, with empty hands.
+func come_back(s: Soldier, at: Vector3, yaw: float) -> void:
+	s.born = tick
+	s.spawn(at, yaw)
+	s.jump_in()
+	royale.came(s)
+	spawned.emit(s)
+
+
 ## Where someone's feet were, how tall they stood and how they lay (see Soldier.lie) at a tick, or now if it is -1.
 func where(s: Soldier, at: float) -> Array:
 	var trail: Array = past.get(s, [])

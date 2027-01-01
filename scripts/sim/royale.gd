@@ -1,7 +1,8 @@
 class_name Royale
 extends RefCounted
 ## The rules of Closing Ground: squads fly in, jump, look for guns, and fight inside an area that shrinks
-## to nothing. One life each; the last squad with anyone alive wins.
+## to nothing. Whoever is shot is wounded first and can be helped up; whoever is out can be called back by radio. The last
+## squad with anyone alive wins.
 ##
 ## The flight, the areas and what lies where at the start all follow from the round's `salt` and the tick, so
 ## every computer works them out for itself. What happens to things later is told by the signals below.
@@ -13,6 +14,7 @@ signal collected(s: Soldier, what: String)
 signal marked(m: Mark)  ## for the squad of whoever marked it, and nobody else
 signal went_down(s: Soldier, by: Soldier, how: String)  ## is wounded
 signal helped_up(s: Soldier, by: Soldier)
+signal called(c: Call)  ## by radio, for everyone to hear
 signal squad_out(squad: int, place: int)
 signal area_news(what: String)  ## "closing" or "closed"
 
@@ -39,16 +41,16 @@ const CHOOSERS := 2  ## bots that may choose where to go in one tick
 const AREAS := [[85.0, 60.0, 250.0, 2.0], [50.0, 45.0, 140.0, 4.0], [40.0, 40.0, 70.0, 7.0], [30.0, 30.0, 28.0, 10.0], [20.0, 45.0, 0.0, 14.0]]
 const FIRST_RADIUS := 560.0
 const RARE := {"rpg7": .3, "m82": .4, "m249": .5}  ## how often next to other guns
-const NAMES := {"ammo": "Ammo", "armor": "Armor plate", "frag": "Frag grenades"}
+const NAMES := {"ammo": "Ammo", "armor": "Armor plate", "frag": "Frag grenades", "tag": "Tag"}
 
 
 class Loot:
 	var id := 0
-	var kind := "gun"  ## gun, ammo, armor or frag
+	var kind := "gun"  ## gun, ammo, armor, frag, or the tag of someone who is out
 	var at := Vector3.ZERO
 	var gun := ""
 	var build := {}
-	var ammo := 0  ## in the gun
+	var ammo := 0  ## in the gun; for a tag, the id of whose it is
 	var reserve := 0
 
 	func title() -> String:
@@ -56,6 +58,27 @@ class Loot:
 
 	func pack() -> Array:
 		return [id, kind, at, gun, build, ammo, reserve]
+
+
+## Stands beside a building. Whoever holds the key there calls for something, and everyone hears who and where.
+class Radio:
+	var id := 0
+	var kind := "back"  ## what it calls: back, for those of the squad who are out
+	var place := ""
+	var at := Vector3.ZERO
+	var used := false  ## each works once
+
+
+class Call:
+	var radio: Radio
+	var by: Soldier
+	var tick := 0
+	var over := Vector3.ZERO  ## where it comes to
+	var back: Array[Soldier] = []
+	var out := 0  ## how many of them have jumped; only the host counts
+
+	func pack() -> Array:
+		return ["called", radio.id, by.state.id, tick, over, back.map(func(s: Soldier) -> int: return s.state.id)]
 
 
 ## What someone has pointed out to their squad. It stays where it was put, also when the enemy there walks on.
@@ -80,6 +103,10 @@ class Down:
 
 var game: Match
 var downs := {}  ## Soldier -> Down, for those who are wounded; only the host knows
+var radios: Array[Radio] = []  ## those that work in this round
+var on_air: Array[Call] = []  ## calls of the last minute
+var tags := {}  ## id of someone who is out -> the one of their squad who carries their tag
+var coming := {}  ## id of someone who is out -> the Call that brings them back
 var marks := {}  ## Soldier -> the Mark they made last
 var from := Vector3.ZERO  ## where the first helicopter is at tick 0
 var along := Vector3.FORWARD
@@ -114,6 +141,21 @@ func _init(p_match: Match) -> void:
 	for spot: Transform3D in game.level.car_spots:
 		if rng.randf() < .8:
 			cars.append(Car.new(self, cars.size(), spot.origin, spot.basis.get_euler().y))
+	rng.seed = hash([game.salt, "radios"])
+	_set_up_radios(rng)
+
+
+func _set_up_radios(rng: RandomNumberGenerator) -> void:
+	var back := game.level.radio_spots.filter(func(r: Array) -> bool: return r[0] == "back")
+	while back.size() > int(Tuning.royale().radios):
+		back.remove_at(rng.randi() % back.size())
+	for r: Array in back + game.level.radio_spots.filter(func(o: Array) -> bool: return o[0] != "back"):
+		var radio := Radio.new()
+		radio.id = radios.size()
+		radio.kind = r[0]
+		radio.place = r[1]
+		radio.at = r[2]
+		radios.append(radio)
 
 
 ## Who plays: people first, in the order given, then bots until every squad is full. `people` are roster rows whose
@@ -335,6 +377,8 @@ static func _cell(at: Vector3) -> Vector2i:
 
 func _keep(l: Loot) -> void:
 	loot[l.id] = l
+	if l.kind == "tag":
+		tags.erase(l.ammo)
 	_next = maxi(_next, l.id + 1)
 	_grid.get_or_add(_cell(l.at), {})[l.id] = l
 
@@ -382,7 +426,14 @@ func in_reach(s: Soldier) -> Loot:
 ## Host: takes one away, for good.
 func take(l: Loot, by: Soldier) -> void:
 	drop_out(l.id)
+	took(l, by)
 	loot_taken.emit(l, by)
+
+
+## What everyone remembers of something being taken.
+func took(l: Loot, by: Soldier) -> void:
+	if l.kind == "tag":
+		tags[l.ammo] = by
 
 
 func drop_out(id: int) -> void:
@@ -417,7 +468,7 @@ func show(row: Array) -> void:
 
 ## Host: the use key was pressed. Gets out of a car, picks up a gun, or gets into a car.
 func use(s: Soldier) -> void:
-	if tends(s):
+	if task(s):
 		return  # the same key, held
 	if s.state.in_car():
 		cars[s.state.car - 1].leave(s)
@@ -474,6 +525,9 @@ func wants(s: Soldier, l: Loot) -> bool:
 			return has_room(st) or st.plates < int(Tuning.royale().plates_most)
 		"frag":
 			return st.grenades < MOST_FRAGS
+		"tag":
+			var of := game.soldiers[l.ammo]
+			return of.state.team == st.team and not of.state.alive
 	return false
 
 
@@ -609,8 +663,8 @@ func tends(s: Soldier) -> Soldier:
 	return best
 
 
-func tend_time(_s: Soldier) -> float:
-	return Tuning.royale().help_s
+func tend_time(s: Soldier) -> float:
+	return Tuning.royale().help_s if tends(s) else Tuning.royale().radio_s
 
 
 ## Who is helping this one up, or null.
@@ -628,6 +682,10 @@ func tended(s: Soldier) -> void:
 		downs.erase(o)
 		o.get_up(Tuning.royale().helped_up_health)
 		helped_up.emit(o, s)
+		return
+	var r := radio_for(s)
+	if r:
+		_call(r, s)
 
 
 ## Their time runs out, but not while someone is helping.
@@ -640,6 +698,129 @@ func _bleed(delta: float) -> void:
 				game.apply_damage(s, s, 1.0, false, "bled")
 				if game.over:
 					return
+
+
+# --- Radios -----------------------------------------------------------------
+
+## What holding the key would do here: a wounded Soldier, a Radio, or null.
+func task(s: Soldier) -> Object:
+	var o := tends(s)
+	return o if o else radio_for(s)
+
+
+## The radio someone stands at, whether or not it would do anything for them.
+func radio_near(s: Soldier) -> Radio:
+	if not s.state.alive or s.state.wounded or s.state.in_car() or s.state.flying():
+		return null
+	var reach: float = Tuning.royale().radio_reach_m * (1.2 if s.state.action == PlayerState.Act.TEND else 1.0)
+	for r in radios:
+		if r.at.distance_to(s.global_position) < reach:
+			return r
+	return null
+
+
+func radio_for(s: Soldier) -> Radio:
+	var r := radio_near(s)
+	return r if r and not r.used and would_do(r, s) else null
+
+
+func would_do(r: Radio, s: Soldier) -> bool:
+	return r.kind == "back" and may_call() and not to_call(s.state.team).is_empty()
+
+
+## Nobody comes back once the third area begins to close.
+func may_call() -> bool:
+	return game.tick < calls_end()
+
+
+func calls_end() -> float:
+	return areas[2][0]
+
+
+## Those of a squad whose tags it carries.
+func to_call(team: int) -> Array[Soldier]:
+	var out: Array[Soldier] = []
+	for id: int in tags:
+		var s := game.soldiers[id]
+		if s.state.team == team and not s.state.alive and not coming.has(id):
+			out.append(s)
+	return out
+
+
+func _call(r: Radio, s: Soldier) -> void:
+	var c := Call.new()
+	c.radio = r
+	c.by = s
+	c.tick = game.tick
+	c.over = r.at
+	c.back = to_call(s.state.team)
+	# The area may have gone from there by the time they land.
+	var then := area(game.tick + (float(Tuning.royale().back_after_s) + 20.0) * TICKS)
+	var off: Vector3 = (c.over - then[0]) * Vector3(1, 0, 1)
+	c.over = Vector3(then[0].x, c.over.y, then[0].z) + off.limit_length(maxf(0.0, then[1] * .8))
+	plans[s.state.team] = c.over
+	hear_call(c)
+
+
+func unpack_call(row: Array) -> void:
+	var c := Call.new()
+	c.radio = radios[row[1]]
+	c.by = game.soldiers[row[2]]
+	c.tick = row[3]
+	c.over = row[4]
+	for id: int in row[5]:
+		c.back.append(game.soldiers[id])
+	hear_call(c)
+
+
+func hear_call(c: Call) -> void:
+	c.radio.used = true
+	on_air.append(c)
+	for s in c.back:
+		tags.erase(s.state.id)
+		coming[s.state.id] = c
+	called.emit(c)
+
+
+## Someone has jumped who had been called for.
+func came(s: Soldier) -> void:
+	coming.erase(s.state.id)
+	tags.erase(s.state.id)
+
+
+## The tick at which those called for begin to jump.
+func back_at(c: Call) -> float:
+	return c.tick + float(Tuning.royale().back_after_s) * TICKS
+
+
+## Where the helicopter is that brings them. It is only for show: they begin in the air beside it.
+func returner(c: Call, tick: float) -> Transform3D:
+	var t := Tuning.royale()
+	var way := Vector3.FORWARD.rotated(Vector3.UP, hash([game.salt, c.tick]) % 628 / 100.0)
+	return Transform3D(Basis.looking_at(way), c.over + Vector3.UP * float(t.back_height_m) + way * float(t.flight_speed) * (tick - back_at(c)) / TICKS)
+
+
+func _bring_back() -> void:
+	for c in on_air:
+		if c.out >= c.back.size() or game.tick < back_at(c) + c.out * 22:
+			continue
+		var s := c.back[c.out]
+		c.out += 1
+		if s.state.alive or not squad(s.state.team).any(func(o: Soldier) -> bool: return o.state.alive):
+			coming.erase(s.state.id)  # a squad that is all out stays out
+			continue
+		var h := returner(c, game.tick)
+		game.come_back(s, h * Vector3(2.6 if c.out % 2 else -2.6, -2.0, 0), h.basis.get_euler().y)
+
+
+## Whoever is out leaves a tag, and the tags they carried themselves.
+func _leave_tags(s: Soldier, at: Vector3, n: int) -> void:
+	for id: int in [s.state.id] + tags.keys().filter(func(k: int) -> bool: return tags[k] == s):
+		var l := Loot.new()
+		l.kind = "tag"
+		l.ammo = id
+		put(l, _beside(s, at, n))
+		n += 1
 
 
 # --- Cars -------------------------------------------------------------------
@@ -671,6 +852,7 @@ func step(delta: float) -> void:
 				for l in near(s.global_position, TOUCH):
 					if l.kind != "gun" and wants(s, l):
 						_collect(s, l)
+	_bring_back()
 	if game.tick % roundi(TICKS) == 0:
 		var cost: float = _area(game.tick)[6] * float(Tuning.royale().area_hurt)
 		for s in game.soldiers:
@@ -687,6 +869,8 @@ func news() -> void:
 	if closing != _was_closing:
 		_was_closing = closing
 		area_news.emit("closing" if closing else "closed")
+	if on_air and game.now() > on_air[0].tick + 60.0 * TICKS:
+		on_air.pop_front()
 
 
 func squad(team: int) -> Array:
@@ -721,7 +905,9 @@ func fell(s: Soldier) -> void:
 			l.kind = what[0]
 			put(l, _beside(s, at, n))
 			n += 1
-	if not _others_up(s):  # nobody is left to help those who lie there
+	if _others_up(s):
+		_leave_tags(s, at, n)
+	else:  # nobody is left to help those who lie there
 		for o: Soldier in squad(st.team):
 			if o.state.alive and o.state.wounded:
 				game.apply_damage(o, o, PlayerState.MAX_HEALTH * 10, false, "bled")

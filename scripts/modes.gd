@@ -35,7 +35,7 @@ static func limit(id: String) -> int:
 
 static func goal(id: String) -> String:
 	if id == "royale":
-		return "Squads of %d, one life each. The last squad standing wins." % Royale.SQUAD
+		return "Squads of %d. Help up your wounded, call back your dead. The last squad standing wins." % Royale.SQUAD
 	if id == "walk":
 		return "Walk round it. N goes to the next place, F3 shows the frame rate."
 	if id == "range":

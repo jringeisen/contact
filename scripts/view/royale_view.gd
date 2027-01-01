@@ -7,7 +7,7 @@ const NEAR := 34.0  ## metres within which things lying about are drawn
 const FAR := 42.0  ## and beyond which they are put away again
 const CLOTHS := [Color(.30, .33, .25), Color(.42, .37, .27), Color(.27, .30, .34)]
 const OURS := Color(.22, .42, .62)
-const GLINTS := {"gun": Color(1.0, .80, .42), "ammo": Color(.75, .90, .45), "armor": Color(.45, .72, 1.0), "frag": Color(1.0, .50, .32)}
+const GLINTS := {"gun": Color(1.0, .80, .42), "ammo": Color(.75, .90, .45), "armor": Color(.45, .72, 1.0), "frag": Color(1.0, .50, .32), "tag": Color(.55, .80, 1.0)}
 const WALL_LOW := -25.0
 const WALL_TALL := 190.0
 
@@ -23,6 +23,8 @@ var _canopies := {}  ## Soldier -> [node, seconds open]
 var _dropped := []  ## canopies let go: [node, age, drift]
 var _things := {}  ## loot id -> node
 var _wait := 0.0
+var _lamps := []  ## the light on each of `royale.radios`
+var _returners := {}  ## Call -> the helicopter that brings people back
 var _wall := MeshInstance3D.new()
 var _wall_look := ShaderMaterial.new()
 var cars: Array[CarView] = []  ## one for each of `royale.cars`
@@ -68,7 +70,7 @@ func setup(m: Match, p: Soldier, v: FirstPersonView, e: Effects) -> void:
 
 
 func _ready() -> void:
-	_models = {"ammo": FieldModels.thing("ammo"), "armor": FieldModels.thing("armor"), "frag": FieldModels.thing("frag"), "transport": FieldModels.transport()}
+	_models = {"ammo": FieldModels.thing("ammo"), "armor": FieldModels.thing("armor"), "frag": FieldModels.thing("frag"), "tag": FieldModels.thing("tag"), "transport": FieldModels.transport()}
 	for i in Royale.FLYERS:
 		var n: Node3D = _models.transport.duplicate()
 		add_child(n)
@@ -81,6 +83,10 @@ func _ready() -> void:
 		n.setup(c, self)
 		cars.append(n)
 	game.impact.connect(func(h: Impact) -> void: cars[h.car].crash(h))
+	for r in royale.radios:
+		_stand(r)
+	royale.called.connect(func(c: Royale.Call) -> void:
+		Sfx.play_at("radio", c.radio.at + Vector3.UP, 4, 120))
 	game.car_back.connect(func(c: Car) -> void: cars[c.id].mend())
 	var ring := CylinderMesh.new()
 	ring.top_radius = 1.0
@@ -149,6 +155,8 @@ func _process(delta: float) -> void:
 		return
 	var now := game.now() + Engine.get_physics_interpolation_fraction() - 1.0
 	_fly(now, delta)
+	_bring_back(now, delta)
+	_blink()
 	_open_canopies(delta)
 	_wait -= delta
 	if _wait <= 0.0:
@@ -179,6 +187,59 @@ func _fly(now: float, delta: float) -> void:
 		n.global_transform = royale.flyer(i, now)
 		n.get_node("rotor").rotation.y += delta * 31.0
 		n.get_node("tail_rotor").rotation.x += delta * 60.0
+
+
+## The helicopter of each call, from when it comes near until it has gone.
+func _bring_back(now: float, delta: float) -> void:
+	for c in royale.on_air:
+		if c.radio.kind == "back" and absf(now - royale.back_at(c)) < 12.0 * Royale.TICKS:
+			if not _returners.has(c):
+				var n: Node3D = _models.transport.duplicate()
+				add_child(n)
+				n.add_to_group("washes")
+				sound(n, "rotor", 0.0, 60.0)
+				_returners[c] = n
+	for c: Royale.Call in _returners.keys():
+		var n: Node3D = _returners[c]
+		if now > royale.back_at(c) + 12.0 * Royale.TICKS:
+			n.queue_free()
+			_returners.erase(c)
+			continue
+		n.global_transform = royale.returner(c, now)
+		n.get_node("rotor").rotation.y += delta * 31.0
+		n.get_node("tail_rotor").rotation.x += delta * 60.0
+
+
+func _stand(r: Royale.Radio) -> void:
+	var n := FieldModels.thing("radio")
+	add_child(n)
+	n.global_position = r.at
+	n.rotation.y = hash(r.place) % 628 / 100.0
+	Materials.light(n)
+	for mi: GeometryInstance3D in n.find_children("*", "GeometryInstance3D", true, false):
+		mi.visibility_range_end = 160.0
+	var lamp := MeshInstance3D.new()
+	var ball := SphereMesh.new()
+	ball.radius = .035
+	ball.height = .07
+	lamp.mesh = ball
+	var look := StandardMaterial3D.new()
+	look.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	lamp.material_override = look
+	lamp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	lamp.visibility_range_end = 160.0
+	lamp.position = Vector3(-.17, .79, .05)
+	n.add_child(lamp)
+	_lamps.append(look)
+
+
+## Green while a radio can still be used, red and blinking for as long as its call is on the air, and dark after that.
+func _blink() -> void:
+	for i in _lamps.size():
+		var r := royale.radios[i]
+		var busy := royale.on_air.any(func(c: Royale.Call) -> bool: return c.radio == r)
+		var on := fmod(Time.get_ticks_msec() / 1000.0, .5) < .25 if busy else true
+		_lamps[i].albedo_color = Color(.08, .08, .08) if r.used and not (busy and on) else (Color(1.0, .22, .12) if busy else Color(.35, 1.0, .45))
 
 
 func _open_canopies(delta: float) -> void:
@@ -227,7 +288,8 @@ func _lay_out() -> void:
 		if l == null or l.at.distance_to(here) > FAR:
 			_things[id].queue_free()
 			_things.erase(id)
-	_missing = royale.near(here, NEAR).filter(func(l: Royale.Loot) -> bool: return not _things.has(l.id))
+	_missing = royale.near(here, NEAR).filter(func(l: Royale.Loot) -> bool:
+		return not _things.has(l.id) and (l.kind != "tag" or game.soldiers[l.ammo].state.team == player.state.team))  # nobody else has a use for it
 	_missing.sort_custom(func(a: Royale.Loot, b: Royale.Loot) -> bool: return a.at.distance_squared_to(here) < b.at.distance_squared_to(here))
 
 

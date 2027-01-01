@@ -39,8 +39,8 @@ func setup(p_hud: Hud, p_view: FirstPersonView, p_map: Minimap) -> void:
 			hud.alert("Squad %d is out.  %d left" % [squad + 1, place - 1], true))
 	royale.collected.connect(func(s: Soldier, what: String) -> void:
 		if s == soldier:
-			hud.award(Royale.NAMES[what], 0)
-			Sfx.play_ui({"ammo": "shell_in", "armor": "switch", "frag": "pin"}[what], -8))
+			hud.award(Royale.NAMES[what] if what != "tag" else "Tag taken.  Find a radio", 0)
+			Sfx.play_ui({"ammo": "shell_in", "armor": "switch", "frag": "pin", "tag": "reward"}[what], -8))
 	royale.went_down.connect(func(s: Soldier, by: Soldier, _how: String) -> void:
 		if s != soldier and s.state.team == soldier.state.team:
 			hud.alert("%s is wounded" % s.state.name, false)
@@ -49,6 +49,12 @@ func setup(p_hud: Hud, p_view: FirstPersonView, p_map: Minimap) -> void:
 	royale.helped_up.connect(func(s: Soldier, by: Soldier) -> void:
 		if s.state.team == soldier.state.team:
 			hud.alert("%s helped %s up" % ["You" if by == soldier else by.state.name, "you" if s == soldier else s.state.name], true))
+	royale.called.connect(func(k: Royale.Call) -> void:
+		Sfx.play_ui("radio", -8)
+		if k.by.state.team == soldier.state.team:
+			hud.alert("%s called for %s" % ["You" if k.by == soldier else k.by.state.name, _names(k.back)], true)
+		else:
+			hud.alert("Squad %d is calling someone back: %s" % [k.by.state.team + 1, k.radio.place], false))
 	royale.marked.connect(func(m: Royale.Mark) -> void:
 		if m.by.state.team == soldier.state.team:
 			Sfx.play_ui("radio", -16))
@@ -95,6 +101,7 @@ func _draw() -> void:
 	_squad()
 	_marks(c)
 	_wounded(c)
+	_tags(c)
 	if st.alive and not st.wounded:
 		_armor(st)
 		_prompts(c, st)
@@ -102,6 +109,8 @@ func _draw() -> void:
 		var all := royale.squad(st.team).any(func(s: Soldier) -> bool: return s.state.alive)
 		_on(Vector2(c.x, size.y - 130), "Watching %s" % view.watched.state.name, 26, Hud.INK, HORIZONTAL_ALIGNMENT_CENTER)
 		_on(Vector2(c.x, size.y - 100), "Click for the next one" if all else "Your squad is out.  Click for the next one", 18, Color(Hud.INK, .75), HORIZONTAL_ALIGNMENT_CENTER)
+		if all:
+			_on(Vector2(c.x, size.y - 164), _hope(), 20, AMBER, HORIZONTAL_ALIGNMENT_CENTER)
 
 
 static func _minutes(s: float) -> String:
@@ -205,7 +214,7 @@ func _wounded(c: Vector2) -> void:
 	var at := Vector2(c.x, size.y - 190)
 	if st.action == PlayerState.Act.TEND and st.action_total > 0.0:
 		var o := royale.tends(soldier)
-		_bar(at, st.action_time() / st.action_total, "Helping %s up" % o.state.name if o else "", Hud.ALLY)
+		_bar(at, st.action_time() / st.action_total, "Helping %s up" % o.state.name if o else "Calling", Hud.ALLY)
 	elif st.wounded:
 		var by := royale.helper_of(soldier)
 		var beat := .75 + .25 * sin(_time * 4)
@@ -216,6 +225,58 @@ func _wounded(c: Vector2) -> void:
 			_bar(at, by.state.action_time() / maxf(.1, by.state.action_total), "%s is helping you up" % by.state.name, Hud.ALLY)
 		else:
 			_bar(at, st.health / PlayerState.MAX_HEALTH, "Wounded.  Crawl to your squad.  %d s" % ceili(st.health / PlayerState.MAX_HEALTH * bleed), AMBER)
+
+
+static func _names(all: Array[Soldier]) -> String:
+	return " and ".join(all.map(func(s: Soldier) -> String: return s.state.name))
+
+
+## Seconds until someone called for is there.
+func _back_in(s: Soldier) -> int:
+	return maxi(0, ceili((royale.back_at(royale.coming[s.state.id]) - game.now()) / Royale.TICKS))
+
+
+## What someone who is out can hope for.
+func _hope() -> String:
+	if royale.coming.has(soldier.state.id):
+		return "You come back in %d" % _back_in(soldier)
+	if not royale.may_call():
+		return "Nobody can be called back any more"
+	if royale.tags.has(soldier.state.id):
+		return "%s has your tag, and can call you back at a radio" % royale.tags[soldier.state.id].state.name
+	return "Your squad can take your tag to a radio and call you back"
+
+
+## Tags of the squad that lie about, and the nearest radio once one is carried.
+func _tags(c: Vector2) -> void:
+	if not soldier.state.alive or soldier.state.flying() or not royale.may_call():
+		return
+	for l: Royale.Loot in royale.loot.values():
+		if l.kind == "tag" and royale.wants(soldier, l):
+			var p := _on_screen(c, l.at + Vector3.UP * .5)
+			draw_circle(p, 12, Color(0, 0, 0, .55), true, -1, true)
+			draw_rect(Rect2(p - Vector2(4, 6), Vector2(8, 12)), Hud.ALLY)
+			draw_circle(p + Vector2(0, -3), 1.6, Color(0, 0, 0, .8))
+			_on(p + Vector2(0, 30), "%s's tag  %d m" % [game.soldiers[l.ammo].state.name, roundi(_here().distance_to(l.at))], 16, Hud.ALLY, HORIZONTAL_ALIGNMENT_CENTER)
+	if royale.to_call(soldier.state.team).is_empty():
+		return
+	var best: Royale.Radio
+	for r in royale.radios:
+		if r.kind == "back" and not r.used and (best == null or r.at.distance_to(_here()) < best.at.distance_to(_here())):
+			best = r
+	if best and best.at.distance_to(_here()) > 6.0:
+		var p := _on_screen(c, best.at + Vector3.UP * 1.2)
+		radio_sign(self, "back", p, 10.0, AMBER)
+		_on(p + Vector2(0, 30), "%s  %d m" % [best.place, roundi(_here().distance_to(best.at))], 16, AMBER, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+## A mast with waves to both sides.
+static func radio_sign(on: CanvasItem, _kind: String, p: Vector2, r: float, ink: Color) -> void:
+	on.draw_circle(p, r + 3.0, Color(0, 0, 0, .6 * ink.a), true, -1, true)
+	on.draw_line(p + Vector2(0, -r * .2), p + Vector2(0, r * .8), ink, 2.0, true)
+	on.draw_circle(p + Vector2(0, -r * .25), 2.0, ink, true, -1, true)
+	for side: float in [0.0, PI]:
+		on.draw_arc(p + Vector2(0, -r * .25), r * .6, side - .7, side + .7, 10, ink, 1.8, true)
 
 
 func _bar(at: Vector2, share: float, what: String, ink: Color) -> void:
@@ -262,7 +323,9 @@ func _squad() -> void:
 		var ink := Hud.ALLY if st.alive else Color(Hud.INK, .4)
 		var words := st.name
 		if not st.alive:
-			words += "   out"
+			words += "   out" if not royale.may_call() else "   tag taken" if royale.tags.has(st.id) else "   out, left a tag"
+			if royale.coming.has(st.id):
+				words = "%s   back in %d" % [st.name, _back_in(s)]
 		elif st.wounded:
 			words += "   wounded"
 			ink = AMBER
@@ -348,6 +411,9 @@ func _prompts(c: Vector2, st: PlayerState) -> void:
 	var hurt := royale.tends(soldier)
 	if hurt and st.action != PlayerState.Act.TEND:
 		_key(low, KeyBindings.key("use"), "Hold to help %s up" % hurt.state.name)
+	elif royale.radio_for(soldier) and st.action != PlayerState.Act.TEND:
+		_key(low, KeyBindings.key("use"), "Hold to call back %s" % _names(royale.to_call(st.team)))
+		_on(low + Vector2(0, 34), "Everyone will hear it", 16, Color(Hud.INK, .7), HORIZONTAL_ALIGNMENT_CENTER)
 	elif _found and royale.loot.get(_found.id) == _found:
 		var what := _found.title()
 		var parts: int = _found.build.get("attachments", {}).size()

@@ -61,6 +61,14 @@ func _draw() -> void:
 			_arrow(p, atan2(royale.along.x, -royale.along.z), 11.0, Hud.INK)
 	for n: Array in game.level.names():
 		_text(at.call(n[1]) + Vector2(0, -10), n[0], 17, Color(Hud.INK, .92))
+	for r in royale.radios:
+		var p: Vector2 = at.call(r.at)
+		var busy := royale.on_air.any(func(c: Royale.Call) -> bool: return c.radio == r)
+		if busy:  # for everyone to see
+			var k := fmod(Time.get_ticks_msec() / 1000.0, 1.2) / 1.2
+			draw_arc(p, 8 + 18 * k, 0, TAU, 40, Color(RoyaleHud.AMBER, 1 - k), 3.0, true)
+		if busy or not r.used:
+			RoyaleHud.radio_sign(self, r.kind, p, 9.0, RoyaleHud.AMBER if busy else Hud.INK)
 	for c: Car in royale.cars:
 		if not c.gone:
 			draw_rect(Rect2(at.call(c.place().origin) - Vector2(2.5, 2.5), Vector2(5, 5)), Color(.95, .95, .9, .8))

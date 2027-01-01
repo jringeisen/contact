@@ -116,14 +116,16 @@ func at_tick(t: int, what: Callable) -> void:
 	_later.append([t, what])
 
 
-func spawn_soldier(s: Soldier, life: int, at: Vector3, yaw: float, guns: Array) -> void:
+func spawn_soldier(s: Soldier, life: int, at: Vector3, yaw: float, guns: Array, falling := false) -> void:
 	s.carry_next(guns)
 	s.next_kit = {}
 	s.kit = guns[2]
 	if s == me:
 		_guesses.clear()
 		s.spawn(at, yaw)
-		if royale:
+		if royale and falling:
+			s.jump_in()
+		elif royale:
 			s.fly_in()
 		s.life = life
 	else:
@@ -134,6 +136,8 @@ func spawn_soldier(s: Soldier, life: int, at: Vector3, yaw: float, guns: Array) 
 		s.next_weapon = null
 		s.next_sidearm = null
 		s.weapon = s.guns[s.state.slot]
+	if royale:
+		royale.came(s)
 	spawned.emit(s)
 
 

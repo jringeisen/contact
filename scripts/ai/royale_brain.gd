@@ -19,6 +19,10 @@ const DANGER := 45.0  ## metres within which an enemy in sight keeps it from hel
 const WAITERS := .25  ## share of bots that leave someone wounded lying there, to catch whoever comes to help
 const FINISHES := 14.0  ## metres from which a bot shoots someone wounded. From further off it has to come over, which leaves their squad some time.
 
+const LURES := 250.0  ## metres from which a call by radio draws other squads, one in three
+const CALL_FROM := 400.0  ## metres it goes to a radio
+const TAG_FROM := 180.0  ## and to a tag
+
 const CALLS_EVERY := 12.0  ## seconds between the enemies that bots of one squad point out
 
 var want: Royale.Loot  ## going to get this
@@ -32,6 +36,9 @@ var _left := {}  ## ids of things marked by someone else -> the tick until which
 var _called: Soldier  ## the enemy it last thought of pointing out
 var _aid: Soldier  ## wounded, and it is on its way to them
 var _aid_wait := 0.0
+var _errand := Vector3.INF  ## where someone wounded, a tag, or the radio to call from is
+var _errand_asked := 0
+var _later := {}  ## ids of tags it could not get to -> the tick from which it tries again
 var _unseen := 99.0  ## seconds since it was last in danger
 var _waits := false  ## one of the WAITERS
 var _bait: Soldier
@@ -70,6 +77,8 @@ func reset() -> void:
 	_spot = Vector3.INF
 	_jump_in = -1.0
 	_shunned.clear()
+	_later.clear()
+	_errand = Vector3.INF
 	_rest = 0.0
 	_told = Vector3.INF
 	_left.clear()
@@ -182,6 +191,18 @@ func _mind_wounded(delta: float) -> void:
 	if _aid and _aid != was:
 		_leave_things()
 		_repath = 0.0
+	# The moment there is no danger, it thinks of whoever is out.
+	var before := _errand
+	_errand = _aid.global_position if _aid else Vector3.INF
+	if _aid == null and _unseen > 2.0 and _armed() and _royale.may_call() \
+			and game.soldiers.any(func(s: Soldier) -> bool: return s.state.team == me.state.team and not s.state.alive and not _royale.coming.has(s.state.id)):
+		var tag := _tag()
+		var radio := _radio() if tag == null else null
+		_errand = tag.at if tag else radio.at if radio else Vector3.INF
+	if _errand != Vector3.INF and (before == Vector3.INF or before.distance_to(_errand) > 3.0):
+		_leave_things()
+		_told = Vector3.INF
+		_repath = 0.0
 
 
 ## An enemy in sight who can shoot back and is near, or a hit a moment ago.
@@ -192,7 +213,9 @@ func _in_danger() -> bool:
 ## Beside them, kneels and helps. In danger it lets go, unless it is nearly done.
 func _tend(c: PlayerCommand, delta: float) -> void:
 	var busy := me.state.action == PlayerState.Act.TEND
-	if _aid == null or _royale.tends(me) != _aid or (_in_danger() and not (busy and me.state.action_left < 1.2)):
+	var task := _royale.task(me)
+	var radio := task is Royale.Radio and (busy or not _others_call())
+	if task == null or not (task == _aid or radio) or (_in_danger() and not (busy and me.state.action_left < 1.2)):
 		return
 	for key: String in ["fire", "aim", "sprint", "jump", "reload", "grenade", "melee", "use"]:
 		c.set(key, false)
@@ -200,9 +223,52 @@ func _tend(c: PlayerCommand, delta: float) -> void:
 	c.slot = me.state.slot
 	c.crouch = true
 	c.help = true
-	_turn_to(_aid.global_position, delta)
+	_turn_to(task.at + Vector3.UP * .6 if radio else _aid.global_position, delta)
 	_held_up = 0.0
 	_stray = 0.0
+
+
+## Whether someone else of its squad is at a radio already.
+func _others_call() -> bool:
+	return game.soldiers.any(func(s: Soldier) -> bool: return s != me and s.state.team == me.state.team and s.state.action == PlayerState.Act.TEND and _royale.task(s) is Royale.Radio)
+
+
+## The radio it can get to in time to call someone back, or null. With a person about it only goes to one close by.
+func _radio() -> Royale.Radio:
+	if not _armed() or not _royale.may_call() or _royale.to_call(me.state.team).is_empty():
+		return null
+	var best: Royale.Radio
+	var least := CALL_FROM if _person() == null else 60.0
+	for r in _royale.radios:
+		var d := r.at.distance_to(me.global_position)
+		var there := game.tick + (d * 1.35 / RUN + 8.0) * Royale.TICKS
+		if r.kind == "back" and not r.used and d < least and there < _royale.calls_end() and _royale.safe_by(r.at, there) > 5.0:
+			least = d
+			best = r
+	return best
+
+
+## A tag of its squad's that lies about, with nobody after it.
+func _tag() -> Royale.Loot:
+	if not _royale.may_call():
+		return null
+	for l: Royale.Loot in _royale.loot.values():
+		var d := l.at.distance_to(me.global_position)
+		if l.kind == "tag" and d < TAG_FROM and _royale.wants(me, l) and _later.get(l.id, 0) < game.tick and _royale.safe_by(l.at, game.tick + (d * 1.35 / RUN + 5.0) * Royale.TICKS) > 10.0 \
+				and not game.soldiers.any(func(s: Soldier) -> bool:
+					var b = game.brains.get(s)
+					return s != me and s.state.team == me.state.team and s.state.alive and b is RoyaleBrain and b.want == l):
+			return l
+	return null
+
+
+## Where another squad has just called from, if this one is drawn there.
+func _drawn_to() -> Vector3:
+	for c in _royale.on_air:
+		if c.by.state.team != me.state.team and game.tick < c.tick + 32.0 * Royale.TICKS and hash([game.salt, c.tick, me.state.team]) % 3 == 0 \
+				and c.radio.at.distance_to(me.global_position) < LURES and _royale.safe_by(c.radio.at, game.tick) > 20.0:
+			return c.radio.at
+	return Vector3.INF
 
 
 ## Wounded: crawls to whoever of the squad is up.
@@ -288,7 +354,7 @@ func _spares(s: Soldier) -> bool:
 		if s.global_position.distance_to(me.global_position) < 60.0:
 			_bait = s
 		return true
-	return not s.state.is_bot and s.weapon.unarmed() and game.tick < (_royale.off_land + CALM) * Royale.TICKS and s.global_position.distance_to(me.global_position) > 10.0
+	return not s.state.is_bot and s.weapon.unarmed() and game.tick < maxf(_royale.off_land * Royale.TICKS, s.born) + CALM * Royale.TICKS and s.global_position.distance_to(me.global_position) > 10.0
 
 
 ## The first person in the squad who is alive, or null.
@@ -338,7 +404,7 @@ func _fly(delta: float) -> PlayerCommand:
 		_spot_wait = 1.5
 		_spot = _landing(person.global_position + person.velocity * Vector3(1, 0, 1) * (2.0 if person.state.flying() else 0.0), 14.0)
 	elif _spot == Vector3.INF:
-		_spot = _landing(_plan())
+		_spot = _landing(_plan() if me.born < _royale.off_land * Royale.TICKS else _mate(), 25.0 if me.born > _royale.off_land * Royale.TICKS else 55.0)
 	var to := _spot - me.global_position
 	var far := Vector2(to.x, to.z).length()
 	_turn_to(Vector3(_spot.x, me.eye().y - far * .2, _spot.z) if far > 3.0 else me.eye() + Basis(Vector3.UP, _yaw) * Vector3.FORWARD, delta)
@@ -347,6 +413,14 @@ func _fly(delta: float) -> PlayerCommand:
 	c.move = _towards(_spot) * clampf(far / 6.0, 0.0, 1.0)
 	c.jump = st.move == PlayerState.Move.FALL and far > maxf(0.0, -to.y - 45.0) * .4 + 80.0
 	return c
+
+
+## Where to come down again: beside whoever of the squad is there.
+func _mate() -> Vector3:
+	for s in game.soldiers:
+		if s != me and s.state.team == me.state.team and s.state.on_foot() and not s.state.flying():
+			return s.global_position
+	return _plan()
 
 
 ## The place its squad has agreed on: one near the way they fly, with few others going there.
@@ -456,7 +530,13 @@ func _leave_things() -> void:
 func _pressing() -> bool:
 	if _fleeing and _royale.safe_by(me.global_position, game.tick) < 25.0 and not me.weapon.unarmed():
 		return _path_i < _path.size()
-	return false
+	if _errand == Vector3.INF or _in_danger() or me.weapon.unarmed():
+		return false
+	# An enemy far off does not keep it from a squadmate who needs it.
+	if _path_i >= _path.size() and _asked == null and _errand.distance_to(me.global_position) > 1.6 and game.tick > _errand_asked + 90:
+		_errand_asked = game.tick
+		_go_to(_errand)
+	return _path_i < _path.size()
 
 
 func _choose_gun(c: PlayerCommand, delta: float, low: bool) -> void:
@@ -581,6 +661,9 @@ func _fetch(c: PlayerCommand, delta: float) -> bool:
 	var far := Vector2(to.x, to.z).length()
 	if _want_time <= 0.0 or (_arrived() and (far > 3.0 or absf(to.y) > 1.5)):
 		_shunned[want.id] = true  # no way there
+		if want.kind == "tag":  # or something kept it, and it tries again
+			_shunned.erase(want.id)
+			_later[want.id] = game.tick + int(8.0 * Royale.TICKS)
 		want = null
 		_repath = 0.0
 		return false
@@ -612,12 +695,14 @@ func _choose_destination() -> void:
 		return  # in a moment
 	_chose = game.tick
 	_repath = _rng.randf_range(7.0, 12.0)
-	if _fleeing:
-		_go_to(_safe_place())
-		return
 	if _aid:
 		_go_to(_aid.global_position)
 		_repath = 1.5
+		return
+	if _recall():
+		return
+	if _fleeing:
+		_go_to(_safe_place())
 		return
 	var here := me.global_position
 	if _bait and _bait.state.alive and _bait.state.wounded and _armed() and here.distance_to(_bait.global_position) < 60.0:
@@ -669,6 +754,12 @@ func _choose_destination() -> void:
 		if _rng.randf() < .5:
 			_go_to(_around(to, 3.0, 12.0))
 		return
+	var lure := _drawn_to() if armed else Vector3.INF
+	if lure != Vector3.INF and here.distance_to(lure) > 12.0:
+		heading = lure
+		_go_to(_around(lure, 6.0, 14.0))
+		_repath = 5.0
+		return
 	# Leads: on through the island, towards where the area is going, by way of places with things.
 	if heading != Vector3.INF and here.distance_to(heading) < 6.0:
 		heading = Vector3.INF
@@ -677,6 +768,29 @@ func _choose_destination() -> void:
 	if heading == Vector3.INF or _rng.randf() < .2:
 		heading = _next_stop()
 	_go_to(heading)
+
+
+## Goes for a squadmate's tag, or with one to a radio, if there is time for it. Says whether it does.
+func _recall() -> bool:
+	if not _armed() or _unseen < 2.0:  # a shot somewhere is no reason to leave someone
+		return false
+	var here := me.global_position
+	var tag := _tag()
+	if tag:
+		want = tag
+		_want_time = 8.0 + here.distance_to(tag.at) * .6
+		_repath = _want_time
+		_go_to(tag.at)
+		return true
+	var radio := _radio()
+	if radio:
+		want = null
+		heading = radio.at
+		_repath = 3.0
+		if here.distance_to(radio.at) > 1.6:
+			_go_to(radio.at)
+		return true
+	return false
 
 
 ## The nearest thing it has a use for and that nobody of its squad is after.

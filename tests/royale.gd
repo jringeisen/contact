@@ -1,6 +1,6 @@
 extends Node3D
 ## Closing Ground without a picture: the flight and the fall, what lies about, armor, the area, who wins, and cars.
-## Run: godot --headless --fixed-fps 60 --path . res://tests/royale.tscn [-- drop loot plates marks told wounded aid area cars nav mates bots]
+## Run: godot --headless --fixed-fps 60 --path . res://tests/royale.tscn [-- drop loot plates marks told wounded aid radio recall area cars nav mates bots]
 ## Each part can run by itself, and all but "bots" run when none is named. "bots" plays whole rounds between bots;
 ## SALTS says which, and tests/rounds.py plays many at once and sums them up. With PEOPLE=1 a bot plays as if it were a person, whom its squad goes along with.
 
@@ -93,7 +93,7 @@ func land(places: Array) -> void:
 func _ready() -> void:
 	var parts := Array(OS.get_cmdline_user_args())
 	if parts.is_empty():
-		parts = ["drop", "loot", "plates", "marks", "told", "wounded", "aid", "area", "cars", "nav", "mates"]
+		parts = ["drop", "loot", "plates", "marks", "told", "wounded", "aid", "radio", "recall", "area", "cars", "nav", "mates"]
 	level = Levels.make("island")
 	add_child(level)
 	await ticks(3)
@@ -222,7 +222,7 @@ func _loot() -> void:
 	var body := s.global_position
 	finish(s, foe)
 	await ticks(3)
-	check(not s.state.alive and r.loot.size() == before + 4, "the dead leave two guns, grenades and ammo")
+	check(not s.state.alive and r.loot.size() == before + 5, "the dead leave two guns, grenades, ammo and a tag")
 	check(r.near(body, 2.0).size() >= 4, "where they fell")
 	check(foe.state.rewards == [0, 0, 0, 0] and foe.state.streak == 0, "kills earn no strikes")
 	var other := game.soldiers[1]
@@ -619,6 +619,139 @@ func _aid() -> void:
 	check(brain._visible and brain._target == low, "then the one who lies there")
 
 
+## Tags, calling by radio, and who comes back.
+func _radio() -> void:
+	while not level.walkable():
+		await ticks(5)
+	await start(7)
+	var r := game.royale
+	var s := game.soldiers[0]
+	var mate := game.soldiers[1]
+	var foe := game.soldiers[3]
+	var hand: Hand = game.brains[s]
+	check(r.radios.filter(func(o: Royale.Radio) -> bool: return o.kind == "back").size() == 4, "four radios can call people back")
+	var other := Match.new()
+	other.level = level
+	other.salt = 7
+	other.set_mode("royale")
+	check(other.royale.radios.map(func(o: Royale.Radio) -> Vector3: return o.at) == r.radios.map(func(o: Royale.Radio) -> Vector3: return o.at), "the same four for everyone")
+	other.free()
+	var news := []
+	r.called.connect(func(c: Royale.Call) -> void: news.append(c))
+	land([Vector3(-60.3, 0, 26.4), Vector3(-60.3, 0, 20), Vector3(-70, 0, 40), Vector3(-40, 0, 26)])
+	game.tick = int(r.off_land * 60) + 600
+	await ticks(5)
+	finish(mate, foe)
+	await ticks(3)
+	var lying := func() -> Array: return r.loot.values().filter(func(l: Royale.Loot) -> bool: return l.kind == "tag")
+	check(lying.call().size() == 1 and lying.call()[0].ammo == 1, "who is out leaves a tag")
+	var tag: Royale.Loot = lying.call()[0]
+	check(not r.wants(foe, tag) and r.wants(s, tag), "only of use to their own squad")
+	foe.spawn(tag.at, 0)
+	await ticks(8)
+	check(lying.call().size() == 1, "another squad walks over it")
+	foe.spawn(Vector3(-20, level.floor_at(Vector3(-20, 0, 60)), 60), 0)
+	s.spawn(tag.at + Vector3.UP * .1, 0)
+	await ticks(8)
+	check(lying.call().is_empty() and r.tags == {1: s}, "their own takes it")
+	# Whoever carries it falls in turn.
+	finish(s, foe)
+	await ticks(3)
+	check(r.tags.is_empty() and lying.call().size() == 2, "whoever carried it leaves both")
+	var third := game.soldiers[2]
+	game.brains[third].c = PlayerCommand.new()
+	for l: Royale.Loot in lying.call():
+		third.spawn(l.at + Vector3.UP * .1, 0)
+		await ticks(8)
+	check(r.to_call(0).size() == 2, "the third takes both")
+	var radio := r.radios[0]
+	check(radio.kind == "back" and not radio.used, "goes to the radio at the %s" % radio.place)
+	third.spawn(radio.at + Vector3(0, .1, 1.2), 0)
+	hand = game.brains[third]
+	await ticks(5)
+	var held := 0
+	for i in 200:
+		hand.c.help = true
+		await ticks(1)
+	check(news.is_empty() and third.state.action == PlayerState.Act.TEND, "holds the key for a while")
+	await ticks(3)
+	check(third.state.action == PlayerState.Act.NONE, "letting go stops it")
+	while news.is_empty() and held < 600:
+		hand.c.help = true
+		await ticks(1)
+		held += 1
+	check(absi(held - 361) < 5 and news[0].back.size() == 2 and news[0].by == third and radio.used, "after 6 s it is called, for both (%.1f s)" % (held / 60.0))
+	for i in 400:
+		hand.c.help = true
+		await ticks(1)
+	check(news.size() == 1, "and cannot be again")
+	check(Royale.Radio and r.coming.size() == 2 and r.tags.is_empty(), "the tags are used up")
+	await ticks(60 * 12)
+	check(not s.state.alive, "they are not there at once")
+	await ticks(60 * 3)
+	check(s.state.alive and mate.state.alive and s.state.move in [PlayerState.Move.FALL, PlayerState.Move.CHUTE], "20 s after the call both are in the air")
+	check(s.weapon.unarmed() and s.state.grenades == 0 and s.state.armor == 0.0 and s.state.plates == 0 and s.state.health == 100.0, "with empty hands")
+	check(r.coming.is_empty(), "nobody is waited for any more")
+	for i in 60 * 30:
+		await ticks(1)
+		if s.state.move == PlayerState.Move.NORMAL and mate.state.move == PlayerState.Move.NORMAL:
+			break
+	check(s.state.on_floor and s.global_position.distance_to(radio.at) < 90.0 and s.state.health == 100.0, "and land %.0f m from the radio" % s.global_position.distance_to(radio.at))
+	# A squad that is all out stays out, also when someone was on the way.
+	var second := r.radios[1]
+	finish(mate, foe)
+	r.tags[1] = third
+	r._call(second, third)
+	r.places.erase(0)
+	for o: Soldier in [s, third]:
+		finish(o, foe)
+	game.over = false
+	await ticks(60 * 22)
+	check(not mate.state.alive and not s.state.alive, "a squad that is all out stays out")
+	# And in time.
+	game.over = false
+	s.state.alive = true
+	s.spawn(r.radios[2].at + Vector3(0, .1, 1.2), 0)
+	r.coming.clear()
+	r.tags[1] = s
+	check(r.task(s) == r.radios[2], "it would work")
+	game.tick = int(r.areas[2][0]) + 1
+	check(r.task(s) == null, "until the third area begins to close")
+	# What a joiner makes of it.
+	var c: Royale.Call = news[0]
+	check(c.pack()[0] == "called" and bytes_to_var(var_to_bytes(c.pack())) == c.pack(), "a call can be sent")
+
+
+## Bots: fetch a tag, go to a radio, and call.
+func _recall() -> void:
+	while not level.walkable():
+		await ticks(5)
+	await start(7)
+	var r := game.royale
+	land([Vector3(-20, 0, 52), Vector3(-24, 0, 50), Vector3(-26, 0, 56)])
+	for o in game.soldiers:
+		if o.state.team != 0:
+			o.state.alive = false
+			o.global_position = Vector3(0, -50, 0)
+		else:
+			o.state.is_bot = true
+			o.hold(0, WeaponStats.from_table("m4"), 30, 180)
+			game.brains[o] = RoyaleBrain.new(o, game, .5)
+	game.tick = int(r.off_land * 60) + 300
+	await ticks(10)
+	finish(game.soldiers[0], game.soldiers[3])
+	var t := 0
+	while not game.soldiers[0].state.alive and t < 60 * 150:
+		await ticks(1)
+		t += 1
+	check(game.soldiers[0].state.alive, "bots take the tag to a radio and call, %.0f s in all" % (t / 60.0))
+	while game.soldiers[0].state.flying() and t < 60 * 200:
+		await ticks(1)
+		t += 1
+	var near := game.soldiers[0].global_position.distance_to(game.soldiers[1].global_position)
+	check(near < 90.0, "whoever comes back lands near them (%.0f m)" % near)
+
+
 func _area() -> void:
 	var bad := []
 	var ends := []
@@ -837,6 +970,15 @@ func _nav() -> void:
 			lost.append([n[0], end.snappedf(.1), n[1]])
 	check(lost.is_empty(), "every place can be walked to from the town; a way takes %.1f ms, %.1f at most %s" % [all / (names.size() - 1), slowest, lost])
 	lost = []
+	for r: Array in level.radio_spots:
+		var path := Ways.path(map, from, r[2])
+		var end: Vector3 = path[-1] if path else Vector3.INF
+		var s := game.soldiers[0]
+		var open := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(r[2] + Vector3.UP * 40, r[2] + Vector3.DOWN * .5, Soldier.LAYER_WORLD))
+		if end.distance_to(r[2]) > 1.2 or not s.fits(r[2] + Vector3.UP * .1, Soldier.STAND_HEIGHT, Soldier.LAYER_WORLD) or open.is_empty() or absf(open.position.y - r[2].y) > .25:
+			lost.append([r, end, open.get("position")])
+	check(lost.is_empty(), "every radio stands in the open and can be walked to %s" % [lost])
+	lost = []
 	for p: Vector3 in level.loot_spots:
 		if p.y > level.floor_at(p) + 6:
 			continue  # up a ladder, which is for people
@@ -930,7 +1072,10 @@ func _bots() -> void:
 
 ## Writes down how the fighting in a round goes. All times are in seconds from the start of the round.
 func _listen() -> Dictionary:
-	var tale := {"landed": -1.0, "hits": [], "left": [], "deaths": [], "bare": 0, "near": 0, "mated": 0, "alone": [], "last": "", "apart": [], "reach": [], "packet": 0, "downs": 0, "helped": 0}
+	var tale := {"landed": -1.0, "hits": [], "left": [], "deaths": [], "bare": 0, "near": 0, "mated": 0, "alone": [], "last": "", "apart": [], "reach": [], "packet": 0, "downs": 0, "helped": 0, "calls": [], "back": 0}
+	game.royale.called.connect(func(c: Royale.Call) -> void:
+		tale.calls.append(c.radio.kind)
+		tale.back += c.back.size())
 	game.royale.went_down.connect(func(_s: Soldier, _by: Soldier, _how: String) -> void: tale.downs += 1)
 	game.royale.helped_up.connect(func(_s: Soldier, _by: Soldier) -> void: tale.helped += 1)
 	var fell := {}  # squad -> when the first of them died
@@ -968,7 +1113,7 @@ func _tell(tale: Dictionary, salt: int, causes: Dictionary, waits: Array) -> voi
 	print("NUMBERS " + JSON.stringify({"salt": salt, "ends": ends, "landed": tale.landed, "armed": waits[waits.size() / 2] / 60.0 if waits else -1.0,
 		"armed_all": waits.size(), "first_hit": tale.hits[0] if tale.hits else -1.0, "first_death": tale.deaths[0] if tale.deaths else -1.0,
 		"quiet": quiet[0], "quiet_from": quiet[1], "closed": game.royale.areas.map(func(a: Array) -> float: return a[1] / 60.0), "left": tale.left,
-		"causes": causes, "bare": tale.bare, "mated": tale.mated, "near": tale.near, "alone": tale.alone, "deaths": tale.deaths, "last": tale.last, "apart": tale.apart, "reach": tale.reach, "packet": tale.packet, "downs": tale.downs, "helped": tale.helped}))
+		"causes": causes, "bare": tale.bare, "mated": tale.mated, "near": tale.near, "alone": tale.alone, "deaths": tale.deaths, "last": tale.last, "apart": tale.apart, "reach": tale.reach, "packet": tale.packet, "downs": tale.downs, "helped": tale.helped, "calls": tale.calls, "back": tale.back}))
 
 
 ## Two bots in a squad with a person: they jump and land with them, keep close, and ride along.
