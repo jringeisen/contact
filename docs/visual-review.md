@@ -18,7 +18,7 @@ comparison with Warzone is from general knowledge of that game; no pictures of i
 - **15, tools:** `parts` runs on the island, `bench` and `parts` wait for the round to show and time more frames, and `look` draws a level as the game
   does.
 
-**Group B has been built since, too.** Its cost is not measured yet.
+**Group B has been built since, too.** Its cost is below, with that of the other groups.
 
 - **3, muzzle flash:** 16 drawn shapes and three kinds by the gun's class, in `effects.gd` and not in `data/weapons.json`, as it is only for show.
   Smoke has a `MultiMesh` of its own: in the one for rockets, a long burst would have used up the rockets' smoke.
@@ -32,6 +32,27 @@ comparison with Warzone is from general knowledge of that game; no pictures of i
   hit to the head and an edge on what is about the player. Support, cars and the like are still words. Rounds jump on a shot and lost health drains. Hit marks already drew in
   within .09 s, so they stayed as they were.
 - **14, menus:** lighter panels, an amber edge under the pointer, .1 s between screens, and a dark stage with one warm and two cold lights in the armory.
+
+**Group D, surfaces and colour, has been built too.**
+
+- **6, rust:** clean edges close by, and more of it near the ground. Placing it by nearness to edges was not done: the shader does not know where edges are.
+  Corrugated iron, siding, tiles and shingle had also been imported without mipmaps or compression. That is repaired.
+- **8, glass:** one shader for every window that nobody can see through.
+- **9, colour:** a grade for each level. A soldier was photographed at 7 to 13 places a level with the grade on and off (Medium; Kingpost on Low and High).
+  On every level they came out lighter, and on average stood out as much or more. At some places, most on Talon Down, they stand out a little less.
+  Rain and swell on Deadweight move more between two pictures than the grade does, so there it says little.
+
+**Frame time of groups A to D together**, against version 0.33.0, on an M2 Max at 1920 x 1080, one undisturbed run each:
+
+| Level | Medium | High |
+| --- | --- | --- |
+| Kestrel Yard | 3.2 to 4.4 ms before, 3.2 to 3.9 after | 6.6 to 8.9 before and after |
+| Kingpost | 3.2 to 3.7 before, 3.3 to 3.8 after | 6.3 to 7.5 before, 6.3 to 7.6 after |
+| Deadweight | 3.2 to 4.2 before and after | 5.7 to 9.0 before, 5.7 to 9.1 after |
+| Gannet Island, Town and Woods | 5.5 and 4.4 before, 5.3 and 4.5 after | 7.7 and 8.4 before, 7.7 and 8.7 after |
+
+Much of Medium, and all of Low, sits at about 3.3 ms, as if something else held it there, so small costs do not show. Blasts cost the same as before, and gunfire
+.2 ms at most. No Intel Mac was tried.
 
 ## 1. Verdict
 

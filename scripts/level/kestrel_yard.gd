@@ -484,6 +484,8 @@ func _backdrop() -> void:
 func _light() -> void:
 	_daylight()
 	_photo_sky(50, .88)
+	environment.adjustment_saturation = 1.0
+	_grade(.18, Color(.96, 1.0, 1.05), Color(1.03, 1.0, .95))  # late sun over cool stone
 	# Inside is darker than the open sky would make it.
 	_probe(Vector3(0, 3.7, 0), Vector3(26.2, 7.6, 18.2), Color(.42, .44, .48), .55)
 	for side: float in [-1.0, 1.0]:

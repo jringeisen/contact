@@ -596,6 +596,7 @@ func _light() -> void:
 	environment.glow_intensity = .6
 	environment.glow_bloom = .04
 	environment.adjustment_saturation = 1.0
+	_grade(.20, Color(.91, .99, 1.13), Color(1.04, 1.0, .93))  # blue night, warm lamps
 	_photo_sky(17, .5, .22, Color.WHITE, Color(.02, .025, .035))
 	_probe(Vector3(0, 4.5, 27.5), Vector3(40, 9.4, 17.4), Color(.42, .38, .32), .5)
 	for side: float in [-1.0, 1.0]:
