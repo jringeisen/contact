@@ -1005,9 +1005,6 @@ func _settings(into: Container) -> void:
 	_slider("Field of view", "fov", 70, 110, 1, func(v: float) -> String: return "%d°" % int(v), [], into)
 	_slider("Volume", "volume", 0, 1, .05, func(v: float) -> String: return "%d%%" % roundi(v * 100), [], into)
 	_slider("Graphics", "quality", 0, 2, 1, func(v: float) -> String: return Settings.QUALITY_NAMES[int(v)], [], into)
-	_slider("Frame rate limit", "max_fps", 0, Settings.FRAME_RATES.size() - 1, 1,
-			func(v: float) -> String: return str(Settings.FRAME_RATES[int(v)]), Settings.FRAME_RATES, into)
-	_slider("Steady 60 fps", "steady", 0, 1, 1, func(v: float) -> String: return ["Off", "On"][int(v)], [false, true], into)
 
 
 ## The name of a column, with the button to change keys beside it.

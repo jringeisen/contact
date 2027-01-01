@@ -101,6 +101,18 @@ func _ready() -> void:
 	add_child(_rush)
 
 
+## The guns lying about, each with the ways it can be fitted out, for RifleModel.prepare().
+func guns_about() -> Dictionary:
+	var out := {}
+	for l: Royale.Loot in royale.loot.values():
+		if l.kind == "gun" and not out.has(l.gun):
+			out[l.gun] = [{}]
+			for slot: String in Armory.slots(l.gun):
+				for part: Dictionary in Armory.fitting(l.gun, slot):
+					out[l.gun].append({"attachments": {slot: part.id}})
+	return out
+
+
 ## Draws what a crash throws about at a place in view, so that nothing is prepared at the first one.
 func rehearse(at: Vector3, right: Vector3) -> void:
 	for kind: String in ["wood", "metal", "hard"]:

@@ -5,7 +5,6 @@ signal changed
 
 const PATH := "user://settings.cfg"
 const QUALITY_NAMES := ["Low", "Medium", "High"]
-const FRAME_RATES := [30, 60, 120]
 
 var sensitivity := 1.0
 var toggle_aim := true  ## a right click aims until the next one, which an Apple mouse needs; otherwise only while it is held
@@ -16,6 +15,8 @@ var keys := {}:  ## keys the player changed, see KeyBindings
 var fov := 90.0  ## horizontal degrees on a 16:9 screen
 var volume := 0.8
 var quality := 1
+# The next three are not the player's to set and are not saved; tests change them.
+var smooth_mouse := true  ## show half of each mouse movement a frame later, which evens out a mouse that reports unevenly
 var max_fps := 60  ## frames a second while playing; higher runs hotter
 var steady := true  ## draw less sharp when needed to keep 60 frames a second
 var side := "us"  ## the player's side; the enemy is the other one
@@ -62,5 +63,5 @@ func apply() -> void:
 
 
 func _keys() -> Array:
-	return ["sensitivity", "toggle_aim", "keys", "fov", "volume", "quality", "max_fps", "steady", "side", "level", "mode", "enemies", "teammates", "bot_skill",
+	return ["sensitivity", "toggle_aim", "keys", "fov", "volume", "quality", "side", "level", "mode", "enemies", "teammates", "bot_skill",
 		"player_name", "together", "bots_each"]

@@ -1,7 +1,8 @@
 class_name Minimap
 extends Control
-## Round map that turns with the player. Teammates always show; an enemy shows
-## for a moment after firing a gun that is not suppressed, if close enough.
+## The plan of the level, which BigMap draws, and which enemies have lately given themselves away: by firing a gun
+## that is not suppressed close enough, by wading, or to a recon sweep. Nothing of it is on the screen by itself;
+## Hud marks those a sweep has found.
 
 const REACH := 30.0  ## metres from the middle to the rim
 const RADIUS := 122.0  ## on screen
@@ -14,6 +15,7 @@ var soldier: Soldier
 var input: LocalInput
 var _sweeps := {}  ## recon Support -> sweeps shown
 var pings := {}  ## enemy -> [where they fired, age]
+var found := {}  ## enemy -> seconds since a recon sweep found them
 
 var reach := REACH  ## metres from the middle to the rim, as it is now
 var _view: FirstPersonView  ## in Closing Ground, where the view can be with someone else
@@ -35,13 +37,13 @@ func setup(p_match: Match, s: Soldier, p_input: LocalInput) -> void:
 	game.waded.connect(func(s: Soldier, loud: bool) -> void:
 		if loud and s.state.team != soldier.state.team and s.global_position.distance_to(soldier.global_position) < Tuning.rounds().wade_heard_m:
 			pings[s] = [s.global_position, 0.0])
-	game.killed.connect(func(victim: Soldier, _k: Soldier, _h: bool, _how: String) -> void: pings.erase(victim))
+	game.killed.connect(func(victim: Soldier, _k: Soldier, _h: bool, _how: String) -> void:
+		pings.erase(victim)
+		found.erase(victim))
 
 
 func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
-	custom_minimum_size = Vector2.ONE * RADIUS * 2
-	size = custom_minimum_size
 	_half = game.level.half
 	# The level never changes, so its plan is drawn once and then reused.
 	_scale = minf(PX_PER_M, 2048.0 / maxf(_span().x, _span().y))  # a large level gets a coarser plan
@@ -129,7 +131,10 @@ func _process(delta: float) -> void:
 		pings[s][1] += delta
 		if pings[s][1] > PING_TIME:
 			pings.erase(s)
-	queue_redraw()
+	for s: Soldier in found.keys():
+		found[s] += delta
+		if found[s] > PING_TIME or not s.state.on_foot():
+			found.erase(s)
 
 
 ## A recon sweep by our side shows every enemy, wherever they are, each time it comes round.
@@ -144,15 +149,7 @@ func _sweep() -> void:
 			for s in game.soldiers:
 				if s.state.team != soldier.state.team and s.state.on_foot() and not s.has_specialty("quiet"):
 					pings[s] = [s.global_position, 0.0]
-
-
-## Seconds of recon left for our side.
-func recon_left() -> float:
-	var left := 0.0
-	for sup: Support in game.supports:
-		if sup.kind == Support.Kind.RECON and sup.owner.state.team == soldier.state.team:
-			left = maxf(left, sup.lasts() - sup.age(game.now()))
-	return left
+					found[s] = 0.0
 
 
 ## Where a point in the level falls on the map, from its middle.
@@ -183,122 +180,3 @@ func _here() -> Vector3:
 	if _view:
 		return RoyaleView.shown_feet(_view.watched if _view.watched else soldier)
 	return soldier.get_global_transform_interpolated().origin
-
-
-func _draw() -> void:
-	var c := Vector2.ONE * RADIUS
-	var here := _here()
-	var turn := Basis(Vector3.UP, input.yaw)
-	var rim := PackedVector2Array()
-	var uvs := PackedVector2Array()
-	for i in 64:
-		var v := Vector2.from_angle(TAU * i / 64) * RADIUS
-		var p := here + turn * Vector3(v.x, 0, v.y) * reach / RADIUS
-		rim.append(c + v)
-		uvs.append((Vector2(p.x, p.z) + _span() / 2) / _span())
-	draw_polygon(rim, PackedColorArray([Color(1, 1, 1, .84)]), uvs, _picture.get_texture())
-	draw_arc(c, RADIUS, 0, TAU, 96, Color(0, 0, 0, .7), 5, true)
-	draw_arc(c, RADIUS, 0, TAU, 96, Color(Hud.INK, .55), 1.5, true)
-	_draw_train(c)
-	if game.royale:
-		_draw_area(c)
-	if recon_left() > 0.0:  # a line sweeping round
-		var a := fmod(recon_left() / maxf(.5, Tuning.streaks().recon_sweep), 1.0) * -TAU
-		for i in 14:
-			var p := Vector2.from_angle(a - i * .035) * RADIUS
-			draw_line(c, c + p, Color(Hud.ALLY, .5 * (1 - i / 14.0)), 3.0)
-	for carrier: Carrier in game.level.carriers if is_instance_valid(game.level) else []:
-		var at := carrier.at(game.on_screen())
-		if Vector2(at.x - here.x, at.z - here.z).length() < REACH + 4:
-			var shape := PackedVector2Array()
-			for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
-				shape.append(c + place(at + Vector3(carrier.size.x * corner.x, 0, carrier.size.y * corner.y) / 2))
-			for part in Geometry2D.intersect_polygons(shape, rim):
-				draw_colored_polygon(part, Color(Hud.INK, .35))
-	for d: BlastDoor in game.level.doors if is_instance_valid(game.level) else []:
-		var across := d.global_basis.x * d.wide / 2
-		var p := place(d.global_position - across)
-		var q := place(d.global_position + across)
-		if maxf(p.length(), q.length()) < RADIUS - 3:
-			draw_line(c + p, c + q, Color(0, 0, 0, .7), 7.5, true)
-			draw_line(c + p, c + q, d.colour, 4.5, true)
-	for g in game.grenades:
-		if g.kind != "frag":
-			continue
-		if g.global_position.distance_to(here) < reach:
-			draw_circle(c + place(g.global_position), 3.5, Hud.GOLD, true, -1, true)
-	for p in game.points:
-		var at := c + place(p.at).limit_length(RADIUS - 12)
-		var ink := PointsHud.color_of(p.team, soldier.state.team)
-		draw_circle(at, 10.0, Color(0, 0, 0, .65), true, -1, true)
-		draw_arc(at, 9.5, 0, TAU, 28, ink, 1.8, true)
-		var font := ThemeDB.fallback_font
-		draw_string(font, at + Vector2(-font.get_string_size(p.letter(), HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x / 2, 4.8), p.letter(), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, ink)
-	for s in game.soldiers:
-		if s == (_view.watched if _view and _view.watched else soldier) or s.state.team != soldier.state.team or not s.state.alive:
-			continue
-		var at := place(RoyaleView.shown_feet(s))
-		var far := at.length() > RADIUS - 9
-		_arrow(c + at.limit_length(RADIUS - 9), input.yaw - s.state.yaw, 7.0, Color(Hud.ALLY, .6 if far else 1.0))
-	for p: Array in pings.values():
-		var at := c + place(p[0]).limit_length(RADIUS - 8)
-		var fade := clampf((PING_TIME - p[1]) * 1.5, 0, 1)
-		draw_circle(at, 7.0, Color(0, 0, 0, .6 * fade), true, -1, true)
-		draw_circle(at, 5.2, Color(1.0, .30, .20, fade), true, -1, true)
-	_arrow(c, 0, 8.5, Hud.INK)
-
-
-## The part of a passing train that is on the map.
-func _draw_train(c: Vector2) -> void:
-	var train := game.level.train if is_instance_valid(game.level) else null
-	if train == null or not train.about(game.now()):
-		return
-	var here := _here()
-	var aside := train.x - here.x
-	if absf(aside) >= REACH - 2.0:
-		return
-	var reach := sqrt(pow(REACH - 1.5, 2) - aside * aside)
-	var front := train.front(game.now())
-	var tail := front - train.way_at(game.now()).z * train.long
-	var low := maxf(minf(front, tail), maxf(here.z - reach, -_half.y))
-	var high := minf(maxf(front, tail), minf(here.z + reach, _half.y))
-	if low < high:
-		var w := 2.9 * RADIUS / REACH
-		draw_line(c + place(Vector3(train.x, 0, low)), c + place(Vector3(train.x, 0, high)), Color(0, 0, 0, .6), w + 3)
-		draw_line(c + place(Vector3(train.x, 0, low)), c + place(Vector3(train.x, 0, high)), Color(1, .62, .2, .95), w)
-
-
-## The edge of the area now, and of the next one, as far as they cross the map; and cars.
-func _draw_area(c: Vector2) -> void:
-	var now := game.now()
-	var next := game.royale.next_area(now)
-	for ring: Array in [[game.royale.area(now), RoyaleHud.AMBER, 3.0], [next, Color.WHITE, 1.8]]:
-		var line := PackedVector2Array()
-		var wide: float = ring[0][1]
-		var n := clampi(int(wide * 1.5), 48, 360)
-		for i in n + 1:
-			var a := TAU * i / n
-			var p: Vector2 = place(ring[0][0] + Vector3(cos(a), 0, sin(a)) * wide)
-			if p.length() < RADIUS - 2:
-				line.append(c + p)
-			else:
-				if line.size() > 1:
-					draw_polyline(line, ring[1], ring[2], true)
-				line.clear()
-		if line.size() > 1:
-			draw_polyline(line, ring[1], ring[2], true)
-	for car: Car in game.royale.cars:
-		var p := place(car.place().origin)
-		if not car.gone and p.length() < RADIUS - 6:
-			draw_rect(Rect2(c + p - Vector2(3, 3), Vector2(6, 6)), Color(.95, .95, .9, .85))
-
-
-## Arrowhead pointing up the map at angle 0, clockwise from there.
-func _arrow(at: Vector2, angle: float, r: float, color: Color) -> void:
-	var shape := PackedVector2Array()
-	var edge := PackedVector2Array()
-	for p: Vector2 in [Vector2(0, -1.25), Vector2(.85, .95), Vector2(0, .5), Vector2(-.85, .95)]:
-		shape.append(at + p.rotated(angle) * r)
-		edge.append(at + p.rotated(angle) * (r + 2.2))
-	draw_colored_polygon(edge, Color(0, 0, 0, .65 * color.a))
-	draw_colored_polygon(shape, color)

@@ -48,6 +48,7 @@ var _font: Font
 var _bold: FontVariation = FontVariation.new()
 var _cramped := 0.0  ## how long they have been trying to lie down where there is no room
 var _view: FirstPersonView
+var _finds: Minimap  ## which enemies a recon sweep has found
 var _map: Control  ## of the whole level, in Closing Ground
 var _down := 0.0  ## how much lower the messages start, to clear the points
 
@@ -124,7 +125,7 @@ func setup(p_match: Match, s: Soldier, view: FirstPersonView, p_input: LocalInpu
 		notice("%s: %d kills in a row earns one" % [Support.name_of(kind, game.level.indoors), Support.kills_for(kind)]))
 	var map := Minimap.new()
 	map.setup(p_match, s, p_input)
-	map.position = Vector2(48, 44)
+	_finds = map
 	add_child(map)
 	if game.royale:
 		var field := RoyaleHud.new()
@@ -403,7 +404,7 @@ func _draw() -> void:
 		draw_colored_polygon(PackedVector2Array([c + out * 138, c + out * 124 + side, c + out * 124 - side]), Color(.90, .18, .12, fade))
 	var news: Array = game.level.news() if is_instance_valid(game.level) else ["", false]  # it may be changing
 	if news[0]:
-		_text(Vector2(48 + Minimap.RADIUS, 44 + Minimap.RADIUS * 2 + 28), news[0], 18, GOLD if news[1] else Color(INK, .85), HORIZONTAL_ALIGNMENT_CENTER, true)
+		_text(Vector2(48, 62), news[0], 18, GOLD if news[1] else Color(INK, .85), HORIZONTAL_ALIGNMENT_LEFT, true)
 	if game.royale == null:
 		if game.practice:
 			_draw_time_left()
@@ -494,11 +495,14 @@ func _draw_tags() -> void:
 		_text(p + Vector2(0, -20), s.state.name, 19, Color(ALLY, alpha), HORIZONTAL_ALIGNMENT_CENTER, true)
 
 
-## Enemies a spotter has marked, also behind walls, and the player's own mines when close.
+## Enemies a spotter has marked or a recon sweep has found, also behind walls, and the player's own mines when close.
 func _draw_marks() -> void:
+	var seen := _finds.found.keys()
 	for s: Soldier in game.devices.marks:
-		if game.devices.marked(s, soldier.state.team):
-			_diamond(s.get_global_transform_interpolated().origin + Vector3.UP * (s.height() + .3), ENEMY, 8.0)
+		if game.devices.marked(s, soldier.state.team) and s not in seen:
+			seen.append(s)
+	for s: Soldier in seen:
+		_diamond(s.get_global_transform_interpolated().origin + Vector3.UP * (s.height() + .3), ENEMY, 8.0)
 	for m in game.devices.mines:
 		if m.by == soldier and m.at.distance_to(soldier.global_position) < 25.0:
 			_diamond(m.at + Vector3.UP * .35, ALLY, 5.0)

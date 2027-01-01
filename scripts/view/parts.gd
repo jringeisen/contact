@@ -15,6 +15,12 @@ static func add(parent: Node3D, mesh: Mesh, mat: Material, at := Vector3.ZERO, r
 	return mi
 
 
+## While this is on, meshes made here are kept for the next time the same is asked for, and must not be changed.
+## The guns turn it on: the same ones are built again and again in the middle of a fight.
+static var keeping := false
+static var _kept := {}
+
+
 const FACE := Color(.62, .62, .62)  ## flat areas
 const EDGE := Color(1, 1, 1)  ## bevels catch light and wear first
 
@@ -22,6 +28,15 @@ const EDGE := Color(1, 1, 1)  ## bevels catch light and wear first
 ## Side profile given as (z, y) points, extruded to `width` in x with bevelled edges.
 ## Corners shallower than `smooth_deg` are shaded as one curved surface.
 static func plate(profile: PackedVector2Array, width: float, bevel := 0.002, smooth_deg := 28.0) -> ArrayMesh:
+	if keeping:
+		var key := ["plate", profile, width, bevel, smooth_deg]
+		if not _kept.has(key):
+			_kept[key] = _plate(profile, width, bevel, smooth_deg)
+		return _kept[key]
+	return _plate(profile, width, bevel, smooth_deg)
+
+
+static func _plate(profile: PackedVector2Array, width: float, bevel := 0.002, smooth_deg := 28.0) -> ArrayMesh:
 	if Geometry2D.is_polygon_clockwise(profile):
 		profile = profile.duplicate()
 		profile.reverse()
@@ -91,6 +106,15 @@ static func sweep(parent: Node3D, section: PackedVector2Array, mat: Material, z0
 
 ## Closed outline of (z, radius) points spun round the z axis: tubes, caps, lens housings.
 static func lathe(outline: Array, sides := 40) -> ArrayMesh:
+	if keeping:
+		var key := ["lathe", outline.duplicate(true), sides]
+		if not _kept.has(key):
+			_kept[key] = _lathe(outline, sides)
+		return _kept[key]
+	return _lathe(outline, sides)
+
+
+static func _lathe(outline: Array, sides := 40) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var area := 0.0
@@ -174,6 +198,9 @@ static func pill(radius: float, length: float) -> CapsuleMesh:
 
 ## Joins a node's direct mesh children into one mesh per material, to save draw calls.
 static func merge(parent: Node3D, keep: Array = []) -> void:
+	if keeping and keep.is_empty():
+		_merge_kept(parent)
+		return
 	var tools := {}
 	var shadow := GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	for c in parent.get_children():
@@ -189,6 +216,38 @@ static func merge(parent: Node3D, keep: Array = []) -> void:
 	for mat: Material in tools:
 		tools[mat].index()
 		add(parent, tools[mat].commit(), mat, Vector3.ZERO, Vector3.ZERO, shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+
+
+## The same with what was joined the last time, if it was made of the same meshes in the same places.
+static func _merge_kept(parent: Node3D) -> void:
+	var mats: Array[Material] = []
+	var pieces: Array[MeshInstance3D] = []
+	var key := ["merge"]
+	for c in parent.get_children():
+		if c is MeshInstance3D:
+			if not c.material_override in mats:
+				mats.append(c.material_override)
+			pieces.append(c)
+			key.append_array([c.mesh, c.transform, mats.find(c.material_override)])
+	if pieces.is_empty():
+		return
+	if not _kept.has(key):
+		var made: Array[ArrayMesh] = []
+		for mat in mats:
+			var st := SurfaceTool.new()
+			st.begin(Mesh.PRIMITIVE_TRIANGLES)
+			for c in pieces:
+				if c.material_override == mat:
+					_append(st, c.mesh, c.transform)
+			st.index()
+			made.append(st.commit())
+		_kept[key] = made
+	var shadows := pieces[-1].cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for c in pieces:
+		parent.remove_child(c)
+		c.free()
+	for i in mats.size():
+		add(parent, _kept[key][i], mats[i], Vector3.ZERO, Vector3.ZERO, shadows)
 
 
 ## Adds a mesh as plain triangles (positions and normals), indexed or not.

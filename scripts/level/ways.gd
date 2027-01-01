@@ -39,6 +39,31 @@ static func path(map: RID, from: Vector3, to: Vector3) -> PackedVector3Array:
 	return answer.path
 
 
+## A way being looked for beside the game, which can take several frames' time on a large level.
+class Asked extends RefCounted:
+	var goal: Vector3
+	var _box := [PackedVector3Array()]
+	var _task := -1
+
+	func _init(map: RID, from: Vector3, to: Vector3) -> void:
+		goal = to
+		var box := _box
+		_task = WorkerThreadPool.add_task(func() -> void: box[0] = Ways.path(map, from, to))
+
+	func done() -> bool:
+		return _task < 0 or WorkerThreadPool.is_task_completed(_task)
+
+	func path() -> PackedVector3Array:
+		if _task >= 0:
+			WorkerThreadPool.wait_for_task_completion(_task)
+			_task = -1
+		return _box[0]
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE and _task >= 0:
+			WorkerThreadPool.wait_for_task_completion(_task)
+
+
 ## One region for each square, to be put under the level.
 func regions() -> Array[NavigationRegion3D]:
 	var out: Array[NavigationRegion3D] = []

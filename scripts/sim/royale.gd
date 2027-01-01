@@ -25,6 +25,7 @@ const PLATE := 50.0
 const REACH := 2.4  ## metres to a gun that can be picked up
 const TOUCH := 1.3  ## and to what is picked up by walking over it
 const CELL := 8.0
+const CHOOSERS := 2  ## bots that may choose where to go in one tick
 ## Seconds before an area starts to close, seconds it takes, radius after it, and what a second outside costs.
 const AREAS := [[85.0, 60.0, 250.0, 2.0], [50.0, 45.0, 140.0, 4.0], [40.0, 40.0, 70.0, 7.0], [30.0, 30.0, 28.0, 10.0], [20.0, 45.0, 0.0, 14.0]]
 const FIRST_RADIUS := 560.0
@@ -59,6 +60,7 @@ var places := {}  ## squad -> where it finished
 var cars: Array[Car] = []
 var plans := {}  ## squad -> where its bots mean to land, see RoyaleBrain
 
+var _choosing := Vector2i(-1, 0)  ## the tick, and how many have chosen in it
 var _grid := {}  ## Vector2i -> {id: Loot}
 var _next := 0
 var _was_closing := false
@@ -283,6 +285,15 @@ func _keep(l: Loot) -> void:
 	loot[l.id] = l
 	_next = maxi(_next, l.id + 1)
 	_grid.get_or_add(_cell(l.at), {})[l.id] = l
+
+
+## Whether one more bot may choose where to go in this tick. Looking through all that lies about takes a while,
+## and a whole helicopter of them lands at once.
+func may_choose() -> bool:
+	if _choosing.x != game.tick:
+		_choosing = Vector2i(game.tick, 0)
+	_choosing.y += 1
+	return _choosing.y <= CHOOSERS
 
 
 ## Everything within a distance, up or down included.

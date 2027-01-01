@@ -3,8 +3,8 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://maxwyuubrim0"
-path.s3tc="res://.godot/imported/scorpion_0_base.jpg-b0671f108471938307d39c07e57b775f.s3tc.ctex"
-path.etc2="res://.godot/imported/scorpion_0_base.jpg-b0671f108471938307d39c07e57b775f.etc2.ctex"
+path.bptc="res://.godot/imported/scorpion_0_base.jpg-b0671f108471938307d39c07e57b775f.bptc.ctex"
+path.astc="res://.godot/imported/scorpion_0_base.jpg-b0671f108471938307d39c07e57b775f.astc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -13,12 +13,12 @@ metadata={
 [deps]
 
 source_file="res://models/guns/scorpion_0_base.jpg"
-dest_files=["res://.godot/imported/scorpion_0_base.jpg-b0671f108471938307d39c07e57b775f.s3tc.ctex", "res://.godot/imported/scorpion_0_base.jpg-b0671f108471938307d39c07e57b775f.etc2.ctex"]
+dest_files=["res://.godot/imported/scorpion_0_base.jpg-b0671f108471938307d39c07e57b775f.bptc.ctex", "res://.godot/imported/scorpion_0_base.jpg-b0671f108471938307d39c07e57b775f.astc.ctex"]
 
 [params]
 
 compress/mode=2
-compress/high_quality=false
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

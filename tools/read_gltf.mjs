@@ -4,7 +4,8 @@ import {MeshoptDecoder} from 'meshoptimizer'; import fs from 'fs'; import path f
 await MeshoptDecoder.ready;
 const io=new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({'meshopt.decoder':MeshoptDecoder});
 const [,,inp,out]=process.argv; fs.mkdirSync(out,{recursive:true});
-const doc=await io.read(inp); const parts=[]; const bufs=[]; let off=0;
+const doc=await io.read(inp); doc.getRoot().listTextures().forEach((t,i)=>{if(!t.getURI())t.setURI('picture_'+i+(t.getMimeType()==='image/png'?'.png':'.jpg'))}); // a .glb holds its pictures without names
+const parts=[]; const bufs=[]; let off=0;
 const put=a=>{const b=Buffer.from(a.buffer,a.byteOffset,a.byteLength);bufs.push(b);const o=off;off+=b.length;return [o,a.length]};
 const mul=(a,b)=>{const r=new Array(16).fill(0);for(let c=0;c<4;c++)for(let i=0;i<4;i++)for(let k=0;k<4;k++)r[c*4+i]+=a[k*4+i]*b[c*4+k];return r};
 for(const n of doc.getRoot().listNodes()){const m=n.getMesh();if(!m)continue;const sk=n.getSkin();let J=null;

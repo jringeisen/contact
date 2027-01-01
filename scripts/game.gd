@@ -35,6 +35,9 @@ var _walking := false  ## only looking round the level
 var _stop := 0  ## of the island's places, the one N goes to next
 var _building: Control  ## says that a level is being built
 var _away := false  ## another app is in front
+var _late_ms := int(OS.get_environment("MOUSE_LATE")) if OS.has_environment("MOUSE_LATE") else 4  ## ms to wait in each frame before reading the mouse again, see `_process`; MOUSE_LATE=0 before the game's command turns it off, to compare
+var _paced := false  ## playing, with the screen setting the pace
+var _wanted := 60  ## frames a second to draw just now; `Engine.max_fps` is 0 while the screen sets the pace
 var _ui := CanvasLayer.new()
 
 
@@ -53,6 +56,10 @@ func _ready() -> void:
 	menu.visibility_changed.connect(_limit_frames)
 	Settings.changed.connect(_limit_frames)
 	_limit_frames()
+	if OS.get_environment("LOOK_LOG"):
+		var log: Node = load("res://scripts/view/look_log.gd").new()
+		log.game = self
+		add_child(log)
 	armory.closed.connect(_on_armory_closed)
 	menu.armory_pressed.connect(func() -> void:
 		menu.hide()
@@ -165,7 +172,8 @@ func apply_quality() -> void:
 	_scale_view()
 
 
-## Retina screens have about four times the pixels, so draw 3D smaller and scale up.
+## Draws 3D with about as many lines as the setting asks for, and scales that up to the window.
+## On a very large screen the picture this scales is already half the window each way; see BigScreen.
 func _scale_view() -> void:
 	var vp := get_viewport()
 	var target: float = [800.0, 1080.0, 1440.0][Settings.quality]
@@ -184,11 +192,30 @@ func _scale_view() -> void:
 ## doubles the work, and menus cost as much as playing.
 func _limit_frames() -> void:
 	var fps: int = Settings.max_fps
+	var playing := false
 	if _away:
 		fps = 30 if session.active() else 10  # others are waiting on this computer
 	elif menu.visible and not armory.visible:
 		fps = mini(fps, 30)
-	Engine.max_fps = fps
+	else:
+		playing = true
+	_wanted = fps
+	# A limit is kept by sleeping, which drifts against the screen's own beat until frames are dropped several in a row.
+	# So when the screen shows no more than is wanted anyway, it alone sets the pace.
+	_paced = playing and _screen_paces(fps)
+	Engine.max_fps = 0 if _paced else fps
+
+
+## True if waiting for the screen already holds the game to `fps` frames a second or fewer.
+func _screen_paces(fps: int) -> bool:
+	if DisplayServer.get_name() == "headless":
+		return false  # no screen to wait for
+	if DisplayServer.window_get_vsync_mode() not in [DisplayServer.VSYNC_ENABLED, DisplayServer.VSYNC_ADAPTIVE]:
+		return false
+	var hz := DisplayServer.screen_get_refresh_rate()
+	if hz < 1.0:  # unknown
+		hz = 60.0
+	return fps >= roundi(hz)
 
 
 ## Starts a round. When playing together, only the host does this.
@@ -390,6 +417,13 @@ func _rehearse() -> void:
 	_cover = cover
 	var shown := effects
 	await get_tree().process_frame
+	if field:
+		var guns := field.guns_about()
+		for id: String in guns:
+			RifleModel.prepare(id, guns[id])
+			await get_tree().process_frame
+			if effects != shown or not is_instance_valid(shown):
+				break
 	for i in 5:
 		if effects != shown or not is_instance_valid(shown):
 			break
@@ -723,8 +757,16 @@ func _drop_round() -> void:
 
 
 func _process(delta: float) -> void:
+	if _paced and _late_ms > 0 and current:
+		# The engine reads the mouse as a frame begins, which with vsync is just when the screen has shown a picture, and
+		# macOS hands out the mouse's reports a moment after that. So a report often missed its frame: the view stood still
+		# for that one and turned twice as far in the next, in half of all frames of a round on the island. Waiting a little
+		# and reading again gets most of them into this one. The wait comes out of time spent waiting for the screen anyway.
+		OS.delay_usec(_late_ms * 1000)
+		DisplayServer.process_events()
+		Input.flush_buffered_events()
 	_tune(delta)
-	if current and not menu.visible and not armory.visible and not _away and Settings.steady and _steady.count(delta, Engine.max_fps if Engine.max_fps > 0 else 60):
+	if current and not menu.visible and not armory.visible and not _away and Settings.steady and _steady.count(delta, _wanted):
 		_scale_view()
 	if level:
 		level.show_carriers(current.on_screen() if current else _menu_time * 60)

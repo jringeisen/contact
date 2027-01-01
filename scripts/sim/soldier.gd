@@ -28,6 +28,7 @@ const LEGS := Vector2(.06, .42)  ## the shortest and longest drop from there tha
 const RADIUS := 0.35
 const EYE_BELOW_TOP := 0.14
 const HEAD_ZONE := 0.32
+const HEAD := .165  ## radius of the head with its helmet, see head()
 const LEG_ZONE := 0.42  ## share of height
 const CLICK_MEMORY := 0.12  ## a click this much too early still counts
 const SWITCH_TIME := [.70, .48]  ## to bring up the rifle, the pistol
@@ -133,6 +134,22 @@ func lying() -> bool:
 ## From under the head to the boots when lying down, or zero.
 func lie() -> Vector3:
 	return Basis(Vector3.UP, state.lie_yaw) * Vector3(0, state.lie_rise, LIE_LENGTH) if lying() else Vector3.ZERO
+
+
+## Middle of the head as SoldierView draws it, which leans forward and, in a crouch, is above height().
+func head() -> Vector3:
+	if lying():
+		return feet() + Basis(Vector3.UP, state.lie_yaw) * Vector3(0, PRONE_EYE + .065, -.03)
+	var low := state.crouch_amount
+	var at := Vector3(.03 + state.aim_amount * lerpf(.01, .08, low), lerpf(1.665, 1.205, low), lerpf(-.09, -.21, low))
+	if state.move == PlayerState.Move.SLIDE:
+		at = Vector3(0, 1.055, .01)
+	elif state.sprinting:
+		at = Vector3(-.02, 1.61, -.30)
+	else:
+		var going := clampf(Vector2(velocity.x, velocity.z).length() / 1.5, 0.0, 1.0)
+		at += Vector3(0, .06 * low, -.04 * (1.0 - low)) * going + Vector3(-.07 * state.pitch, .1 * minf(state.pitch, 0.0), .24 * clampf(state.pitch, -.6, .6))
+	return feet() + Basis(Vector3.UP, state.yaw) * at
 
 
 ## A point in the middle of a body on the ground: 0 at the shoulders, 1 at the boots.
@@ -1005,10 +1022,11 @@ static func _meet_lying(from: Vector3, dir: Vector3, feet: Vector3, lay: Vector3
 
 ## Distance along a ray to a body, or INF if it misses. An upright one is a capsule;
 ## `lay` is zero then, and otherwise as lie() gives it. `more` makes it that much wider all round.
-static func _meet_body(from: Vector3, dir: Vector3, feet: Vector3, tall: float, lay := Vector3.ZERO, more := 0.0) -> float:
+## `head` is the middle of the head, which can stick out of the capsule.
+static func _meet_body(from: Vector3, dir: Vector3, feet: Vector3, tall: float, lay := Vector3.ZERO, more := 0.0, head := Vector3.INF) -> float:
+	var best := _meet_ball(from, dir, head, HEAD + more) if head.is_finite() else INF
 	if lay != Vector3.ZERO:
-		return _meet_lying(from, dir, feet, lay, more)
-	var best := INF
+		return minf(best, _meet_lying(from, dir, feet, lay, more))
 	var wide := RADIUS + more
 	var rel := from - feet
 	var low := RADIUS
@@ -1022,7 +1040,7 @@ static func _meet_body(from: Vector3, dir: Vector3, feet: Vector3, tall: float, 
 			var t := (-half - sqrt(under)) / a
 			var y := rel.y + dir.y * t
 			if t >= 0.0 and y >= low and y <= high:
-				best = t
+				best = minf(best, t)
 	# The round ends.
 	for y: float in [low, high]:
 		var to := rel - Vector3(0, y, 0)
@@ -1039,8 +1057,9 @@ static func _meet_body(from: Vector3, dir: Vector3, feet: Vector3, tall: float, 
 ## damage wherever it hits, instead of what the gun in hand does. A miss by less than `near`
 ## metres still counts, unless a wall is between.
 func _trace(from: Vector3, dir: Vector3, hurt: Dictionary, flat := 0.0, near := 0.0) -> Dictionary:
-	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, from + dir * 200.0, LAYER_WORLD))
-	var reach := from.distance_to(hit.position) if hit else 200.0
+	var far: float = game.level.eye_reach  # whatever can be seen can be hit
+	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, from + dir * far, LAYER_WORLD))
+	var reach := from.distance_to(hit.position) if hit else far
 	# Bodies are worked out here rather than by the physics engine, because a player
 	# elsewhere shoots at where they saw someone, which is a moment ago.
 	var victim: Soldier = null
@@ -1048,14 +1067,15 @@ func _trace(from: Vector3, dir: Vector3, hurt: Dictionary, flat := 0.0, near := 
 	var tall := 0.0
 	var missed := false
 	var lay := Vector3.ZERO
+	var brow := Vector3.ZERO
 	for s: Soldier in game.soldiers:
 		if s == self or not s.state.on_foot():
 			continue
 		var was: Array = game.where(s, seen_at)
-		var d := _meet_body(from, dir, was[0], was[1], was[2])
+		var d := _meet_body(from, dir, was[0], was[1], was[2], 0.0, was[3])
 		var beside := d == INF
 		if beside and near > 0.0 and s.state.team != state.team:
-			d = _meet_body(from, dir, was[0], was[1], was[2], near)
+			d = _meet_body(from, dir, was[0], was[1], was[2], near, was[3])
 			if d < reach and not game.clear(from, was[0] + (was[2] * .28 + Vector3.UP * LIE_RADIUS if was[2] else Vector3.UP * was[1] * .7)):
 				d = INF
 		if d < reach:
@@ -1065,6 +1085,7 @@ func _trace(from: Vector3, dir: Vector3, hurt: Dictionary, flat := 0.0, near := 
 			feet = was[0]
 			tall = was[1]
 			lay = was[2]
+			brow = was[3]
 	for sup: Support in game.supports:
 		if sup.owner.state.team == state.team:
 			continue
@@ -1084,12 +1105,17 @@ func _trace(from: Vector3, dir: Vector3, hurt: Dictionary, flat := 0.0, near := 
 		var behind := (at - feet).dot(lay.normalized())  # how far down a lying body
 		if lay != Vector3.ZERO:
 			core = Geometry3D.get_closest_point_to_segment(at, feet, feet + lay) + Vector3.UP * LIE_RADIUS
+		if not missed and at.distance_to(brow) < HEAD + .01:
+			core = brow
 		if victim.state.team != state.team:
 			var head: bool = at.y > feet.y + tall - HEAD_ZONE
 			var legs: bool = at.y < feet.y + tall * LEG_ZONE
 			if lay != Vector3.ZERO:
 				head = at.distance_to(feet + Vector3.UP * PRONE_EYE) < LIE_HEAD + .01
 				legs = behind > LIE_HIPS
+			if at.distance_to(brow) < HEAD + .01:
+				head = true
+				legs = false
 			var amount := weapon.damage_at(reach)
 			amount *= weapon.head_multiplier if head else (weapon.limb_multiplier if legs else 1.0)
 			var sum: Array = hurt.get(victim, [0.0, false])
@@ -1097,7 +1123,7 @@ func _trace(from: Vector3, dir: Vector3, hurt: Dictionary, flat := 0.0, near := 
 		var normal := (at - core).normalized()
 		return {"point": core + normal * (LIE_RADIUS if lay else RADIUS) if missed else at, "normal": normal, "kind": "body"}
 	if hit.is_empty():
-		return {"point": from + dir * 200.0, "normal": -dir, "kind": "none"}
+		return {"point": from + dir * far, "normal": -dir, "kind": "none"}
 	return {"point": hit.position, "normal": hit.normal, "kind": hit.collider.get_meta("surface", "hard")}
 
 

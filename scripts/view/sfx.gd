@@ -104,7 +104,7 @@ func _stream(sound: String) -> AudioStream:
 
 ## Whether something solid stands between the listener and a place.
 func behind_wall(at: Vector3) -> bool:
-	var ear := get_viewport().get_camera_3d()
+	var ear := BigScreen.view_of(self).get_camera_3d()
 	if ear == null or ear.global_position.distance_to(at) < 1.0:
 		return false
 	var to := ear.global_position

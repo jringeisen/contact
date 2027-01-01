@@ -168,7 +168,7 @@ func meet(from: Vector3, dir: Vector3, tick: float) -> float:
 	if kind != Kind.HELICOPTER:
 		return INF
 	var p := pose(tick)
-	var near := Geometry3D.get_closest_points_between_segments(from, from + dir * 200.0, p * Vector3(0, 0, -.7 if small() else -NOSE), p * Vector3(0, 0, .7 if small() else TAIL))
+	var near := Geometry3D.get_closest_points_between_segments(from, from + dir * 1200.0, p * Vector3(0, 0, -.7 if small() else -NOSE), p * Vector3(0, 0, .7 if small() else TAIL))
 	return from.distance_to(near[0]) if near[0].distance_to(near[1]) < (.75 if small() else GIRTH) else INF
 
 
@@ -269,12 +269,12 @@ func _hunt(m: Match, delta: float) -> void:
 	var to := _target.heart(.55) - gun
 	var loose := deg_to_rad(t.helicopter_spread_deg)
 	var dir := (Basis.looking_at(to.normalized()) * Basis.from_euler(Vector3(randfn(0, loose), randfn(0, loose), 0))) * Vector3.FORWARD
-	var hit := m.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(gun, gun + dir * 200.0, Soldier.LAYER_WORLD))
-	var reach := gun.distance_to(hit.position) if hit else 200.0
+	var hit := m.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(gun, gun + dir * m.level.eye_reach, Soldier.LAYER_WORLD))
+	var reach := gun.distance_to(hit.position) if hit else m.level.eye_reach
 	var victim: Soldier = null
 	for s in m.soldiers:
 		if s.state.team != owner.state.team and s.state.on_foot():
-			var d := Soldier._meet_body(gun, dir, s.global_position, s.height(), s.lie())
+			var d := Soldier._meet_body(gun, dir, s.global_position, s.height(), s.lie(), 0.0, s.head())
 			if d < reach:
 				reach = d
 				victim = s

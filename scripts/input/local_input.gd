@@ -48,6 +48,8 @@ var _rested := Vector2.ZERO  ## and the yaw and pitch that gave
 var followed: Soldier  ## the enemy the minigun's sight goes along with
 var _followed_at := Vector3.ZERO  ## where they were then
 var _since_mouse := 9.0
+var _later := Vector2.ZERO  ## with `Settings.smooth_mouse`, the half of this frame's mouse movement that the next one shows
+var _due := Vector2.ZERO  ## and the half kept from the frame before
 var _heading := INF  ## of the car they were in on the last picture
 var _wheel_at := 0  ## when the wheel last switched guns, ms
 
@@ -62,6 +64,8 @@ func reset_view(p_yaw: float) -> void:
 	pitch = 0.0
 	_settle = Vector2.ZERO
 	_rise = Vector2.ZERO
+	_later = Vector2.ZERO
+	_due = Vector2.ZERO
 	_fire_queued = false
 	_aim_toggle = false
 	_crouch_toggle = false
@@ -94,15 +98,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		var aim := soldier.shown_aim()
 		var zoom := lerpf(1.0, Tuning.gunplay().aim_sensitivity / soldier.aim_zoom(), aim * aim * (3 - 2 * aim))  # eased like the zoom itself
 		var k: float = BASE_SENSITIVITY * Settings.sensitivity * zoom
-		var dx: float = -event.screen_relative.x * k
-		yaw = wrapf(yaw + dx, -PI, PI)
+		var by: Vector2 = -event.screen_relative * k
 		_since_mouse = 0.0
-		var dy: float = -event.screen_relative.y * k
-		pitch = clampf(pitch + dy, -1.5, 1.5)
-		# What the player pulls back themselves must not settle a second time.
-		_settle.y = _less(_settle.y, dy)
-		_settle.x = _less(_settle.x, dx)
-		_stay_in_door()
+		if Settings.smooth_mouse:
+			# A mouse that reports 90 times a second gives one frame in two a double share, and an even
+			# hand turns the view unevenly. So half of every movement is shown a frame later.
+			by /= 2
+			_later += by
+		_look(by)
 	elif event is InputEventKey and not event.echo:
 		var action := KeyBindings.action_of(event.physical_keycode)
 		if event.pressed:
@@ -114,6 +117,16 @@ func _unhandled_input(event: InputEvent) -> void:
 		if Time.get_ticks_msec() - _wheel_at > 250:
 			_slot = 1 - _slot
 		_wheel_at = Time.get_ticks_msec()
+
+
+## Turns the view by what the hand did.
+func _look(by: Vector2) -> void:
+	yaw = wrapf(yaw + by.x, -PI, PI)
+	pitch = clampf(pitch + by.y, -1.5, 1.5)
+	# What the player pulls back themselves must not settle a second time.
+	_settle.y = _less(_settle.y, by.y)
+	_settle.x = _less(_settle.x, by.x)
+	_stay_in_door()
 
 
 func _press(action: String) -> void:
@@ -278,6 +291,10 @@ func _process(delta: float) -> void:
 	_lag = Engine.get_physics_interpolation_fraction()
 	if soldier == null:
 		return
+	if _due != Vector2.ZERO and enabled:
+		_look(_due)
+	_due = _later
+	_later = Vector2.ZERO
 	_ride()
 	_drive(delta)
 	var t := Tuning.gunplay()
@@ -344,8 +361,8 @@ func _rest_sight(tick: float) -> void:
 	if followed:
 		_sight = eye + look * eye.distance_to(_followed_at)
 	else:
-		var hit := soldier.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(eye, eye + look * 200.0, Soldier.LAYER_WORLD))
-		_sight = hit.position if hit else eye + look * 200.0
+		var hit := soldier.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(eye, eye + look * soldier.game.level.eye_reach, Soldier.LAYER_WORLD))
+		_sight = hit.position if hit else eye + look * soldier.game.level.eye_reach
 	_sight_tick = tick
 	_rested = Vector2(yaw, pitch)
 

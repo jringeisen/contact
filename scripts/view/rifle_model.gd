@@ -17,11 +17,11 @@ const SCOPE_Y := .0790
 ##   heel: top, back and bottom of the butt. tube: height of the bare tube left without a stock.
 ##   under: underside where grips clamp on. hand: middle of the left hand along the fore-end, as in tools/pose_hands.py.
 ##   aside: how far right of the bore the sights are. ahead: how much further from the eye it is aimed. travel: how far the action moves. port: where empty cases come out.
-const OWN_RAIL := ["mp5", "m249", "scar", "m1014"]  ## a sight clamps straight onto these
+const OWN_RAIL := ["m4", "mp5", "m249", "scar", "m1014"]  ## a sight clamps straight onto these
 
 const PLACES := {
-	"m4": {"iron": [.0621, .055, .0654, -.322], "rail": [.0315, -.098, .070, -.010], "tip": -.463, "own": .031, "under": -.0290, "hand": -.225,
-			"travel": .050, "heel": [.0225, .3440, -.108], "tube": -.0020, "port": Vector3(.020, .004, -.040)},
+	"m4": {"iron": [.0656, .0475, .0600, -.3994], "rail": [.0308, -.098, .070, -.010], "tip": -.4495, "own": .0472, "under": -.0256, "hand": -.225,
+			"travel": .050, "heel": [.0184, .3518, -.110], "tube": .0010, "port": Vector3(.020, .004, -.045)},
 	"m16": {"iron": [.0816, .090, .0655, -.388], "rail": [.0480, -.105, .080, -.010], "tip": -.507, "own": .050, "under": -.0290, "hand": -.235,
 			"travel": .050, "heel": [.0310, .4400, -.104], "tube": -.0030, "port": Vector3(.018, .010, -.060)},
 	"ak47": {"iron": [.0495, -.170, .0465, -.500], "rail": [.0520, -.090, .060, -.020], "tip": -.530, "own": .022, "under": -.0190, "hand": -.245,
@@ -57,6 +57,8 @@ const PLACES := {
 }
 
 static var _surfaces := {}
+static var _mats := {}  ## one of each kind of _mat()
+static var _ready_made := {}  ## the models that prepare() has loaded, so that they stay in memory
 
 var id := "m4"
 var fitted := {}  ## slot -> attachment id
@@ -115,10 +117,18 @@ func _part(slot: String) -> String:
 	return fitted.get(slot, "")
 
 
-func _mat(tint: Color, metal: float, rough: float, grain := .3, tile := .10) -> StandardMaterial3D:
+func _mat(tint: Color, metal: float, rough: float, grain := .3, tile := .10, shine := .4) -> StandardMaterial3D:
+	var key := [tint, metal, rough, grain, tile, shine, _near]
+	if not _mats.has(key):
+		_mats[key] = _make_mat(tint, metal, rough, grain, tile, shine)
+	return _mats[key]
+
+
+func _make_mat(tint: Color, metal: float, rough: float, grain: float, tile: float, shine: float) -> StandardMaterial3D:
 	var m: StandardMaterial3D = Materials.get_material("metal", tint, tile, metal, false).duplicate()
 	m.vertex_color_use_as_albedo = true
 	m.normal_scale = grain
+	m.metallic_specular = shine
 	m.roughness = rough
 	return near(m) if _near else m
 
@@ -218,6 +228,7 @@ static func surface(gun: String, sheet: String, close: bool, finish := "") -> Ma
 		m.albedo_texture = load(path % "base")
 		m.normal_enabled = true
 		m.normal_texture = load(path % "normal")
+		m.normal_scale = .5 if gun == "m249" else 1.0  # its dents are drawn far too deep
 		m.roughness_texture = orm
 		m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
 		m.metallic = 1.0
@@ -232,8 +243,7 @@ func _ready() -> void:
 	_anodised = _mat(Color(.17, .172, .18), .35, .85)
 	_steel = _mat(Color(.22, .22, .222), .75, .75, .4)
 	_polymer = _mat(Color(.13, .13, .132), 0, 1.0, .8, .03)
-	_black = _mat(Color(.018, .018, .02), 0, 1.0)
-	(_black as StandardMaterial3D).metallic_specular = .08
+	_black = _mat(Color(.018, .018, .02), 0, 1.0, .3, .10, .08)
 	_screw = _mat(Color(.42, .42, .43), .9, .7)
 	launcher = Armory.launcher(id)
 	pistol = Armory.sidearm(id) and not launcher
@@ -260,11 +270,28 @@ func _ready() -> void:
 	locks_open = id in ["m16", "m82", "glock", "deagle", "glock18", "svd", "scar", "scorpion", "m249", "m1014"]
 	for n: Node3D in [magazine, bolt, muzzle, eject]:
 		add_child(n)
+	Parts.keeping = true
 	_build()
+	Parts.keeping = false
 	magazine.position = mag_rest
 	magazine.visible = not by_shell  # a loose shell, seen only while loading
 	muzzle.position = Vector3(0, 0, muzzle_z)
 	eject.position = _place.port
+
+
+## Loads a gun as others hold it and shapes all that fits on it, so that the first one to turn up in a fight
+## does not hold up the picture.
+static func prepare(p_id: String, builds: Array) -> void:
+	var path := "res://models/guns/%s.glb" % p_id
+	if not _ready_made.has(path):
+		_ready_made[path] = load(path)
+	var here := Node3D.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(here)
+	for b: Dictionary in builds:
+		var g := RifleModel.new(false, p_id, b)
+		here.add_child(g)
+		Materials.light(g)
+	here.free()
 
 
 func _build() -> void:
@@ -273,7 +300,7 @@ func _build() -> void:
 	var longer: float = {"long": .070, "short": -.060}.get(barrel, 0.0)
 	if pistol:
 		longer = .030 if barrel == "long" else 0.0
-	elif id in ["mp5", "scorpion"]:  # hardly any barrel to take off
+	elif id in ["m4", "mp5", "scorpion"]:  # hardly any barrel to take off
 		longer = maxf(longer, -.020)
 	var gone := []
 	gone.append_array(["sight", "scope"] if optic else ["rail"])
@@ -322,6 +349,11 @@ func _build() -> void:
 		_done()
 	elif id == "famas" and not optic:
 		_channel_sights()
+	elif id == "shotgun":  # its own bead is too small to aim with
+		_holder(Vector3(0, _place.iron[2], _place.iron[3] - longer))
+		_box(Vector3(.0024, .0050, .0036), .0005, _anodised, Vector3(0, -.0034, 0))
+		_spun([[-.0028, .0005], [-.0023, .0016], [-.0013, .0025], [0, .0028], [.0013, .0025], [.0023, .0016], [.0028, .0005]], _mat(Color(.78, .60, .28), .9, .5))
+		_done()
 	elif id == "m24":  # the rest of the bolt, seen when it is drawn back
 		_holder(Vector3.ZERO, 1.0, bolt)
 		_spun([[-.092, .0070], [-.090, .0082], [-.004, .0082]], _screw)
@@ -351,13 +383,12 @@ func _borrow_magazine(from: String, shift: Vector3) -> void:
 func _channel_sights() -> void:
 	var iron: Array = _place.iron
 	_holder(Vector3(0, iron[0], iron[1]))
-	for s: float in [-1.0, 1.0]:  # a plate with a hole to look through
-		_box(Vector3(.0070, .0120, .0016), .0003, _black, Vector3(s * .0056, -.0020, 0))
-	_box(Vector3(.0050, .0060, .0016), .0002, _black, Vector3(0, -.0051, 0))
-	_box(Vector3(.0050, .0014, .0016), .0002, _black, Vector3(0, .0032, 0))
+	Parts.add(_into, Parts.lathe([[0, .0027], [0, .0040], [.0004, .0044], [.0016, .0044], [.0020, .0040], [.0020, .0027], [0, .0027]], 32 if _near else 14), _anodised, Vector3.ZERO, Vector3.ZERO, not _near)
+	_box(Vector3(.0056, .0080, .0020), .0004, _anodised, Vector3(0, -.0076, .0010))
+	_box(Vector3(.0150, .0030, .0070), .0006, _anodised, Vector3(0, -.0112, .0010))
 	_done()
 	_holder(Vector3(0, iron[2], iron[3]))
-	_box(Vector3(.0017, .0080, .0020), .0002, _black, Vector3(0, -.0040, 0))
+	_box(Vector3(.0017, .0080, .0020), .0002, _anodised, Vector3(0, -.0040, 0))
 	_done()
 
 
@@ -676,8 +707,7 @@ func _turret(at: Vector3, out: Vector3, r: float, height: float) -> void:
 
 
 func _scope_glass(front: float, front_r: float, back: float, back_r: float) -> void:
-	var glass := _mat(Color(.05, .06, .11), .9, .12, 0)
-	glass.metallic_specular = 1.0
+	var glass := _mat(Color(.05, .06, .11), .9, .12, 0, .10, 1.0)
 	_spun([[front, front_r], [front + .001, front_r]], glass, Vector3(0, SCOPE_Y, 0))
 	_spun([[back - .001, back_r], [back, back_r]], glass, Vector3(0, SCOPE_Y, 0))
 

@@ -22,6 +22,9 @@ var _fleeing := false  ## from outside the area
 var _margin := 10.0  ## seconds it leaves itself for getting to the next area
 var _want_time := 0.0
 var _use_wait := 0.0
+var _asked: Ways.Asked  ## the way it waits for, going on along the old one
+var _instead := Vector3.INF  ## where it wants to go by now, if not there
+var _chose := -99  ## the tick it last chose where to go
 var _board := 0.0  ## until looking again whether a person is waiting in a car
 var _was_at := Vector3.ZERO
 var _held_up := 0.0  ## time without getting anywhere
@@ -38,6 +41,8 @@ func _init(p_me: Soldier, p_match: Match, p_skill: float) -> void:
 func reset() -> void:
 	super()
 	want = null
+	_asked = null
+	_chose = -99
 	heading = Vector3.INF
 	_spot = Vector3.INF
 	_jump_in = -1.0
@@ -57,6 +62,7 @@ func hurt_from(at: Vector3) -> void:
 
 func command(delta: float) -> PlayerCommand:
 	_use_wait -= delta
+	_take_way()
 	if me.state.flying():
 		return _fly(delta)
 	if me.state.in_car():
@@ -64,7 +70,7 @@ func command(delta: float) -> PlayerCommand:
 	_spot = Vector3.INF
 	var was := _fleeing
 	_fleeing = _must_go()
-	if _fleeing and (not was or _path_i >= _path.size()) and _repath <= 5.0:
+	if _fleeing and (not was or _arrived()) and _repath <= 5.0:
 		_leave_things()
 		_repath = 0.0
 		_choose_destination()
@@ -377,16 +383,43 @@ func _travel(c: PlayerCommand, delta: float) -> void:
 		_stand_about(c, delta)
 		return
 	_repath -= delta
-	if _path_i >= _path.size() or _repath <= 0.0:
+	if _arrived() or _repath <= 0.0:
 		_choose_destination()
 	_follow(c, delta, true)
+
+
+func _arrived() -> bool:
+	return _asked == null and _path_i >= _path.size()
+
+
+## Far places are looked up beside the game, or a frame with a few of those would take far too long.
+func _go_to(goal: Vector3) -> void:
+	if _asked:
+		_instead = goal
+	elif me.global_position.distance_to(goal) < 12.0:
+		super(goal)
+	else:
+		_instead = Vector3.INF
+		_asked = Ways.Asked.new(me.get_world_3d().navigation_map, me.global_position, goal)
+
+
+func _take_way() -> void:
+	if _asked == null or not _asked.done():
+		return
+	var asked := _asked
+	_asked = null
+	if _instead != Vector3.INF and _instead.distance_to(asked.goal) > 2.0:
+		_go_to(_instead)
+		return
+	_path = asked.path()
+	_path_i = 0
 
 
 ## The last steps to something on the ground. Says whether that is what it did.
 func _fetch(c: PlayerCommand, delta: float) -> bool:
 	var to := want.at - me.global_position
 	var far := Vector2(to.x, to.z).length()
-	if _want_time <= 0.0 or (_path_i >= _path.size() and (far > 3.0 or absf(to.y) > 1.5)):
+	if _want_time <= 0.0 or (_arrived() and (far > 3.0 or absf(to.y) > 1.5)):
 		_shunned[want.id] = true  # no way there
 		want = null
 		_repath = 0.0
@@ -415,6 +448,9 @@ func _stand_about(c: PlayerCommand, delta: float) -> void:
 
 
 func _choose_destination() -> void:
+	if game.tick - _chose < 12 or not _royale.may_choose():
+		return  # in a moment
+	_chose = game.tick
 	_repath = _rng.randf_range(7.0, 12.0)
 	if _fleeing:
 		_go_to(_safe_place())
@@ -510,7 +546,7 @@ func _get_in(driver: Soldier) -> bool:
 	if car.beside(me.global_position):
 		car.enter(me)
 		return true
-	if _path.is_empty() or _path[-1].distance_to(to) > 3.5:
+	if _asked == null and (_path.is_empty() or _path[-1].distance_to(to) > 3.5):
 		_go_to(to)
 	_repath = 1.0
 	return true
