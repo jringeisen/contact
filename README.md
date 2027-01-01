@@ -605,7 +605,11 @@ Close-ups of guns, with any attachments fitted. `GALLERY_VIEWS=side,sights` pick
 
     godot --path . --resolution 960x540 res://tests/gallery.tscn -- <folder> [m4:dot,vert ak47:gold ...]
 
-With `GALLERY_HANDS=right,hold` the hands are on the gun. How they hold each one is worked out by `tools/pose_hands.py` into `data/grips.json`; run it again after changing a gun's shape or place.
+With `GALLERY_HANDS=right,hold` the hands are on the gun. How they hold each one is worked out by `tools/pose_hands.py` into `data/grips.json`; run it again after changing a gun's shape or place. It is told where the elbows are, so that a hold does not leave a wrist bent further than a real one goes.
+
+How far each wrist is bent, for every gun standing, aiming, running, lying down and in the player's own view. It fails if a pistol's looks broken, or if an elbow jumps:
+
+    godot --headless --path . res://tests/wrists.tscn -- [glock deagle ...]
 
 The player's own view on a plain background, any gun in any pose (listed in `tests/eyes.gd`):
 

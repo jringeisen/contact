@@ -43,6 +43,10 @@ func _ready() -> void:
 	add_child(floor_body)
 	await get_tree().physics_frame
 	await get_tree().physics_frame
+	var game := Match.new()
+	game.level = Level.new()  # never built, only asked for its edges and ladders
+	game.process_mode = Node.PROCESS_MODE_DISABLED
+	add_child(game)
 	var effects := Effects.new()
 	add_child(effects)
 	var main: String = Sides.ALL[side].rifle
@@ -69,7 +73,7 @@ func _ready() -> void:
 			continue
 		var does := pose.trim_prefix("pistol_")
 		var s := Soldier.new()
-		s.setup(null, 0, "Voss", 0, true, WeaponStats.from_table(main, {"attachments": fitted}), WeaponStats.from_table(second))
+		s.setup(game, 0, "Voss", 0, true, WeaponStats.from_table(main, {"attachments": fitted}), WeaponStats.from_table(second))
 		add_child(s)
 		s.set_physics_process(false)
 		s.kit = {"gear": gear}
@@ -121,6 +125,8 @@ func _ready() -> void:
 			for k in 2:
 				await RenderingServer.frame_post_draw
 			var shot := get_viewport().get_texture().get_image()
+			if shot.get_height() != 720:  # a screen may draw the window at twice the size
+				shot.resize(shot.get_width() * 720 / shot.get_height(), 720)
 			shot.convert(Image.FORMAT_RGB8)
 			image.blit_rect(shot, Rect2i((shot.get_width() - 480) / 2, 0, 480, 720), Vector2i(i * 480, 0))
 		if "low" in args:  # where the body comes nearest the ground, along its length

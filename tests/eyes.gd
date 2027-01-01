@@ -23,6 +23,10 @@ func _ready() -> void:
 	sun.rotation_degrees = Vector3(-50, -35, 0)
 	sun.light_energy = 2.0
 	add_child(sun)
+	var game := Match.new()
+	game.level = Level.new()  # never built, only asked for its edges and ladders
+	game.process_mode = Node.PROCESS_MODE_DISABLED
+	add_child(game)
 	var effects := Effects.new()
 	add_child(effects)
 	for shot: String in args:
@@ -34,7 +38,7 @@ func _ready() -> void:
 		var held := WeaponStats.from_table(gun.get_slice(":", 0), {"attachments": fitted})
 		var pistol := Armory.sidearm(held.id)
 		var s := Soldier.new()
-		s.setup(null, 0, "Voss", 0, false, WeaponStats.from_table("m4") if pistol else held, held if pistol else WeaponStats.from_table("glock"))
+		s.setup(game, 0, "Voss", 0, false, WeaponStats.from_table("m4") if pistol else held, held if pistol else WeaponStats.from_table("glock"))
 		add_child(s)
 		s.set_physics_process(false)
 		s.spawn(Vector3.ZERO, 0.0)

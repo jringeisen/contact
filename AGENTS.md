@@ -140,6 +140,7 @@ the output. For a new test, copy the form of `tests/rules.gd`, and point `Profil
 | One level's own workings | `train`, `storm`, `water`, `cars`, `silo`, `climb`, `levels` |
 | Looks and frame rate | `bench`, `pace`, `big_screen` (screen), and pictures from `shots` or `look` |
 | Sound, soldiers' movement | `sounds`, `feedback`, `strides`, `falls` |
+| How guns are held, where elbows go | `wrists`, and pictures from `lineup` and `eyes` |
 
 - **`controls` writes the real `user://settings.cfg`.** Copy that file away first and put it back.
 - Tests with a screen need the window in front and the computer left alone. `pace` fails the first time after an import, while shaders compile.

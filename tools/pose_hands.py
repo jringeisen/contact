@@ -224,6 +224,19 @@ def solve(solid, web, fingers, palm, shape=CLOSED, touch=("Middle", "Ring", "Lit
     return x
 
 
+def faults(solid, x, elbows):
+    """How bad a hold is: millimetres sunk in and left open, and a tenth of the degrees the wrist is bent at worst."""
+    tree = cKDTree(solid[0])
+    v = HAND.skin(x)
+    d, i = tree.query(v)
+    inside = ((v - solid[0][i]) * solid[1][i]).sum(1) < 0
+    gaps = [np.sort(d[p])[:max(3, len(p) // 3)].mean() for b, p in HAND.pads.items() if len(p) and not inside[p].any()]
+    arms = np.array([np.array(e) - x[:3] for e in elbows])
+    back = R.from_rotvec(x[3:6]).apply([0, 0, 1])
+    bend = np.degrees(np.arccos(arms @ back / np.linalg.norm(arms, axis=1))).max()
+    return np.where(inside & (d < .03), d, 0).max() * 1000 + np.mean(gaps or [0]) * 1000 + bend * .1
+
+
 PISTOLS = ("glock", "deagle", "glock18")
 BY_SHELL = ("shotgun", "m1014")  # no magazine to hold
 
@@ -253,6 +266,8 @@ START = {
 
 # Where the right elbow of a soldier is on a gun, from the hip and aiming. The player's own is out of sight.
 RIGHT_ELBOWS = [(.28, -.10, .26), (.27, -.03, .26)]
+# The same with a pistol, then the player's own from the hip and aiming, which are in sight: PISTOL_RIGHT_ELBOW in first_person_view.gd.
+PISTOL_RIGHT_ELBOWS = [(.106, -.145, .390), (.108, -.152, .387), (.155, -.215, .378), (.260, -.321, .463)]
 
 
 def right_hand(gun, solid):
@@ -268,7 +283,7 @@ def right_hand(gun, solid):
     thumb = [-.022, y - (.004 if gun in PISTOLS else .020), z - (.046 if gun == "m82" else .060)]
     up, back, side, together, curl = START[gun]
     shape[4:16] = [c * curl for c in shape[4:16]]
-    return solve(solid, (.004, y + up, z + back), (-.28 - side, -np.sin(a), -np.cos(a)), (-1, 0, -.12), shape, together=together, elbows=() if gun in PISTOLS else RIGHT_ELBOWS,
+    return solve(solid, (.004, y + up, z + back), (-.28 - side, -np.sin(a), -np.cos(a)), (-1, 0, -.12), shape, together=together, elbows=PISTOL_RIGHT_ELBOWS if gun in PISTOLS else RIGHT_ELBOWS,
             tips={"Index_Tip": np.array([.001, at["trigger"][1], at["trigger"][0]]), "Thumb_Tip": np.array(thumb)})
 
 
@@ -277,6 +292,11 @@ FORE = {"m4": -.225, "m16": -.235, "ak47": -.245, "mp5": -.205, "shotgun": -.330
 UNDER = {"m4": -.0256, "m16": -.0290, "ak47": -.0190, "mp5": -.0250, "m82": -.0330, "famas": -.0331, "scar": -.0285, "m249": -.0686}
 # Where the left elbow is on a mirrored gun: the player's own from the hip and aiming, then a soldier's the same two ways.
 LEFT_ELBOWS = [(.375, -.31, .34), (.24, -.40, .24), (.22, -.11, .04), (.212, -.18, -.03)]
+# The same for what is held otherwise: a soldier's with a pistol and then the player's own, and the player's own and then a soldier's with the rest.
+PISTOL_LEFT_ELBOWS = [(.206, -.265, .222), (.185, -.293, .203), (.360, -.216, .378), (.240, -.321, .463)]
+PISTOL_RACK_ELBOWS = [(.354, -.187, .350)]  # the player's own, with the gun tipped in to load it
+SKORPION_LEFT_ELBOWS = [(.388, -.311, .327), (.240, -.427, .145), (.346, -.112, .079), (.220, -.280, .030)]
+LAUNCHER_LEFT_ELBOWS = [(.405, -.321, .366), (.258, -.529, .255), (.286, -.263, .225)]
 ALL = ["Palm"] + FINGERS + ["Thumb"]
 WRAP = [0, .6, .8, .4] * 4 + [-.1, 0, .2, .2, .2]
 
@@ -341,15 +361,19 @@ def left_hands(gun, parts, solid, right):
             out["mag"] = solve(mag, (.014, y, back + .004), (-.30, .30, -.90), (-1, 0, -.1), shape=[0, .45, .7, .35] * 4 + WRAP[16:], touch=ALL)
     elif gun == "rpg7":  # the left hand has a grip of its own behind the trigger, and brings up the next rocket
         body = mirrored(solid)
-        out["hold"] = solve(body, (.006, -.052, .222), (-.40, -.05, -.90), (-1, 0, -.2), shape=[0, .9, 1.0, .5] * 4 + WRAP[16:], touch=ALL)
+        out["hold"] = solve(body, (.006, -.052, .222), (-.40, -.05, -.90), (-1, 0, -.2), shape=[0, .9, 1.0, .5] * 4 + WRAP[16:], touch=ALL, elbows=LAUNCHER_LEFT_ELBOWS)
         out["mag"] = solve(mirrored(surface(parts["magazine"])), (.046, -.020, -.250), (-.62, .12, -.78), (-.15, .98, .1), shape=WRAP, touch=ALL)
         return out
     else:  # the pistols, and the Skorpion, which has nothing ahead of the magazine to hold: round the other hand
         other = HAND.skin(np.array(right))
         glove = surface(other[HAND.faces])
         y, z = RIGHT[gun]["web"][1], RIGHT[gun]["web"][0]
-        out["hold"] = solve(mirrored(join(solid, glove)), (.024, y - .016, z - .026), (-.45, .10, -.88), (-1, .1, -.25), shape=[0, .75, .8, .4] * 4 + [-.3, 0, .1, .1, .1], touch=["Palm"] + FINGERS + ["Thumb"],
-                tips={"Thumb_Tip": np.array([.020, y - .012, z - .085])})
+        elbows = PISTOL_LEFT_ELBOWS if gun in PISTOLS else SKORPION_LEFT_ELBOWS
+        # Two hands and a gun leave many ways to get stuck, so it starts from several and keeps the best.
+        body = mirrored(join(solid, glove))
+        tries = [solve(body, (.024, y - .016 - lower, z - .026), fingers, (-1, .1, -.25), shape=[0, .75, .8, .4] * 4 + [-.3, 0, .1, .1, .1], touch=ALL,
+                tips={"Thumb_Tip": np.array([.020, y - .012, z - .085])}, elbows=elbows) for fingers in ((-.45, .10, -.88), (-.60, .10, -.78), (-.60, .30, -.74), (-.45, .35, -.82)) for lower in (0, .010)]
+        out["hold"] = min(tries, key=lambda x: faults(body, x, elbows))
         m = parts["magazine"].reshape(-1, 3)
         low, high = m.min(0), m.max(0)
         mag = mirrored(surface(parts["magazine"]))
@@ -361,7 +385,9 @@ def left_hands(gun, parts, solid, right):
     body = mirrored(solid)
     over = dict(fingers=(-.72, -.28, -.55), palm=(-.35, -.93, .0), shape=[0, .6, .7, .4] * 4 + WRAP[16:], touch=FINGERS + ["Thumb"])
     if gun in PISTOLS:
-        out["rack"] = solve(body, (.022, .040 if gun == "deagle" else .026, .066), **over)
+        web = (.022, .040 if gun == "deagle" else .026, .066)
+        tries = [solve(body, web, **(over | {"fingers": fingers, "elbows": PISTOL_RACK_ELBOWS})) for fingers in ((-.72, -.28, -.55), (-.85, -.15, -.50), (-.90, .05, -.40), (-.60, .05, -.80))]
+        out["rack"] = min(tries, key=lambda x: faults(body, x, PISTOL_RACK_ELBOWS))
     elif gun == "ak47":
         out["rack"] = solve(body, (.024, .056, -.075), **over)
     elif gun == "m4":
