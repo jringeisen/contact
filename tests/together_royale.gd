@@ -11,6 +11,14 @@ func place(s: Soldier, at: Vector3, yaw := 0.0) -> void:
 	m.spawned.emit(s)
 
 
+## Host: until they are dead, not only wounded.
+func put_down(v: Soldier, by: Soldier) -> void:
+	m.apply_damage(v, by, 999, false)
+	if v.state.wounded:
+		m.royale.downs[v].tick -= Royale.GRACE
+		m.apply_damage(v, by, 999, false)
+
+
 func host() -> void:
 	Settings.player_name = "Ann"
 	Settings.together = true
@@ -65,7 +73,7 @@ func host() -> void:
 	place(foe, her.global_position + Vector3(0, .1, 0), 0)
 	her.state.reserve = her.weapon.reserve  # or they would pick up the ammo at once
 	var count := r.loot.size()
-	m.apply_damage(foe, her, 500, false)
+	put_down(foe, her)
 	await wait(.6)
 	say("left", [r.loot.size(), r.loot.size() - count])
 	await hear("saw_left")
@@ -96,6 +104,30 @@ func host() -> void:
 	say("plated")
 	await hear("saw_plate")
 	place(foe, Vector3(-120, game.level.floor_at(Vector3(-120, 0, 60)) + .05, 60), 0)  # out of the way of the car
+
+	# The host lies wounded and they help; then the other way round.
+	place(me, her.global_position + Vector3(1.2, .1, 0), 0)
+	m.apply_damage(me, foe, 500, false)
+	check(me.state.wounded, "the host is wounded")
+	say("host_down")
+	check(await until(func() -> bool: return not me.state.wounded, 12) and me.state.alive and me.state.health <= 31.0, "they help the host up")
+	await hear("host_up")
+	her.state.armor = 0.0
+	m.apply_damage(her, foe, 500, false)
+	say("you_down")
+	await hear("am_down")
+	var h0 := her.state.health
+	await wait(1.0)
+	check(her.state.health < h0, "they bleed")
+	place(me, her.global_position + Vector3(0, .1, 1.0), 0)
+	key(KEY_F, true)
+	await until(func() -> bool: return not her.state.wounded, 8)
+	key(KEY_F, false)
+	check(not her.state.wounded, "and are helped up")
+	say("you_up")
+	await hear("am_up")
+	her.state.health = 100.0
+	me.state.health = 100.0
 
 	# A car: they drive, we ride.
 	var c: Car = r.cars[0]
@@ -128,6 +160,9 @@ func host() -> void:
 	m.car_moved.emit(c)
 	place(her, c.place() * Vector3(-2, .3, 0), 0)
 	var victim := m.soldiers[8]
+	for o: Soldier in r.squad(victim.state.team):
+		if o != victim:
+			o.state.alive = false  # or they would only be wounded
 	place(victim, Vector3(-60, game.level.floor_at(Vector3(-60, 0, -6)) + .05, -6), 0)
 	place(me, Vector3(-80, game.level.floor_at(Vector3(-80, 0, 20)) + .05, 20), 0)
 	say("run_over", [c.id, victim.state.id])
@@ -150,7 +185,7 @@ func host() -> void:
 	say("outside", far)
 	await hear("hurt_by_area", 15)
 	check(her.state.health < 100, "the area hurts them (%.0f left)" % her.state.health)
-	m.apply_damage(her, foe, 500, false)
+	put_down(her, foe)
 	await hear("watches")
 	for o in m.soldiers:
 		if o.state.team != 0 and o.state.alive:
@@ -238,6 +273,29 @@ func join(args: PackedStringArray) -> void:
 	await hear("plated")
 	check(await until(func() -> bool: return me.state.armor == 50.0 and me.state.plates == 0, 3), "has the plate on")
 	say("saw_plate")
+
+	await hear("host_down", 20)
+	check(await until(func() -> bool: return host.state.wounded and host.lying(), 3), "sees the host lie wounded")
+	key(KEY_F, true)
+	check(await until(func() -> bool: return me.state.action == PlayerState.Act.TEND, 2), "kneels to help")
+	check(await until(func() -> bool: return not host.state.wounded, 8), "and sees them up")
+	key(KEY_F, false)
+	say("host_up")
+	await hear("you_down", 20)
+	check(await until(func() -> bool: return me.state.wounded and me.lying(), 3) and me.state.alive, "lies wounded")
+	var shots := me.state.shots_fired
+	var lay := me.global_position
+	key(KEY_W, true)
+	game.input._down[KeyBindings.LEFT] = true
+	await wait(.8)
+	key(KEY_W, false)
+	game.input._down.erase(KeyBindings.LEFT)
+	await wait(.3)
+	check(me.state.shots_fired == shots and me.global_position.distance_to(lay) > .1, "crawls, and cannot shoot")
+	say("am_down")
+	await hear("you_up", 20)
+	check(await until(func() -> bool: return not me.state.wounded, 3), "is helped up")
+	say("am_up")
 
 	var c: Car = ro.cars[await hear("car")]
 	await until(func() -> bool: return me.global_position.distance_to(c.at) < 3.0)

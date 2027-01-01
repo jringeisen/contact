@@ -5,7 +5,7 @@ extends RefCounted
 
 const SEND_AGAIN := 8  ## commands in each packet, so one lost packet loses nothing
 const FLAGS := ["fire", "aim", "sprint", "crouch", "jump", "reload", "grenade", "melee", "jump_held", "slide", "special", "prone", "use", "flash", "plate", "device"]  ## 16 bits
-const MORE := ["device_2", "trade", "mark"]  ## beside the slot and the reward
+const MORE := ["device_2", "trade", "mark", "help"]  ## beside the slot and the reward, and with them 8 bits: this is full too
 
 
 ## `commands` is [[number, PlayerCommand], ...] with numbers one apart.
@@ -91,7 +91,7 @@ static func pack_match(round_id: int, m: Match, me: Soldier, done: int) -> Packe
 		b.put_u8(int(st.aim_amount * 255))
 		b.put_u8(mini(st.kills, 255))
 		b.put_u8(mini(st.deaths, 255))
-		b.put_u8(st.move)
+		b.put_u8(st.move | int(st.wounded) << 7)
 		b.put_u8(int(st.prone_amount * 255))
 		b.put_u8(int(st.mount * 255))
 		b.put_half(st.lie_yaw)
@@ -126,7 +126,7 @@ static func unpack_match(data: PackedByteArray, round_id: int, count: int) -> Di
 		out.score.append(b.get_u8())
 	for i in count:
 		var bits := b.get_u8()
-		var row := {"alive": bits & 1 == 1, "on_floor": bits & 2 == 2, "sprinting": bits & 4 == 4, "slot": bits >> 3 & 1, "action": mini(bits >> 4 & 7, PlayerState.Act.MINE), "special_held": bits & 128 == 128}
+		var row := {"alive": bits & 1 == 1, "on_floor": bits & 2 == 2, "sprinting": bits & 4 == 4, "slot": bits >> 3 & 1, "action": mini(bits >> 4 & 7, PlayerState.Act.TEND), "special_held": bits & 128 == 128}
 		row.position = Vector3(b.get_float(), b.get_float(), b.get_float())
 		row.velocity = Vector3(b.get_half(), b.get_half(), b.get_half())
 		for key: String in ["yaw", "pitch", "reload_left", "reload_total", "action_left", "action_total"]:
@@ -135,7 +135,9 @@ static func unpack_match(data: PackedByteArray, round_id: int, count: int) -> Di
 		row.aim_amount = b.get_u8() / 255.0
 		row.kills = b.get_u8()
 		row.deaths = b.get_u8()
-		row.move = mini(b.get_u8(), PlayerState.Move.SEAT)
+		var moves := b.get_u8()
+		row.move = mini(moves & 127, PlayerState.Move.SEAT)
+		row.wounded = moves & 128 == 128
 		row.prone_amount = b.get_u8() / 255.0
 		row.mount = b.get_u8() / 255.0
 		row.lie_yaw = b.get_half()

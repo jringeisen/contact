@@ -32,6 +32,7 @@ func explode(_at: Vector3, _by: Soldier, _rule := {}, _how := "grenade", _spare 
 func use_reward(_s: Soldier, _kind: int) -> void: pass
 func use(_s: Soldier) -> void: pass
 func mark(_s: Soldier, _seen: float) -> void: pass
+func tended(_s: Soldier) -> void: pass
 func trade(_s: Soldier) -> void: pass
 
 
@@ -146,6 +147,7 @@ func arm(s: Soldier, slot: int, gun: WeaponStats) -> void:
 func fall(s: Soldier) -> void:
 	if s == me:
 		s.state.alive = false
+		s.state.wounded = false
 		s.state.health = 0.0
 		s.state.reload_left = 0.0
 		s.state.action = PlayerState.Act.NONE
@@ -363,7 +365,7 @@ func _show_others() -> void:
 			p = q if k >= .5 else p
 			q = p
 		var st := s.state
-		for key: String in ["on_floor", "sprinting", "move", "slot", "action", "reload_total", "action_total", "special_held", "car", "seat"]:
+		for key: String in ["on_floor", "sprinting", "move", "slot", "action", "reload_total", "action_total", "special_held", "car", "seat", "wounded"]:
 			st.set(key, p[key])
 		var since: float = maxf(0, _view - a.tick) * TICK
 		st.reload_left = maxf(0.0, p.reload_left - since)

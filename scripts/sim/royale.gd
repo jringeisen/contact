@@ -11,6 +11,8 @@ signal loot_put(l: Loot)
 signal armed(s: Soldier, slot: int)  ## has another gun there
 signal collected(s: Soldier, what: String)
 signal marked(m: Mark)  ## for the squad of whoever marked it, and nobody else
+signal went_down(s: Soldier, by: Soldier, how: String)  ## is wounded
+signal helped_up(s: Soldier, by: Soldier)
 signal squad_out(squad: int, place: int)
 signal area_news(what: String)  ## "closing" or "closed"
 
@@ -26,6 +28,8 @@ const PLATE := 50.0
 const REACH := 2.4  ## metres to a gun that can be picked up
 const MARK_REACH := 800.0  ## metres to a place that can be marked, far enough to pick one from the helicopter
 const MARK_WITHIN := .035  ## radians from the middle of the view to an enemy or a thing meant by a mark
+const OUTRIGHT := ["fall", "car", "car_blast", "bled"]  ## what kills at once, where others would be wounded
+const GRACE := 30  ## ticks nothing hurts someone who has just gone down, so that one burst does not do both
 const TOUCH := 1.3  ## and to what is picked up by walking over it
 const CELL := 8.0
 const CROWDED := 12  ## places for things near one without a name that make it worth landing at
@@ -66,7 +70,16 @@ class Mark:
 		return ["mark", by.state.id, kind, at, loot, ends]
 
 
+## Who brought someone down, for when they die of it.
+class Down:
+	var by: Soldier
+	var head := false
+	var how := "shot"
+	var tick := 0
+
+
 var game: Match
+var downs := {}  ## Soldier -> Down, for those who are wounded; only the host knows
 var marks := {}  ## Soldier -> the Mark they made last
 var from := Vector3.ZERO  ## where the first helicopter is at tick 0
 var along := Vector3.FORWARD
@@ -404,6 +417,8 @@ func show(row: Array) -> void:
 
 ## Host: the use key was pressed. Gets out of a car, picks up a gun, or gets into a car.
 func use(s: Soldier) -> void:
+	if tends(s):
+		return  # the same key, held
 	if s.state.in_car():
 		cars[s.state.car - 1].leave(s)
 		return
@@ -552,6 +567,81 @@ func marks_of(team: int) -> Array[Mark]:
 	return out
 
 
+# --- Wounded ----------------------------------------------------------------
+
+func _others_up(s: Soldier) -> bool:
+	return game.soldiers.any(func(o: Soldier) -> bool: return o != s and o.state.team == s.state.team and o.state.alive and not o.state.wounded)
+
+
+## Whether someone at the end of their health would lie there wounded rather than die: only while another of the
+## squad is up, and not where nobody could get to them.
+func may_be_wounded(s: Soldier, how: String) -> bool:
+	return not s.state.wounded and not s.state.flying() and not how in OUTRIGHT and s.wading() < .4 and _others_up(s)
+
+
+func note_down(s: Soldier, by: Soldier, head: bool, how: String) -> void:
+	var d := Down.new()
+	d.by = by
+	d.head = head
+	d.how = how
+	d.tick = game.tick
+	downs[s] = d
+	went_down.emit(s, by, how)
+
+
+func just_fell(s: Soldier) -> bool:
+	return downs.has(s) and game.tick < downs[s].tick + GRACE
+
+
+## Whoever of the squad this one would help up, or is helping: the nearest in reach.
+func tends(s: Soldier) -> Soldier:
+	if not s.state.alive or s.state.wounded or s.state.in_car() or s.state.flying():
+		return null
+	var best: Soldier
+	# A little further once begun, so that it does not stop for a step they crawl.
+	var least: float = Tuning.royale().help_reach_m * (1.4 if s.state.action == PlayerState.Act.TEND else 1.0)
+	for o in game.soldiers:
+		if o != s and o.state.team == s.state.team and o.state.alive and o.state.wounded:
+			var d := o.global_position.distance_to(s.global_position)
+			if d < least:
+				least = d
+				best = o
+	return best
+
+
+func tend_time(_s: Soldier) -> float:
+	return Tuning.royale().help_s
+
+
+## Who is helping this one up, or null.
+func helper_of(s: Soldier) -> Soldier:
+	for o in game.soldiers:
+		if o.state.action == PlayerState.Act.TEND and o.state.team == s.state.team and tends(o) == s:
+			return o
+	return null
+
+
+## Host: the key has been held for long enough.
+func tended(s: Soldier) -> void:
+	var o := tends(s)
+	if o:
+		downs.erase(o)
+		o.get_up(Tuning.royale().helped_up_health)
+		helped_up.emit(o, s)
+
+
+## Their time runs out, but not while someone is helping.
+func _bleed(delta: float) -> void:
+	for s in game.soldiers:
+		if s.state.alive and s.state.wounded and helper_of(s) == null:
+			s.state.health -= PlayerState.MAX_HEALTH * delta / maxf(1.0, Tuning.royale().bleed_s)
+			if s.state.health <= 0.0:
+				s.state.health = 0.0
+				game.apply_damage(s, s, 1.0, false, "bled")
+				if game.over:
+					return
+
+
 # --- Cars -------------------------------------------------------------------
 
 ## A car close enough to get into, with a seat free that their own squad may use.
@@ -571,10 +661,13 @@ func step(delta: float) -> void:
 	for c in cars:
 		c.step(delta)
 	if game.tick % 6 == 0:
+		_bleed(6.0 / TICKS)
+		if game.over:
+			return
 		for s in game.soldiers:
-			if s.state.alive:
+			if s.state.alive and not s.state.wounded:
 				_fit_spare(s.state)
-			if s.state.alive and s.state.move in [PlayerState.Move.NORMAL, PlayerState.Move.SLIDE]:
+			if s.state.alive and not s.state.wounded and s.state.move in [PlayerState.Move.NORMAL, PlayerState.Move.SLIDE]:
 				for l in near(s.global_position, TOUCH):
 					if l.kind != "gun" and wants(s, l):
 						_collect(s, l)
@@ -628,7 +721,11 @@ func fell(s: Soldier) -> void:
 			l.kind = what[0]
 			put(l, _beside(s, at, n))
 			n += 1
-	if squad(st.team).any(func(o: Soldier) -> bool: return o.state.alive):
+	if not _others_up(s):  # nobody is left to help those who lie there
+		for o: Soldier in squad(st.team):
+			if o.state.alive and o.state.wounded:
+				game.apply_damage(o, o, PlayerState.MAX_HEALTH * 10, false, "bled")
+	if places.has(st.team) or squad(st.team).any(func(o: Soldier) -> bool: return o.state.alive):
 		return
 	var left := squads_left()
 	places[st.team] = left + 1

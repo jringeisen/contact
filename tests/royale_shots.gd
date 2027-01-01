@@ -1,6 +1,6 @@
 extends Node3D
 ## Still pictures of Closing Ground, saved to the folder given after `--`, then any of: fly fall chute ground
-## loot outdoors marks car edge watch map end. Needs a display: xvfb-run godot --path . --fixed-fps 60 res://tests/royale_shots.tscn -- <folder> car
+## loot outdoors marks wounded car edge watch map end. Needs a display: xvfb-run godot --path . --fixed-fps 60 res://tests/royale_shots.tscn -- <folder> car
 
 class Still extends RefCounted:
 	var c := PlayerCommand.new()
@@ -13,6 +13,14 @@ class Still extends RefCounted:
 		pass
 	func hurt_from(_a: Vector3) -> void:
 		pass
+
+## Holds the key that helps someone up.
+class Helper extends Still:
+	func command(_d: float) -> PlayerCommand:
+		var now := PlayerCommand.new()
+		now.help = true
+		now.pitch = -.5
+		return now
 
 var game: Game
 var out := ""
@@ -87,6 +95,52 @@ func _ready() -> void:
 			m.brains[s] = brains[s]
 	await frames(20)
 	await pictures(only)
+	if "wounded" in only:
+		for s in m.soldiers:
+			s.state.move = PlayerState.Move.NORMAL
+			on_ground(s, Vector3(200 + s.state.id * 3, 0, 60))
+			s.hold(0, WeaponStats.from_table("m4"), 30, 90)
+		var mate := m.soldiers[1]
+		var foe := m.soldiers[4]
+		on_ground(p, Vector3(-60.3, 0, 26.4), 0.0)
+		on_ground(mate, Vector3(-59.3, 0, 20.4), 0.6)
+		on_ground(m.soldiers[2], Vector3(-64, 0, 18), 2.0)
+		await frames(40)
+		m.apply_damage(mate, foe, 500, false)
+		await frames(60)
+		await save("wounded_mate")
+		look(mate.global_position + Vector3(3.2, 1.6, 2.4), mate.global_position + Vector3.UP * .3)
+		await frames(6)
+		await save("wounded_seen")
+		own()
+		on_ground(p, mate.global_position + Vector3(.3, 0, 1.5), 0.0)
+		game.input.pitch = -.5
+		await frames(20)
+		await save("wounded_prompt")
+		var c := PlayerCommand.new()
+		c.help = true
+		c.pitch = -.5
+		p.state.action = PlayerState.Act.TEND
+		p.state.action_total = 4.0
+		p.state.action_left = 1.8
+		m.brains[p] = Helper.new()
+		await frames(12)
+		await save("wounded_help")
+		look(mate.global_position + Vector3(3.2, 1.6, 1.4), mate.global_position + Vector3.UP * .5)
+		await frames(6)
+		await save("wounded_help_seen")
+		own()
+		p.stop_tending()
+		m.brains[p] = game.input
+		mate.get_up(30)
+		m.apply_damage(p, foe, 500, false)
+		var friend := m.soldiers[2]  # seen kneeling beside us
+		on_ground(friend, p.global_position + Vector3(-.5, 0, -1.3), PI)
+		m.brains[friend] = Helper.new()
+		await frames(70)
+		get_tree().paused = false
+		game.menu.hide()
+		await save("wounded_own")
 	if "fly" in only:
 		m.tick = int(r.over_land * 60.0) - 240
 		game.input.pitch = -.28

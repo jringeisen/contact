@@ -116,7 +116,7 @@ Still short of the targets: how long a round lasts, and squads left at area 3. T
 - Enemies can finish them off, and the area still hurts.
 - When the last one up falls, the whole squad is out at once.
 
-**How:** a new `Move.WOUNDED` with `alive` still true. Since the whole squad dies with its last one up, `squads_left`, `fell` and
+**How:** a new `PlayerState.wounded` with `alive` still true. Since the whole squad dies with its last one up, `squads_left`, `fell` and
 `_watched_out` can go on counting `alive`. The time left is simply their health, which the host sends, so nothing new has to be
 remembered between ticks.
 
@@ -140,10 +140,24 @@ whoever wounded them, and someone else who finishes them gets an assist. Someone
 **Online:** the one `Act` value left (7), shared with radio calls; the last free bit in `MORE`, for holding F; the caps on `action`
 and `move` in `unpack_match` go up. Two events: wounded, and helped up.
 
-**Bots:** help when no enemy has been seen for 3 s or smoke or a wall covers them, one at a time, while the third watches. One in
+**Bots:** help when there is no danger near, one at a time. They come close to finish someone. One in
 four waits beside a wounded enemy for whoever comes.
 
 **Risk:** the highest of all. It gets its own test with every case above, at 30, 60 and 144 frames, and over a bad connection.
+
+**How it went:** at first only 7 in 100 of the wounded were helped up. Whoever had shot them went on until they were dead, and their
+squad had nearly always seen an enemy in the last three seconds, so nobody came. Now a bot has to come within 14 m to finish someone,
+and only an enemy who is up and within 45 m keeps it from helping. Middle values of 24 rounds (`closing-ground-stage-2.json`):
+
+| | Before all | Stage 1 | Stage 2 |
+| --- | --- | --- | --- |
+| Round ends | 325 s | 340 s | 334 s |
+| First death, after the first landing | 22 s | 57 s | 55 s |
+| People left when area 1 has closed | 7 | 13 | 14 |
+| Squads left when area 1 has closed | 3 | 6 | 6 |
+| People left when area 3 has closed | 4 | 4 | 6 |
+| Longest quiet stretch | 74 s | 60 s | 44 s |
+| Wounded in a round, and helped up | - | - | 17, 15% |
 
 ## Stage 3: call them back
 

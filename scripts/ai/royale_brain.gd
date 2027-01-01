@@ -13,6 +13,12 @@ const CALM := 25.0  ## seconds after everyone has jumped in which people with em
 const ANSWERS := 90.0  ## metres to a marked place that it goes to
 const HEEDS := 20.0  ## seconds it takes at most over that
 const LEAVES := 20.0  ## seconds it leaves a thing alone that someone else has marked
+const AIDS := 80.0  ## metres to someone wounded that it goes to help
+const QUIET := 3.0  ## seconds without danger before it goes to someone that far off; less for someone nearer
+const DANGER := 45.0  ## metres within which an enemy in sight keeps it from helping
+const WAITERS := .25  ## share of bots that leave someone wounded lying there, to catch whoever comes to help
+const FINISHES := 14.0  ## metres from which a bot shoots someone wounded. From further off it has to come over, which leaves their squad some time.
+
 const CALLS_EVERY := 12.0  ## seconds between the enemies that bots of one squad point out
 
 var want: Royale.Loot  ## going to get this
@@ -24,6 +30,11 @@ var _told := Vector3.INF  ## a marked place it is going to, or waiting at
 var _told_time := 0.0
 var _left := {}  ## ids of things marked by someone else -> the tick until which it leaves them
 var _called: Soldier  ## the enemy it last thought of pointing out
+var _aid: Soldier  ## wounded, and it is on its way to them
+var _aid_wait := 0.0
+var _unseen := 99.0  ## seconds since it was last in danger
+var _waits := false  ## one of the WAITERS
+var _bait: Soldier
 var _spot := Vector3.INF  ## to land on
 var _spot_wait := 0.0
 var _jump_in := -1.0
@@ -47,6 +58,7 @@ func _init(p_me: Soldier, p_match: Match, p_skill: float) -> void:
 	_royale = p_match.royale
 	view_range = SEES
 	_margin = _rng.randf_range(2.0, 28.0)
+	_waits = _rng.randf() < WAITERS
 
 
 func reset() -> void:
@@ -62,6 +74,8 @@ func reset() -> void:
 	_told = Vector3.INF
 	_left.clear()
 	_called = null
+	_aid = null
+	_bait = null
 
 
 func hear(at: Vector3, from_team: int, reach := WeaponStats.HEARD_FROM) -> void:
@@ -77,6 +91,9 @@ func hurt_from(at: Vector3) -> void:
 func command(delta: float) -> PlayerCommand:
 	_use_wait -= delta
 	_take_way()
+	_unseen = 0.0 if _in_danger() else _unseen + delta
+	if me.state.wounded:
+		return _crawl(delta)
 	if me.state.flying():
 		return _fly(delta)
 	if me.state.in_car():
@@ -97,8 +114,10 @@ func command(delta: float) -> PlayerCommand:
 			if me.state.in_car():
 				return _ride_along(delta)
 	_answer(delta)
+	_mind_wounded(delta)
 	var c := super(delta)
 	_get_free(c, delta)
+	_tend(c, delta)
 	_call_out(c)
 	return c
 
@@ -136,6 +155,79 @@ func _answer(delta: float) -> void:
 			if want and want.id == last.loot:
 				want = null
 				_repath = 0.0
+
+
+## Looks whether someone of its squad lies wounded whom it can get to, and nobody else is seeing to.
+func _mind_wounded(delta: float) -> void:
+	if _aid and not (_aid.state.alive and _aid.state.wounded):
+		_aid = null
+		_repath = 0.0
+	_aid_wait -= delta
+	if _aid_wait > 0.0 or me.state.action == PlayerState.Act.TEND:
+		return
+	_aid_wait = .5
+	var was := _aid
+	_aid = null
+	var least := AIDS * minf(1.0, _unseen / QUIET)
+	for s in game.soldiers:
+		if s == me or s.state.team != me.state.team or not s.state.alive or not s.state.wounded or _royale.safe_by(s.global_position, game.tick) < 4.0:
+			continue
+		var d := s.global_position.distance_to(me.global_position)
+		var helper := _royale.helper_of(s)
+		if d < least and (helper == null or helper == me) and not game.soldiers.any(func(o: Soldier) -> bool:
+				var b = game.brains.get(o)
+				return o != me and o.state.team == me.state.team and b is RoyaleBrain and b._aid == s and o.state.alive and not o.state.wounded):
+			least = d
+			_aid = s
+	if _aid and _aid != was:
+		_leave_things()
+		_repath = 0.0
+
+
+## An enemy in sight who can shoot back and is near, or a hit a moment ago.
+func _in_danger() -> bool:
+	return me.state.since_damage < 1.0 or _visible and _target and not _target.state.wounded and _target.global_position.distance_to(me.global_position) < DANGER
+
+
+## Beside them, kneels and helps. In danger it lets go, unless it is nearly done.
+func _tend(c: PlayerCommand, delta: float) -> void:
+	var busy := me.state.action == PlayerState.Act.TEND
+	if _aid == null or _royale.tends(me) != _aid or (_in_danger() and not (busy and me.state.action_left < 1.2)):
+		return
+	for key: String in ["fire", "aim", "sprint", "jump", "reload", "grenade", "melee", "use"]:
+		c.set(key, false)
+	c.move = Vector2.ZERO
+	c.slot = me.state.slot
+	c.crouch = true
+	c.help = true
+	_turn_to(_aid.global_position, delta)
+	_held_up = 0.0
+	_stray = 0.0
+
+
+## Wounded: crawls to whoever of the squad is up.
+func _crawl(delta: float) -> PlayerCommand:
+	var c := PlayerCommand.new()
+	_visible = false
+	_cover = null
+	_way = null
+	_aid = null
+	want = null
+	var to: Soldier
+	for s in game.soldiers:
+		if s != me and s.state.team == me.state.team and s.state.on_foot() and not s.state.wounded and not s.state.flying() \
+				and (to == null or s.global_position.distance_to(me.global_position) < to.global_position.distance_to(me.global_position)):
+			to = s
+	_repath -= delta
+	if to and to.global_position.distance_to(me.global_position) > 2.5:
+		if _repath <= 0.0:
+			_repath = 2.5
+			_go_to(to.global_position)
+		_follow(c, delta, false)
+	c.jump = false
+	c.yaw = _yaw
+	c.pitch = _pitch
+	return c
 
 
 ## Points out an enemy it has just made out, if a person in its squad is there to be told. Not each of them every time.
@@ -192,6 +284,10 @@ func _take_ladder() -> bool:
 
 ## People get a moment to find a gun after the landing, unless they come close.
 func _spares(s: Soldier) -> bool:
+	if s.state.wounded and s.global_position.distance_to(me.global_position) > FINISHES:
+		if s.global_position.distance_to(me.global_position) < 60.0:
+			_bait = s
+		return true
 	return not s.state.is_bot and s.weapon.unarmed() and game.tick < (_royale.off_land + CALM) * Royale.TICKS and s.global_position.distance_to(me.global_position) > 10.0
 
 
@@ -203,13 +299,13 @@ func _person() -> Soldier:
 	return null
 
 
-## The one the others go along with: a person if there is one, or else the first bot.
+## The one the others go along with, unless wounded: a person if there is one, or else the first bot.
 func _leader() -> Soldier:
 	var p := _person()
 	if p:
 		return p
 	for s in game.soldiers:
-		if s.state.team == me.state.team and s.state.alive:
+		if s.state.team == me.state.team and s.state.alive and not s.state.wounded:
 			return s
 	return me
 
@@ -519,7 +615,20 @@ func _choose_destination() -> void:
 	if _fleeing:
 		_go_to(_safe_place())
 		return
+	if _aid:
+		_go_to(_aid.global_position)
+		_repath = 1.5
+		return
 	var here := me.global_position
+	if _bait and _bait.state.alive and _bait.state.wounded and _armed() and here.distance_to(_bait.global_position) < 60.0:
+		_last_known = _bait.global_position
+		if _waits:
+			_rest = _rng.randf_range(2.0, 4.0)
+		else:
+			_go_to(_bait.global_position)
+			_repath = 2.0
+		return
+	_bait = null
 	var armed := _armed()
 	if _flank != Vector3.INF and here.distance_to(_flank) < 3.0:
 		_flank = Vector3.INF

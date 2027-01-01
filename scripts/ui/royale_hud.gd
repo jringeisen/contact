@@ -41,6 +41,14 @@ func setup(p_hud: Hud, p_view: FirstPersonView, p_map: Minimap) -> void:
 		if s == soldier:
 			hud.award(Royale.NAMES[what], 0)
 			Sfx.play_ui({"ammo": "shell_in", "armor": "switch", "frag": "pin"}[what], -8))
+	royale.went_down.connect(func(s: Soldier, by: Soldier, _how: String) -> void:
+		if s != soldier and s.state.team == soldier.state.team:
+			hud.alert("%s is wounded" % s.state.name, false)
+		elif by == soldier and s != soldier:
+			hud.award("Wounded %s" % s.state.name, 0))
+	royale.helped_up.connect(func(s: Soldier, by: Soldier) -> void:
+		if s.state.team == soldier.state.team:
+			hud.alert("%s helped %s up" % ["You" if by == soldier else by.state.name, "you" if s == soldier else s.state.name], true))
 	royale.marked.connect(func(m: Royale.Mark) -> void:
 		if m.by.state.team == soldier.state.team:
 			Sfx.play_ui("radio", -16))
@@ -86,7 +94,8 @@ func _draw() -> void:
 	_clock()
 	_squad()
 	_marks(c)
-	if st.alive:
+	_wounded(c)
+	if st.alive and not st.wounded:
 		_armor(st)
 		_prompts(c, st)
 	elif view.watched:
@@ -162,16 +171,10 @@ func _warn(c: Vector2) -> void:
 
 ## What the squad has pointed out, kept at the edge of the screen when it is out of view.
 func _marks(c: Vector2) -> void:
-	var cam := hud.camera
 	for m in royale.marks_of(soldier.state.team):
 		var at := m.at + Vector3.UP * (.5 if m.kind != "enemy" else .9)
-		var seen := cam.global_transform.affine_inverse() * at
-		var off := Vector2(seen.x, maxf(-seen.y, .01)).normalized() * size.x  # behind: to the side it is on, at the edge
-		if seen.z < -.3:  # nearer than that it cannot be told where on the screen it would be
-			off = cam.unproject_position(at) - c
-		var room := c - Vector2(90, 120)
-		var over := maxf(absf(off.x) / room.x, absf(off.y) / room.y)
-		var p := c + off / maxf(1.0, over)
+		var p := _on_screen(c, at)
+		var off := p - c
 		var ink := mark_ink(m.kind)
 		ink.a = clampf((m.ends - game.now()) / 60.0, 0.0, 1.0) * (.45 if off.length() < 40.0 else 1.0)  # not in the way of the sights
 		sign_of(self, m.kind, p, 9.0, ink)
@@ -181,6 +184,55 @@ func _marks(c: Vector2) -> void:
 		_on(p + Vector2(0, 30), what, 16, ink, HORIZONTAL_ALIGNMENT_CENTER)
 		if m.by != soldier and off.length() >= 40.0:
 			_on(p + Vector2(0, -18), m.by.state.name, 14, Color(Hud.INK, .8 * ink.a), HORIZONTAL_ALIGNMENT_CENTER)
+
+
+## Those of the squad who lie wounded, with the time they have; and what the player has to know when that is themself.
+func _wounded(c: Vector2) -> void:
+	var st := soldier.state
+	var bleed: float = Tuning.royale().bleed_s
+	for s: Soldier in royale.squad(st.team):
+		if s == soldier or not s.state.alive or not s.state.wounded:
+			continue
+		var p := _on_screen(c, RoyaleView.shown_feet(s) + Vector3.UP * .9)
+		var left := clampf(s.state.health / PlayerState.MAX_HEALTH, 0.0, 1.0)
+		draw_circle(p, 15, Color(0, 0, 0, .55), true, -1, true)
+		draw_arc(p, 15, -PI / 2, -PI / 2 + TAU * left, 32, AMBER, 3.5, true)
+		draw_rect(Rect2(p - Vector2(7, 2), Vector2(14, 4)), Hud.INK)
+		draw_rect(Rect2(p - Vector2(2, 7), Vector2(4, 14)), Hud.INK)
+		_on(p + Vector2(0, 36), "%s  %d m" % [s.state.name, roundi(_here().distance_to(s.global_position))], 16, AMBER, HORIZONTAL_ALIGNMENT_CENTER)
+	if not st.alive:
+		return
+	var at := Vector2(c.x, size.y - 190)
+	if st.action == PlayerState.Act.TEND and st.action_total > 0.0:
+		var o := royale.tends(soldier)
+		_bar(at, st.action_time() / st.action_total, "Helping %s up" % o.state.name if o else "", Hud.ALLY)
+	elif st.wounded:
+		var by := royale.helper_of(soldier)
+		var beat := .75 + .25 * sin(_time * 4)
+		var tint := Color(.45, .02, .02, .5 * beat)
+		draw_polygon(PackedVector2Array([Vector2.ZERO, Vector2(size.x, 0), Vector2(size.x, size.y * .22), Vector2(0, size.y * .22)]), PackedColorArray([tint, tint, Color(tint, 0), Color(tint, 0)]))
+		draw_polygon(PackedVector2Array([Vector2(0, size.y * .7), Vector2(size.x, size.y * .7), size, Vector2(0, size.y)]), PackedColorArray([Color(tint, 0), Color(tint, 0), tint, tint]))
+		if by:
+			_bar(at, by.state.action_time() / maxf(.1, by.state.action_total), "%s is helping you up" % by.state.name, Hud.ALLY)
+		else:
+			_bar(at, st.health / PlayerState.MAX_HEALTH, "Wounded.  Crawl to your squad.  %d s" % ceili(st.health / PlayerState.MAX_HEALTH * bleed), AMBER)
+
+
+func _bar(at: Vector2, share: float, what: String, ink: Color) -> void:
+	_on(at, what, 22, Hud.INK, HORIZONTAL_ALIGNMENT_CENTER)
+	draw_rect(Rect2(at + Vector2(-130, 12), Vector2(260, 7)), Hud.SHADE)
+	draw_rect(Rect2(at + Vector2(-130, 12), Vector2(260 * clampf(share, 0.0, 1.0), 7)), ink)
+
+
+## Where a place is on the screen, or the edge of it on that side.
+func _on_screen(c: Vector2, at: Vector3) -> Vector2:
+	var cam := hud.camera
+	var seen := cam.global_transform.affine_inverse() * at
+	var off := Vector2(seen.x, maxf(-seen.y, .01)).normalized() * size.x  # behind: to the side it is on
+	if seen.z < -.3:  # nearer than that it cannot be told where on the screen it would be
+		off = cam.unproject_position(at) - c
+	var room := c - Vector2(90, 120)
+	return c + off / maxf(1.0, maxf(absf(off.x) / room.x, absf(off.y) / room.y))
 
 
 static func mark_ink(kind: String) -> Color:
@@ -211,6 +263,9 @@ func _squad() -> void:
 		var words := st.name
 		if not st.alive:
 			words += "   out"
+		elif st.wounded:
+			words += "   wounded"
+			ink = AMBER
 		elif st.in_car():
 			words += "   in a car"
 		elif st.flying():
@@ -290,7 +345,10 @@ func _prompts(c: Vector2, st: PlayerState) -> void:
 			_on(at + Vector2(180, -40), "Engine dead", 20, AMBER, HORIZONTAL_ALIGNMENT_RIGHT)
 		draw_rect(Rect2(at, Vector2(180 * whole, 6)), Hud.ENEMY if whole < .4 else Hud.INK)
 		return
-	if _found and royale.loot.get(_found.id) == _found:
+	var hurt := royale.tends(soldier)
+	if hurt and st.action != PlayerState.Act.TEND:
+		_key(low, KeyBindings.key("use"), "Hold to help %s up" % hurt.state.name)
+	elif _found and royale.loot.get(_found.id) == _found:
 		var what := _found.title()
 		var parts: int = _found.build.get("attachments", {}).size()
 		_key(low, KeyBindings.key("use"), "%s   %d / %d%s" % [what, _found.ammo, _found.reserve, "   %d attachment%s" % [parts, "" if parts == 1 else "s"] if parts else ""])

@@ -235,6 +235,7 @@ func command(_delta: float) -> PlayerCommand:
 		c.melee = _melee_queued
 		c.use = _use_queued
 		c.mark = _mark_queued
+		c.help = _held("use") and soldier.game.royale != null
 		c.reward = _rewards.pop_front() if _rewards else 0
 	else:
 		_rewards.clear()

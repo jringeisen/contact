@@ -1,6 +1,6 @@
 extends Node3D
 ## Closing Ground without a picture: the flight and the fall, what lies about, armor, the area, who wins, and cars.
-## Run: godot --headless --fixed-fps 60 --path . res://tests/royale.tscn [-- drop loot plates marks told area cars nav mates bots]
+## Run: godot --headless --fixed-fps 60 --path . res://tests/royale.tscn [-- drop loot plates marks told wounded aid area cars nav mates bots]
 ## Each part can run by itself, and all but "bots" run when none is named. "bots" plays whole rounds between bots;
 ## SALTS says which, and tests/rounds.py plays many at once and sums them up. With PEOPLE=1 a bot plays as if it were a person, whom its squad goes along with.
 
@@ -51,6 +51,14 @@ func ticks(n: int) -> void:
 		await get_tree().physics_frame
 
 
+## Shoots someone until they are dead, whether or not they would only be wounded at first.
+func finish(v: Soldier, by: Soldier) -> void:
+	game.apply_damage(v, by, 999, false)
+	if v.state.wounded:
+		game.royale.downs[v].tick -= Royale.GRACE
+		game.apply_damage(v, by, 999, false)
+
+
 func start(p_salt: int, people := 1) -> void:
 	if game:
 		game.free()
@@ -85,7 +93,7 @@ func land(places: Array) -> void:
 func _ready() -> void:
 	var parts := Array(OS.get_cmdline_user_args())
 	if parts.is_empty():
-		parts = ["drop", "loot", "plates", "marks", "told", "area", "cars", "nav", "mates"]
+		parts = ["drop", "loot", "plates", "marks", "told", "wounded", "aid", "area", "cars", "nav", "mates"]
 	level = Levels.make("island")
 	add_child(level)
 	await ticks(3)
@@ -212,7 +220,7 @@ func _loot() -> void:
 	check(s.state.armor == 0.0 and s.state.health == 80.0, "and health the rest")
 	var before := r.loot.size()
 	var body := s.global_position
-	game.apply_damage(s, foe, 500, false)
+	finish(s, foe)
 	await ticks(3)
 	check(not s.state.alive and r.loot.size() == before + 4, "the dead leave two guns, grenades and ammo")
 	check(r.near(body, 2.0).size() >= 4, "where they fell")
@@ -260,7 +268,7 @@ func _plates() -> void:
 	check(s.state.armor == 90.0 and s.state.plates == 1 and s.state.ammo < 30, "then one goes on by itself, while firing (%s, %d, %d)" % [s.state.armor, s.state.plates, s.state.ammo])
 	await ticks(30)
 	check(s.state.plates == 1, "the other waits until there is room for it")
-	game.apply_damage(s, game.soldiers[3], 500, false)
+	finish(s, game.soldiers[3])
 	await ticks(3)
 	check(lying.call() == 1, "whoever falls leaves the one still carried; those fitted are shot through (%d)" % lying.call())
 	# A bot, left alone and then with an enemy in sight.
@@ -414,6 +422,203 @@ func _told() -> void:
 	check(mates.all(func(m: Soldier) -> bool: return game.brains[m]._last_known.distance_to(s.global_position + Vector3(30, 1, 0)) < 1.0), "and look for a marked enemy")
 
 
+## Falling wounded, bleeding, being helped up, and everything that ends it.
+func _wounded() -> void:
+	await start(7)
+	var r := game.royale
+	var s := game.soldiers[0]
+	var mate := game.soldiers[1]
+	var third := game.soldiers[2]
+	var foe := game.soldiers[3]
+	var other := game.soldiers[6]
+	var hand: Hand = game.brains[s]
+	var help: Hand = game.brains[mate]
+	var deaths := []
+	var downs := []
+	var assists := []
+	game.killed.connect(func(v: Soldier, k: Soldier, _h: bool, how: String) -> void: deaths.append([v, k, how]))
+	game.assisted.connect(func(h: Soldier, v: Soldier) -> void: assists.append([h, v]))
+	r.went_down.connect(func(v: Soldier, by: Soldier, _how: String) -> void: downs.append([v, by]))
+	var again := func() -> void:
+		for o in game.soldiers:
+			if o.state.team == 0:
+				o.state.alive = true
+		land([Vector3(-60.3, 0, 26.4), Vector3(-60.3, 0, 23), Vector3(-75, 0, 40), Vector3(-40, 0, 26)])
+		s.hold(0, WeaponStats.from_table("m4"), 30, 60)
+		s.state.grenades = 2
+		r.downs.clear()
+		deaths.clear()
+		downs.clear()
+		assists.clear()
+		await ticks(5)
+	await again.call()
+	s.state.armor = 50.0
+	game.apply_damage(s, foe, 149, false)
+	check(not s.state.wounded and s.state.health == 1.0, "one health left is not wounded")
+	game.apply_damage(s, foe, 40, true)
+	check(s.state.alive and s.state.wounded and deaths.is_empty() and downs == [[s, foe]], "with the squad up, they are wounded and not dead")
+	check(foe.state.kills == 0 and s.state.deaths == 0, "nobody has a kill yet")
+	game.apply_damage(s, foe, 60, false)
+	check(s.state.health == 100.0, "the rest of the burst does nothing")
+	await ticks(50)
+	check(s.lying(), "they lie down")
+	var at := s.global_position
+	for i in 60:
+		hand.c.move = Vector2(1, 0)
+		hand.c.fire = true
+		hand.c.grenade = i < 30
+		hand.c.sprint = true
+		hand.c.jump = i % 10 == 0
+		hand.c.use = true
+		await ticks(1)
+	hand.c.move = Vector2.ZERO
+	hand.c.fire = false
+	var went := s.global_position.distance_to(at)
+	check(went > .3 and went < 2.0 and s.lying(), "they crawl (%.2f m in a second)" % went)
+	check(s.state.ammo == 30 and s.state.grenades == 2 and s.state.action == PlayerState.Act.NONE, "without shooting or throwing")
+	var was := s.state.health
+	hand.c.move = Vector2.ZERO
+	await ticks(60 * 6)
+	check(absf(was - s.state.health - 20.0) < 1.0, "and bleed, not heal (%.1f in 6 s)" % (was - s.state.health))
+	# Helped up.
+	mate.spawn(s.global_position + Vector3(0, .05, 1.4), 0)
+	var bled := s.state.health
+	for i in 120:
+		help.c.help = true
+		await ticks(1)
+	check(mate.state.action == PlayerState.Act.TEND and s.state.health > bled - 1.0 and s.state.wounded, "someone holding F beside them stops the bleeding")
+	await ticks(3)
+	check(mate.state.action == PlayerState.Act.NONE and s.state.wounded, "letting go stops it")
+	for i in 120:
+		help.c.help = true
+		help.c.move = Vector2(0, 1)
+		await ticks(1)
+	check(mate.global_position.distance_to(s.global_position) < 2.0, "they stay where they kneel")
+	help.c.move = Vector2.ZERO
+	game.apply_damage(mate, foe, 25, false)
+	help.c.help = false
+	await ticks(2)
+	check(mate.state.action == PlayerState.Act.NONE, "a hard hit stops it")
+	for i in 250:
+		help.c.help = true
+		await ticks(1)
+	check(not s.state.wounded and s.state.health == 30.0 and s.state.armor == 0.0 and r.downs.is_empty(), "after 4 s they are up with 30 health (%.0f)" % s.state.health)
+	await ticks(60)
+	check(not s.lying() and deaths.is_empty() and s.weapon.id == "m4", "and stand, with what they had")
+	# Nobody comes.
+	await again.call()
+	game.apply_damage(s, foe, 200, false)
+	await ticks(60 * 29)
+	check(s.state.alive, "29 s later they still live")
+	await ticks(60 * 2)
+	check(not s.state.alive and deaths == [[s, foe, "shot"]] and foe.state.kills == 1, "after 30 s they die of it, and it counts for whoever shot them")
+	# Finished off by someone else.
+	await again.call()
+	foe.state.kills = 0
+	game.apply_damage(s, foe, 200, false)
+	await ticks(40)
+	game.apply_damage(s, other, 150, false)
+	check(deaths == [[s, foe, "shot"]] and foe.state.kills == 1 and other.state.kills == 0 and assists == [[other, s]], "finished by another: the kill stays with the first, the other has helped")
+	# The area, and nobody else to blame.
+	await again.call()
+	game.apply_damage(s, s, 200, false, "area", s.eye())
+	check(s.state.wounded, "the area wounds too")
+	await ticks(40)
+	game.apply_damage(s, s, 150, false, "area", s.eye())
+	check(not s.state.alive and deaths == [[s, s, "area"]], "and finishes them")
+	# The last one up.
+	await again.call()
+	var outs := []
+	r.squad_out.connect(func(k: int, place: int) -> void: outs.append([k, place]))
+	game.apply_damage(s, foe, 200, false)
+	game.apply_damage(mate, other, 200, false)
+	check(s.state.wounded and mate.state.wounded and outs.is_empty() and r.squads_left() == 8, "two can lie there while the third is up")
+	game.apply_damage(third, foe, 200, false)
+	check(deaths.size() == 3 and outs == [[0, 8]] and not s.state.alive and not mate.state.alive, "when the last one falls the whole squad is out, once (%d deaths, %s)" % [deaths.size(), outs])
+	# Where nobody could help.
+	check(game.over, "and with the only person in it, the round")
+	game.over = false
+	r.places.clear()
+	await again.call()
+	s.state.move = PlayerState.Move.CHUTE
+	game.apply_damage(s, foe, 200, false)
+	check(not s.state.alive, "shot in the air is death at once")
+	await again.call()
+	var car := r.cars[0]
+	s.spawn(car.place() * Vector3(-1.9, 0, 0), 0)
+	car.enter(s)
+	game.apply_damage(s, foe, 200, false)
+	check(s.state.wounded and not s.state.in_car() and car.driver() == null, "a wounded driver is put out of the car")
+	await again.call()
+	hand.c.grenade = true
+	await ticks(1)
+	for i in 60:
+		hand.c.grenade = true
+		await ticks(1)
+	game.apply_damage(s, foe, 200, false)
+	check(s.state.wounded and game.grenades.size() == 1, "a live grenade falls from the hand")
+	var cmd := PlayerCommand.new()
+	cmd.help = true
+	check(Wire.as_sent(cmd).help and not Wire.as_sent(cmd).mark and Wire.as_sent(cmd).reward == 0, "the held key gets to the host")
+	var news := Wire.unpack_match(Wire.pack_match(1, game, mate, 0), 1, 24)
+	check(news.soldiers[0].wounded and not news.soldiers[1].wounded and news.soldiers[0].move == PlayerState.Move.NORMAL, "and everyone is told who is wounded")
+
+
+## Bots help each other up, leave it with an enemy in sight, and shoot those who stand first.
+func _aid() -> void:
+	while not level.walkable():
+		await ticks(5)
+	await start(7)
+	var r := game.royale
+	var s := game.soldiers[0]
+	var mates := game.soldiers.slice(1, 3)
+	land([Vector3(-5, 0, 120), Vector3(-8, 0, 96), Vector3(6, 0, 98)])
+	for o in game.soldiers:
+		if o.state.team != 0:
+			o.state.alive = false
+			o.global_position = Vector3(0, -50, 0)
+	for m: Soldier in mates:
+		m.hold(0, WeaponStats.from_table("m4"), 30, 180)
+		game.brains[m] = RoyaleBrain.new(m, game, .5)
+	await ticks(30)
+	game.apply_damage(s, s, 200, false, "area", s.eye())
+	var t := 0
+	while s.state.wounded and s.state.alive and t < 60 * 30:
+		await ticks(1)
+		t += 1
+	check(s.state.alive and not s.state.wounded, "a bot comes and helps a person up (after %.0f s)" % (t / 60.0))
+	# One of the bots lies there, and crawls.
+	await ticks(30)
+	game.apply_damage(mates[0], s, 1, false)
+	game.apply_damage(mates[0], mates[0], 200, false, "area", mates[0].eye())
+	t = 0
+	while mates[0].state.wounded and mates[0].state.alive and t < 60 * 30:
+		await ticks(1)
+		t += 1
+	check(mates[0].state.alive and not mates[0].state.wounded, "and another bot (after %.0f s)" % (t / 60.0))
+	# Enemies: one lies, one stands further off.
+	var low := game.soldiers[3]
+	var up := game.soldiers[4]
+	for o: Soldier in [low, up]:
+		o.state.alive = true
+		game.brains[o] = Hand.new()
+	var from: Vector3 = mates[1].global_position
+	land([from + Vector3(40, 0, 40)])
+	mates[1].spawn(Vector3(-60.3, level.floor_at(Vector3(-60.3, 0, 26.4)) + .05, 26.4), 0)
+	low.spawn(Vector3(-62, level.floor_at(Vector3(-62, 0, 18)) + .05, 18), 0)
+	up.spawn(Vector3(-58, level.floor_at(Vector3(-58, 0, 10)) + .05, 10), 0)
+	low.go_down()
+	var brain: RoyaleBrain = game.brains[mates[1]]
+	brain.reset()
+	brain._waits = false
+	brain._yaw = 0.0
+	brain._look_for_enemies()
+	check(brain._target == up, "whoever stands is shot at before whoever lies nearer")
+	up.state.alive = false
+	brain._look_for_enemies()
+	check(brain._visible and brain._target == low, "then the one who lies there")
+
+
 func _area() -> void:
 	var bad := []
 	var ends := []
@@ -469,7 +674,7 @@ func _area() -> void:
 			game.apply_damage(o, game.soldiers[0], 999, false)
 	check(outs.map(func(o: Array) -> int: return o[1]) == [8, 7, 6, 5, 4, 3] and won.is_empty(), "squads are placed as they go out")
 	var own: Array = r.squad(0)
-	game.apply_damage(own[0], r.squad(6)[0], 999, false)
+	finish(own[0], r.squad(6)[0])
 	check(won.is_empty() and not own[0].state.alive, "a squad lives on without one of them")
 	await ticks(400)
 	check(not own[0].state.alive, "who does not come back")
@@ -591,9 +796,11 @@ func _cars() -> void:
 	var was := s.state.health
 	game.brains[gunner].c.fire = true
 	await ticks(40)
-	check(s.state.health < was or not s.state.alive, "the driver can be hit over it %s" % [[s.heart(.8), s.global_position, gunner.eye(), gunner.state.ammo, s.feet()]])
+	check(s.state.health < was or s.state.wounded or not s.state.alive, "the driver can be hit over it %s" % [[s.heart(.8), s.global_position, gunner.eye(), gunner.state.ammo, s.feet()]])
 	game.brains[gunner].c.fire = false
-	if not s.state.alive:
+	if s.state.wounded or not s.state.alive:
+		if s.state.alive:
+			finish(s, gunner)  # or F would help them up, not open the door
 		s = game.soldiers[1]
 		s.spawn(c.place() * Vector3(-2.0, .3, 0), 0)
 		await ticks(8)
@@ -723,7 +930,9 @@ func _bots() -> void:
 
 ## Writes down how the fighting in a round goes. All times are in seconds from the start of the round.
 func _listen() -> Dictionary:
-	var tale := {"landed": -1.0, "hits": [], "left": [], "deaths": [], "bare": 0, "near": 0, "mated": 0, "alone": [], "last": "", "apart": [], "reach": [], "packet": 0}
+	var tale := {"landed": -1.0, "hits": [], "left": [], "deaths": [], "bare": 0, "near": 0, "mated": 0, "alone": [], "last": "", "apart": [], "reach": [], "packet": 0, "downs": 0, "helped": 0}
+	game.royale.went_down.connect(func(_s: Soldier, _by: Soldier, _how: String) -> void: tale.downs += 1)
+	game.royale.helped_up.connect(func(_s: Soldier, _by: Soldier) -> void: tale.helped += 1)
 	var fell := {}  # squad -> when the first of them died
 	game.hit_landed.connect(func(by: Soldier, v: Soldier, _head: bool, _lethal: bool, _amount: float) -> void:
 		if by.state.team != v.state.team:
@@ -736,7 +945,7 @@ func _listen() -> Dictionary:
 			tale.reach.append(v.global_position.distance_to(by.global_position))
 		tale.bare += int(v.guns.all(func(g: WeaponStats) -> bool: return g.unarmed()))
 		# Whether someone could have come to help them up.
-		var mates := game.royale.squad(v.state.team).filter(func(s: Soldier) -> bool: return s != v and s.state.alive)
+		var mates := game.royale.squad(v.state.team).filter(func(s: Soldier) -> bool: return s != v and s.state.alive and not s.state.wounded)
 		tale.mated += int(not mates.is_empty())
 		tale.near += int(mates.any(func(s: Soldier) -> bool: return s.global_position.distance_to(v.global_position) < 30.0))
 		if mates.is_empty():
@@ -759,7 +968,7 @@ func _tell(tale: Dictionary, salt: int, causes: Dictionary, waits: Array) -> voi
 	print("NUMBERS " + JSON.stringify({"salt": salt, "ends": ends, "landed": tale.landed, "armed": waits[waits.size() / 2] / 60.0 if waits else -1.0,
 		"armed_all": waits.size(), "first_hit": tale.hits[0] if tale.hits else -1.0, "first_death": tale.deaths[0] if tale.deaths else -1.0,
 		"quiet": quiet[0], "quiet_from": quiet[1], "closed": game.royale.areas.map(func(a: Array) -> float: return a[1] / 60.0), "left": tale.left,
-		"causes": causes, "bare": tale.bare, "mated": tale.mated, "near": tale.near, "alone": tale.alone, "deaths": tale.deaths, "last": tale.last, "apart": tale.apart, "reach": tale.reach, "packet": tale.packet}))
+		"causes": causes, "bare": tale.bare, "mated": tale.mated, "near": tale.near, "alone": tale.alone, "deaths": tale.deaths, "last": tale.last, "apart": tale.apart, "reach": tale.reach, "packet": tale.packet, "downs": tale.downs, "helped": tale.helped}))
 
 
 ## Two bots in a squad with a person: they jump and land with them, keep close, and ride along.

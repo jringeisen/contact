@@ -430,6 +430,51 @@ func knock_down(push: Vector3, seconds: float) -> void:
 	fit_layers()
 
 
+## Wounded: lies there, can only crawl, and has as long to live as `health` lasts.
+func go_down() -> void:
+	if state.in_car():
+		game.royale.cars[state.car - 1].leave(self)
+	if state.move == PlayerState.Move.LADDER:
+		state.ladder_wait = .6
+	knock_down(velocity * .5, 0.0)
+	state.health = PlayerState.MAX_HEALTH
+	state.armor = 0.0
+	state.wounded = true
+
+
+func get_up(health: float) -> void:
+	state.wounded = false
+	state.health = health
+	state.since_damage = 0.0
+
+
+## What is left of a command for someone who is wounded.
+func _crawling(cmd: PlayerCommand) -> PlayerCommand:
+	var out := _only(cmd, ["yaw", "pitch", "seen", "lag", "life", "move", "mark"])
+	out.move *= .8 if lying() else .35  # slowly too where there is no room to lie
+	out.prone = true
+	return out
+
+
+## And for someone with both hands on something: they kneel there.
+func _kneeling(cmd: PlayerCommand) -> PlayerCommand:
+	return _only(cmd, ["yaw", "pitch", "seen", "lag", "life", "help"])
+
+
+func _only(cmd: PlayerCommand, keys: Array) -> PlayerCommand:
+	var out := PlayerCommand.new()
+	for key: String in keys:
+		out.set(key, cmd.get(key))
+	out.slot = state.slot
+	out.crouch = true
+	return out
+
+
+func stop_tending() -> void:
+	state.action = PlayerState.Act.NONE
+	state.action_left = 0.0
+
+
 ## All that someone lying there after a blow can do: look about.
 func _floored(cmd: PlayerCommand, delta: float) -> PlayerCommand:
 	state.down = Mover.down(state.down, delta)
@@ -471,6 +516,10 @@ func step(cmd: PlayerCommand, delta: float) -> void:
 	seen_at = cmd.seen
 	if state.down > 0.0:
 		cmd = _floored(cmd, delta)
+	elif state.wounded:
+		cmd = _crawling(cmd)
+	elif state.action == PlayerState.Act.TEND:
+		cmd = _kneeling(cmd)
 	var level: Level = game.level
 	var now: float = game.sky_tick(cmd.seen)
 	var eye_now := eye()
@@ -534,7 +583,7 @@ func step(cmd: PlayerCommand, delta: float) -> void:
 			state.eye_before -= level.carriers[state.rides - 1].at(now - 1)
 		_go_along(now)
 	state.since_damage += delta
-	if state.since_damage > REGEN_DELAY:
+	if state.since_damage > REGEN_DELAY and not state.wounded:
 		state.health = minf(max_health(), state.health + REGEN_RATE * delta)
 		if state.health == max_health():
 			state.damaged_by.clear()
@@ -692,7 +741,9 @@ func _step_action(cmd: PlayerCommand, delta: float) -> void:
 		_melee_ask = 0.0
 		return
 	if not state.busy():
-		if _melee_ask > 0.0:
+		if cmd.help and state.on_floor and game.royale and game.royale.tends(self):
+			_begin(PlayerState.Act.TEND, game.royale.tend_time(self))
+		elif _melee_ask > 0.0:
 			_melee_ask = 0.0
 			_begin(PlayerState.Act.MELEE, Armory.equipment("melee").time_s)
 		elif pull and (special or state.grenades > 0):
@@ -745,6 +796,11 @@ func _step_action(cmd: PlayerCommand, delta: float) -> void:
 			if state.action_left == 0.0:
 				state.plates -= 1
 				state.armor = minf(Royale.MOST_ARMOR, state.armor + Royale.PLATE)
+		PlayerState.Act.TEND:
+			if not cmd.help or not game.royale.tends(self):
+				state.action_left = 0.0
+			elif state.action_left == 0.0:
+				game.tended(self)
 		PlayerState.Act.MINE:
 			if state.action_left == 0.0 and game.devices.lay(self):
 				state.devices[state.laying] -= 1
@@ -1149,8 +1205,8 @@ func current_spread() -> float:
 	return lerpf(hip, weapon.aim_spread, state.aim_amount)
 
 
-## Called by the match. Returns true if this killed the soldier.
-func take_damage(amount: float, from: Vector3, past_armor := false) -> bool:
+## Called by the match. Returns true if this killed the soldier. With `only_wounds` they go down instead.
+func take_damage(amount: float, from: Vector3, past_armor := false, only_wounds := false) -> bool:
 	if not state.alive:
 		return false
 	if state.armor > 0.0 and not past_armor:
@@ -1168,8 +1224,12 @@ func take_damage(amount: float, from: Vector3, past_armor := false) -> bool:
 	if state.health > 0.0:
 		flinched.emit()
 		return false
+	if only_wounds:
+		go_down()
+		return false
 	state.health = 0.0
 	state.alive = false
+	state.wounded = false
 	state.deaths += 1
 	state.reload_left = 0.0
 	if holds_live_grenade():

@@ -48,6 +48,10 @@ def sums(rounds):
     out["died with empty hands"] = share(sum(r["bare"] for r in rounds))
     out["died with a squadmate alive"] = share(sum(r["mated"] for r in rounds))
     out["and one within 30 m"] = share(sum(r["near"] for r in rounds))
+    downs = sum(r.get("downs", 0) for r in rounds)
+    if downs:
+        out["wounded, in each round"] = "%.1f" % (downs / len(rounds))
+        out["of them helped up"] = "%.0f%%" % (100.0 * sum(r["helped"] for r in rounds) / downs)
     alone = [a for r in rounds for a in r["alone"]]
     out["squad's first death to its last, s"] = (statistics.median(alone), min(alone), max(alone)) if alone else "-"
     for name, key in (("nearest enemy on landing, m", "apart"), ("distance of a kill by gun, m", "reach")):
