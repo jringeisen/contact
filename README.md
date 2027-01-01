@@ -77,6 +77,10 @@ Z lies down and gets up again; C goes from lying to crouching; Space and Shift g
 - Nobody recorded held a real gun. It is put in the right hand, turned as that hand has turned since the recording of someone aiming. Aimed or fired it points exactly where the soldier looks. `RELOAD_IN` ties the recorded reload to `WeaponStats.loaded_at`, and `RELOADS` says when the same moments come in the other recordings of one.
 - Mixamo has no pistol reload and nobody loading shells. Pistols use a reload recorded with a longer gun. For a shotgun the body and the gun are held as in that one, and `_fetch` moves the hand with the shells.
 - Someone lying down is kept with the neck under the eye (`_under_eye`), as the rules have it. The slide shows the recorded legs and half of its lean, since they had no gun to point.
+- Bullets meet the head at `Soldier.head()`, on every computer, with the recordings or without. Recorded people lean and bob in ways the rules cannot know of, so the drawing gives way: `SoldierView._hold_head` leans the chest, and moves the hips by what is left, until the head is where it can be hit. So leave `Soldier.head()` alone when a recording changes. `heads` shoots at the head as drawn in every pose, with a rifle, a pistol and a launcher, with and without the recordings. It needs a screen:
+
+      godot --path . res://tests/heads.tscn
+
 - A soldier who is hurt and lives flinches. The host tells everyone (`flinched`). It is only for show: it changes neither aim nor where bullets hit.
 
 `Moves` (`scripts/view/moves.gd`) mixes recordings of real people: walks, runs and sidesteps, someone standing, someone with a long gun at the shoulder, and a hand going to the belt and back. They are in `data/moves.json`, made by `tools/make_moves.py` from a few files of the free Carnegie Mellon motion capture database; the tool says which and where from. It is all for show: the rules never read it.
