@@ -226,7 +226,7 @@ static func _lie(s: Soldier, cmd: PlayerCommand, delta: float) -> void:
 			if rise != INF:
 				st.lie_yaw = next
 				st.lie_rise = rise
-			elif absf(off) > t.prone_twist:
+			elif absf(off) > t.prone_twist and not st.wounded:
 				down = false
 		if not down and not s.fits(here, Soldier.CROUCH_HEIGHT, Soldier.LAYER_WORLD | (Car.LAYER if s.game.royale else 0)):
 			down = true  # under something

@@ -26,6 +26,8 @@ var device_2 := false  ## the same for the device of a second specialty
 var trade := false  ## pressed just now: two rewards for a better one
 var melee := false
 var use := false  ## pressed just now: pick up, get in or out
+var mark := false  ## pressed just now: point out to the squad what is looked at, in Closing Ground
+var help := false  ## held down: help up someone wounded, in Closing Ground
 var reward := 0  ## calls in a reward just now: 1 + its Support.Kind
 var lag := 1.0  ## how far the picture was from the tick before last to the last one, 0 to 1; down to -1 if ticks have passed since
 var seen := -1.0  ## the match tick this player was looking at, when they play from elsewhere
@@ -34,4 +36,4 @@ var life := 0  ## which of their lives this was meant for
 
 func to_dict() -> Dictionary:
 	return {"m": move, "y": yaw, "p": pitch, "f": fire, "a": aim, "s": sprint, "c": crouch, "z": prone, "j": jump, "h": jump_held, "l": slide, "r": reload,
-		"w": slot, "g": grenade, "e": special, "k": melee, "u": use, "o": reward, "b": flash, "t": plate, "d": device, "2": device_2, "x": trade}
+		"w": slot, "g": grenade, "e": special, "k": melee, "u": use, "o": reward, "b": flash, "t": plate, "d": device, "2": device_2, "x": trade, "q": mark, "i": help}

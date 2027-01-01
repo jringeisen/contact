@@ -463,6 +463,8 @@ func _look_for_enemies() -> void:
 		return
 	var best: Soldier = null
 	var best_d := view_range * game.level.sight(game.tick) / VIEW_RANGE
+	var low: Soldier = null  # wounded: only when nobody who can shoot back is in sight
+	var low_d := best_d
 	var facing := -me.view_basis().z
 	for s in game.soldiers:
 		if s.state.team == me.state.team or not s.state.on_foot() or _spares(s):
@@ -473,9 +475,16 @@ func _look_for_enemies() -> void:
 		var glint := d > s.weapon.glint_beyond and s.state.aim_amount > 0.5
 		if d > minf(best_d, _sight(s)) or (d > 4.0 and s != _target and facing.dot(to / d) < (0.0 if glint else VIEW_COS)):
 			continue
-		if can_see(s):
+		if s.state.wounded:
+			if d < low_d and can_see(s):
+				low = s
+				low_d = d
+		elif can_see(s):
 			best = s
 			best_d = d
+	if best == null and low:
+		best = low
+		best_d = low_d
 	if best and (best != _target or not _visible):
 		# Longer to notice someone far off or to the side; quicker if they were just there.
 		var t := Tuning.rounds()

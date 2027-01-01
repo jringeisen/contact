@@ -229,7 +229,7 @@ func _take_gun() -> void:
 
 ## Whether there is nothing in the hands, or something else than a gun.
 func hands_free() -> bool:
-	return soldier.weapon.unarmed() or soldier.state.flying() or soldier.state.move == PlayerState.Move.DRIVE
+	return soldier.weapon.unarmed() or soldier.state.wounded or soldier.state.flying() or soldier.state.move == PlayerState.Move.DRIVE
 
 
 func _reach(limb: Array, from: Vector3, to: Vector3, bend: Vector3, l1: float, l2: float) -> void:

@@ -367,7 +367,8 @@ func _draw() -> void:
 		if soldier.looks_through_scope():
 			_draw_scope(c)
 		if st.move != PlayerState.Move.LADDER:
-			_draw_crosshair(c, st)
+			if not st.wounded:
+				_draw_crosshair(c, st)
 		_draw_pointed(c)
 		_draw_spotting(c)
 		_draw_fuse(c, st)
@@ -483,6 +484,8 @@ func _draw_hit(c: Vector2) -> void:
 ## A pointer and name over each teammate. Fainter when something is in the way.
 func _draw_tags() -> void:
 	for s: Soldier in _allies():
+		if s.state.wounded and s.state.team == soldier.state.team:
+			continue  # RoyaleHud marks them, with their name
 		var at := s.get_global_transform_interpolated().origin + Vector3.UP * (s.height() + .30)
 		if camera.is_position_behind(at):
 			continue
