@@ -83,7 +83,7 @@ same rules, and if the host's word differs it goes back to that and plays its co
 | Something to press | `KeyBindings.ACTIONS`. Ask `LocalInput._held` or `_press`, never for a key; get its name on screen from `KeyBindings.key` |
 | An event the host tells others | `Session._valid_event` and `_happened`. Use `Replica.at_tick` if it should show when it is seen to happen |
 | A number for balance or feel | `data/tuning.json`, read through `Tuning`; a gun's in `data/weapons.json` |
-| A gun | `Sfx.VOICES`, `PLACES` in `rifle_model.gd`, then `tools/pose_hands.py` for the hands |
+| A gun | `Sfx.VOICES`, `PLACES` in `rifle_model.gd`, then `tools/pose_hands.py` for the hands and `tools/make_feed.tscn` for the kill feed |
 | An effect | `Effects.rehearse`, or its first use stutters |
 | Something held or thrown | `Materials.light`, once it is built, so that it takes the light of the place |
 | Anything drawn | Look at it with `--rendering-method gl_compatibility` too: Intel Macs use OpenGL, as Godot's Vulkan crashes on some of them |

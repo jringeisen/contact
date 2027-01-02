@@ -31,6 +31,8 @@ That license allows changing them and using them in a game that is shared or sol
 Every gun was also reduced to its outside and moved to the game's scale and axes by `tools/make_guns.py`. The license was read from the license file or page data that came with each download on 2026-12-25 (the RPG-7 on 2026-12-26); the model pages themselves were not opened.
 Gun names and maker's marks on the models may be trademarks. The license above does not cover those.
 
+The lettering is [Barlow](https://github.com/jpt/barlow) and Barlow Condensed by Jeremy Tribby, copyright 2017 The Barlow Project Authors, under the [SIL Open Font License 1.1](fonts/OFL.txt). It may be used and passed on in a game, but not sold by itself, and the license must stay with it. Downloaded unchanged from github.com/google/fonts on 2027-01-01.
+
 The hands are the [hand models for Godot XR Tools](https://github.com/GodotVR/godot-xr-tools/tree/master/addons/godot-xr-tools/hands) by DigitalN8m4r3 (Miodrag Sejic), released as CC0: no credit is required. The glove's picture has a finer weave added.
 
 Released builds move the soldiers with recordings from [Adobe Mixamo](https://www.mixamo.com). They may be used in a game without credit but not passed on, so they are not in this repository.

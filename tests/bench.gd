@@ -11,6 +11,9 @@ const ABOARD := {"deck": [Vector3(-40.5, .05, 0), -PI / 2], "side": [Vector3(-47
 const INDOORS := {"hall": [Vector3(-11.6, .05, 4.5), -PI / 2 + .1], "bridge": [Vector3(-9.5, 4.3, 0), -PI / 2], "tunnel": [Vector3(-29, .05, .3), -PI / 2],
 		"servers": [Vector3(-27, .05, -26), -PI / 2 - .5 + 1.0], "pumps": [Vector3(-2, .05, 15.5), PI / 2 + 2.2]}
 
+const SETTLE := 40  ## frames drawn at a place before those that count
+const FRAMES := 121  ## that are timed; the middle one is printed
+
 var game: Game
 
 
@@ -25,6 +28,7 @@ func _ready() -> void:
 	Profile.path = "user://test_bench.json"
 	Profile.reset()
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Settings.steady = false  # or it draws smaller when slow
 	Settings.level = Levels.known(OS.get_environment("LEVEL"))
 	Settings.mode = Modes.known(OS.get_environment("MODE"))
 	game = load("res://main.tscn").instantiate()
@@ -42,6 +46,8 @@ func _ready() -> void:
 			await measure("menu q" + q)
 		game.start_round()
 		seed(1)
+		while is_instance_valid(game._cover):  # until then every place shows the same
+			await get_tree().process_frame
 		var island: bool = game.level.has_method("stop")
 		for k in game.level.STOPS.size() if island else 0:
 			var to: Array = game.level.stop(k)
@@ -86,22 +92,24 @@ func _ready() -> void:
 
 
 func measure(label: String) -> void:
-	for i in 4:
+	for i in SETTLE:  # the first frames at a place load and compile what is in them
 		await RenderingServer.frame_post_draw
-	Engine.max_fps = 0
+	Engine.max_fps = 0  # the game sets its own limit again as the round goes on
 	var vp := get_viewport().get_viewport_rid()
 	var gpu := []
 	var wall := []
 	var last := Time.get_ticks_usec()
-	for i in 7:
+	for i in FRAMES:
 		await RenderingServer.frame_post_draw
 		gpu.append(RenderingServer.viewport_get_measured_render_time_gpu(vp))
 		wall.append((Time.get_ticks_usec() - last) / 1000.0)
 		last = Time.get_ticks_usec()
 	gpu.sort()
 	wall.sort()
+	if game.paused:
+		print("PAUSED: the window must stay in front")
 	var info := func(type: int, what: int) -> int: return RenderingServer.viewport_get_render_info(vp, type, what)
-	print("%-14s %8.1f %8.1f %7d %9d %7d %9d" % [label, wall[3], gpu[3],
+	print("%-14s %8.1f %8.1f %7d %9d %7d %9d" % [label, wall[FRAMES / 2], gpu[FRAMES / 2],
 			info.call(RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME),
 			info.call(RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME),
 			info.call(RenderingServer.VIEWPORT_RENDER_INFO_TYPE_SHADOW, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME),

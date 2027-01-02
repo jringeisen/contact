@@ -750,6 +750,8 @@ func _light() -> void:
 	sun.rotation_degrees = Vector3(-34, -152, 0)
 	sun.light_color = Color(1.0, .93, .82)
 	_photo_sky(43, 1.0)
+	environment.adjustment_saturation = 1.04
+	_grade(.30, Color(.95, 1.0, 1.06), Color(1.01, 1.0, .98))  # a clear, blue morning
 	_probe(Vector3(0, 1.7, -23), Vector3(34, 3.5, 18), Color(.46, .48, .52), .6)
 	_probe(Vector3(0, FLOOR + 1.7, -23), Vector3(34, 3.5, 18), Color(.50, .52, .55), .65)
 	for s: float in [-1.0, 1.0]:

@@ -20,6 +20,7 @@ var _version: HBoxContainer  ## the version, and the button to update
 var _progress: ProgressBar  ## while updating or moving
 var _progress_text: Label
 var _screen := Callable()  ## rebuilds what is showing
+var _came := "-"  ## the screen that faded in last
 var _asking := []  ## waiting for a new key: the action, which of its keys, and the screen to go back to
 
 
@@ -69,10 +70,21 @@ func _shade_side() -> void:
 
 func _clear() -> void:
 	_darken(.62, .62)
+	_come_in()
 	_asking = []
 	for c in _box.get_children():
 		_box.remove_child(c)
 		c.queue_free()
+
+
+## Another screen than before fades in. The same one with new values does not, or it would blink.
+func _come_in() -> void:
+	var screen := "%s" % [_screen.get_method()] if _screen.is_valid() else ""
+	if screen == _came:
+		return
+	_came = screen
+	_box.modulate.a = 0.0
+	create_tween().tween_property(_box, "modulate:a", 1.0, .1)
 
 
 ## Shows the last screen again, with current values.
@@ -86,7 +98,7 @@ func show_start() -> void:
 	_screen = show_start
 	_clear()
 	_shade_side()
-	_box.add_child(_label("Contact", 84))
+	_box.add_child(_label("CONTACT", 104))
 	_gap(10)
 	_match_card()
 	_button("Play", show_sides.bind(show_start), true).custom_minimum_size.y = 64
@@ -379,6 +391,8 @@ func show_credits() -> void:
 		list.add_child(_label("%s. Public domain (CC0).  %s" % [r.use, r.url], 13, Color(.70, .73, .71)))
 	list.add_child(_label("Movement:  Carnegie Mellon University motion capture database", 19))
 	list.add_child(_label(credits.motion, 13, Color(.70, .73, .71)))
+	list.add_child(_label("Lettering:  Barlow by Jeremy Tribby", 19))
+	list.add_child(_label(credits.lettering, 13, Color(.70, .73, .71)))
 	list.add_child(_label("Surfaces:  Poly Haven", 19))
 	list.add_child(_label(credits.surfaces, 13, Color(.70, .73, .71)))
 	list.add_child(_label(credits.objects, 13, Color(.70, .73, .71)))
@@ -943,6 +957,8 @@ func _label(text: String, px: int, color := Color(.94, .95, .93)) -> Label:
 	l.text = text
 	l.add_theme_font_size_override("font_size", px)
 	l.add_theme_color_override("font_color", color)
+	if px >= Lettering.LARGE:
+		l.add_theme_font_override("font", Lettering.large())
 	return l
 
 
@@ -963,12 +979,17 @@ func _button(text: String, action: Callable, primary := false, into: Container =
 	var b := Button.new()
 	b.text = text
 	b.custom_minimum_size = Vector2(0, 54 if primary else 44)
-	b.add_theme_font_size_override("font_size", 24 if primary else 19)
+	b.add_theme_font_size_override("font_size", 28 if primary else 19)
+	if primary:
+		b.add_theme_font_override("font", Lettering.large())
 	for state: String in ["normal", "hover", "pressed", "focus"]:
 		var s := StyleBoxFlat.new()
-		s.set_corner_radius_all(3)
-		var base := Color(.86, .56, .17) if primary else Color(.20, .22, .23, .9)
-		s.bg_color = base.lightened(.12) if state == "hover" else base
+		s.set_corner_radius_all(2)
+		var base := Color(.86, .56, .17) if primary else Color(.235, .26, .275, .86)
+		s.bg_color = base.lightened(.12) if state == "hover" else base.darkened(.15) if state == "pressed" else base
+		if state in ["hover", "pressed"] and not primary:  # an amber edge under the pointer
+			s.border_width_left = 4
+			s.border_color = Color(.86, .56, .17)
 		if state == "focus":
 			s.draw_center = false
 			s.set_border_width_all(2)

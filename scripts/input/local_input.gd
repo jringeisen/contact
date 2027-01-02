@@ -36,6 +36,7 @@ var _melee_queued := false
 var _plate_queued := false
 var _trade_queued := false
 var _use_queued := false
+var _mark_queued := false
 var _rewards := []  ## to call in, one a tick; see PlayerCommand.reward
 var choosing_strike := false  ## the airstrike key is held, to choose the place
 var strike_ok := false  ## and there is ground there; AirView says so
@@ -162,6 +163,7 @@ func _press(action: String) -> void:
 		"plate": _plate_queued = true
 		"trade": _trade_queued = true
 		"use": _use_queued = soldier.game.royale != null
+		"mark": _mark_queued = soldier.game.royale != null
 		"map": map_open = not map_open and soldier.game.royale != null
 		"recon", "airstrike", "helicopter", "artillery" when soldier.game.royale == null: _ask_reward(KeyBindings.REWARDS.find(action))
 
@@ -232,6 +234,8 @@ func command(_delta: float) -> PlayerCommand:
 		c.trade = _trade_queued
 		c.melee = _melee_queued
 		c.use = _use_queued
+		c.mark = _mark_queued
+		c.help = _held("use") and soldier.game.royale != null
 		c.reward = _rewards.pop_front() if _rewards else 0
 	else:
 		_rewards.clear()
@@ -242,6 +246,7 @@ func command(_delta: float) -> PlayerCommand:
 	_reload_queued = false
 	_melee_queued = false
 	_use_queued = false
+	_mark_queued = false
 	_plate_queued = false
 	_trade_queued = false
 	c.yaw = _click_view.x if _fire_queued else yaw

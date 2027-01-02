@@ -899,6 +899,7 @@ func _light() -> void:
 	environment.fog_density = .0034
 	environment.adjustment_saturation = 1.0
 	_photo_sky(10, 1.0, .16, Color(1, .95, .88), Color(.40, .32, .24))
+	_grade(.20, Color(.96, 1.0, 1.02), Color(1.04, 1.0, .94))  # amber, with a little blue in the shade
 	# Inside is darker than the open sky would make it.
 	for s: float in [1.0, -1.0]:
 		for r: Array in [[-24, -9, 5.0, 4.5], [24.5, -9, 5.5, 4.5], [-10, -16.5, 7.0, 3.0], [-22, -29, 5.0, 4.0]]:

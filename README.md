@@ -34,7 +34,7 @@ and `PLACES` in `scripts/view/rifle_model.gd` says where hands, sights and attac
 
 ## Controls
 
-`KeyBindings.ACTIONS` lists everything there is to press, with its keys. Something new belongs there and asks `LocalInput._held` or `_press`, never for a key itself; texts on the screen get the key's name from `KeyBindings.key`. The player changes them under "Settings and controls", "Change keys": up to two keys or mouse buttons each, kept in `Settings.keys`. A key does one thing only, so giving it to something takes it from what had it. The one exception is "use" (F), which picks up guns and gets into cars on Gannet Island and throws smoke, like "special", everywhere else.
+`KeyBindings.ACTIONS` lists everything there is to press, with its keys. Something new belongs there and asks `LocalInput._held` or `_press`, never for a key itself; texts on the screen get the key's name from `KeyBindings.key`. The player changes them under "Settings and controls", "Change keys": up to two keys or mouse buttons each, kept in `Settings.keys`. A key does one thing only, so giving it to something takes it from what had it. "Point out to your squad" (H, middle button) does something in Closing Ground only. The one exception is "use" (F), which picks up guns and gets into cars on Gannet Island and throws smoke, like "special", everywhere else.
 
 The keys at first follow the PC defaults of Call of Duty: right click aims, left click fires, C crouches or slides, Ctrl lies down, E throws a grenade, Q smoke or flash, V strikes, R reloads, 3 to 6 call in rewards, Tab held shows the scores. Z, G and F, the keys before 0.26.0, still work for lying down and the two grenades.
 
@@ -104,7 +104,7 @@ Z lies down and gets up again; C goes from lying to crouching; Space and Shift g
 
 `Levels.ALL` lists them, in the order of the menu. Each extends `Level`, which holds the materials, props, daylight, bounds and ways for bots. To add one:
 
-- Set its numbers in `_init`: `half`, `lid`, `walk_top`, `sky`, `circle`, `haze`, `lane`, and the three `points` to capture. They are explained at the top of `level.gd`. Respawns, bots and rewards read them.
+- Set its numbers in `_init`: `half`, `lid`, `walk_top`, `sky`, `circle`, `haze`, `lane`, and the three `points` to capture. They are explained at the top of `level.gd`. Leave `haze` thin: only High draws it, so thick air hides people there whom everyone else can see. Respawns, bots and rewards read them.
 - Fill in `_build` (which also fills `spawns`), `_backdrop`, `_light` and `_patrol`.
 - Take its picture for the level screen, 840 x 480, as `pictures/<id>.jpg`: `LEVEL=<id> godot --path . res://tests/look.tscn -- <folder> "card=<eye x,y,z>><target x,y,z>"`, or the menu's view with `res://tests/shots.tscn -- <folder> card`.
 - `LEVEL=<id>` before a test runs it there. `flow`, `map`, `bench`, `perf`, `enemies.tscn -- ways high`, `streaks.tscn -- worth 14` and `together.py` suit any level; the others stand soldiers at places in Kestrel Yard. `levels` goes back and forth between all of them.
@@ -211,7 +211,7 @@ The large map (800 m across) for Closing Ground, below. It can also be walked ro
 
 - Firs and pines come from grown trees (`grown` in the tool): each bough is a picture of a real bough. Do not enlarge young ones, their needles come out too big.
 - Smaller pictures of leaves run together, and a bough turns into a solid mat. So further off `plant.gdshader` draws only a part of the dots (`airy`). Bushes do without, as people hide behind them.
-- Leaves are flat cards. Every tree has a kind for near by and one of four pictures for further away, and the one turns into the other bit by bit between `near` and 1.2 times `near` metres. No plant ever goes away.
+- Leaves are flat cards. Every tree has a kind for near by and one of four pictures for further away, and the one turns into the other bit by bit between `near` and 1.2 times `near` metres. No plant ever goes away. The kind for further away takes shadow and is lit on the side that is seen, like the one for near by. Otherwise it is paler, and as it begins nearest on Low, soldiers in the woods were easier to see there.
 - **What can hide someone must hide them from everyone.** It is there with every setting for graphics, and its `crown` in `KINDS` stops the eyes of bots (`Soldier.LAYER_LEAVES`, asked by `Match.sees`), though not bullets. Grass comes and goes with the setting, so it must stay too low to hide in (`tall` in `grass.gdshader`). `island -- plants` checks this.
 - Leaves with holes cut out are dear in shadows: they were half of a whole picture's cost. So plants cast none. `Growth._outline` makes a few whole triangles for each that do, and the plants of a square share one mesh of them.
 - Grass is the same few squares of tufts laid round the eye again and again. In the vertex shader each tuft reads the height of the ground and what grows there.
@@ -222,6 +222,8 @@ The large map (800 m across) for Closing Ground, below. It can also be walked ro
 ### The ground of Gannet Island
 
 `IslandCover` paints one picture of what covers the ground: needles, bare earth, and which grass grows. The ground is drawn from it, grass grows by it, and `kind_at` says what a step or a bullet there sounds like, so all three agree. `PATHS` and `TRACK` are lists of points at the top. Cracks, holes and patches in the road are in the ground's shader (`broken`), so they follow the ground. On Low the ground is drawn without bumps, damage and the second reading of each photograph (`PLAIN`, see `GannetIsland.ground_for`).
+
+OpenGL has room for 16 textures in a shader, some of them the engine's own, and one that is declared but never read takes room too. With too many the whole ground turns white, at some settings without any error. So with OpenGL the ground goes without the bumps and the road damage (`FEW`). Before adding a texture there, look at the island with `--rendering-method gl_compatibility` at `QUALITY` 0, 1 and 2.
 
 `island_sea.gdshader` draws waves that run up the beach and foam at the rocks. `clouds.gdshaderinc` moves the shadows of clouds over everything alike. Patches of mist are drawn on High only, and never with OpenGL.
 
@@ -243,21 +245,29 @@ The rooms have baked light of their own (`RoomLight`). Make it again after chang
 
 ## Closing Ground
 
-Eight squads of three fly over the island, jump, look for guns, and fight inside an area that shrinks to nothing. One life each; the last squad with anyone alive wins. People fill the first squads and bots the rest. Nothing bought gives an advantage: everyone lands with empty hands, and only the finishes for a gun come along when that gun is picked up. F picks up a gun and gets in and out of a car, Space jumps and opens the parachute, M shows the whole map. That is the only map there is: `Minimap` draws nothing on the screen by itself, but makes the plan for it and keeps track of whom a recon sweep has found, whom `Hud` marks.
+Eight squads of three fly over the island, jump, look for guns, and fight inside an area that shrinks to nothing. Whoever is shot down while someone of their squad is still up lies wounded, and can be helped up; whoever is out can be called back by radio; the last squad with anyone alive wins. People fill the first squads and bots the rest. Nothing bought gives an advantage: everyone lands with empty hands, and only the finishes for a gun come along when that gun is picked up. F picks up a gun, gets in and out of a car and, held, helps someone up, Space jumps and opens the parachute, M shows the whole map. Armor plates go on by themselves, and two more can be carried. H or the middle button points out what one looks at to the squad. M's map is the only one there is: `Minimap` draws nothing on the screen by itself, but makes the plan for it and keeps track of whom a recon sweep has found, whom `Hud` marks.
 
 - `Royale` (`Match.royale`, null in every other mode) has the rules. The flight, the areas, and what lies where at the start follow from the round's `salt`, the tick, and the level's `loot_spots` and `car_spots`, so nothing of that is sent when playing together. What happens to things later is told by its signals. The areas are in `AREAS`, the rest in `royale` in `data/tuning.json`.
 - `Drop` moves someone falling or under a parachute, and `Car.drive` a car. Like `Mover`, they keep all they need in `PlayerState`, so a tick can be played again after the host corrects it. A car with a driver is wherever its driver is.
-- `RoyaleBrain` is a `BotBrain` that agrees with its squad on a landing place, finds a gun, stays near a person in its squad, rides along when they drive, and leaves for the next area in time. Bots do not drive, and do not climb towers.
+- Walking over a plate puts it on. With two on, up to `plates_most` more are carried, and one goes on by itself when there is room for it and nobody has hit them for `plate_wait_s` (`Royale._fit_spare`). T does nothing here; it fits plates in an operation only. Whoever falls leaves those carried, and one if at least half a plate of what was on is left.
+- **Wounded** (`PlayerState.wounded`, with `alive` still true): someone at no health while another of their squad is up. They crawl, cannot use anything, and `health` runs out over `bleed_s`. A squadmate within `help_reach_m` who holds F for `help_s` gets them up with `helped_up_health`; that is `Act.TEND`, during which both the bleeding and the helper stand still, and a hit of `help_stopped_by` ends it. `Royale.downs` keeps who did it, and the kill is counted for them, once, when it ends in death; someone else who finishes them has assisted. When nobody of a squad is up, all of it is out. Falls, trucks (run over or blown up), deep water and being shot in the air kill at once (`may_be_wounded`).
+- **Calling someone back.** Whoever is out leaves a tag (`Loot` of kind `tag`, with their id in `ammo`), which only their own squad sees and takes by walking over it. `Royale.tags` says who carries whose. At a `Royale.Radio`, holding F for `radio_s` calls for everyone whose tag the squad has. Everyone hears it, and the radio shows on everyone's map. After `back_after_s` they jump from a helicopter over it with empty hands (`Match.come_back`). `radios` of the six in `GannetIsland.RADIOS` work in a round, each once, and none once the third area begins to close. A squad that is all out stays out. The helicopter is only for show: where it flies follows from the tick of the call (`returner`).
+- **What else radios do.** Three more, always in the same places, each work once a round, by the same hold and the same event (`Radio.kind`, `Royale.Call`), and everyone is told who called and where. The radar (`sweep`) marks enemies within `sweep_m` of it for `sweep_s`, for that squad. The airfield (`supply`) has a crate come down 60 to 120 m away in `supply_falls_s`, with a rare gun fully fitted, plates, a frag and ammo; it is never solid, and the host lays out what is in it as loot. The lighthouse (`lamp`) shows the squad the area after the next (`foreseen`), which nobody has to send, and its beams turn for `lamp_s`.
+- A `Royale.Mark` is what someone has pointed out (`mark` in `KeyBindings`): an enemy in plain view first, then a thing, then the place behind it. The host works out which, as of the tick the player saw, and tells only the squad. Each has one mark at a time; it stays where it was put for `mark_s`, and a thing's goes when somebody takes the thing. `RoyaleHud` and `BigMap` draw them, each kind with a shape of its own.
+- `RoyaleBrain` is a `BotBrain` that agrees with its squad on a landing place, finds a gun, stays near a person in its squad, rides along when they drive, and leaves for the next area in time. Bots do not drive, and do not climb towers. Squads choose places away from each other's (`land_apart_m`), and search round their own until the first area begins to close. Bots go to a place a person in their squad has marked, look for a marked enemy, leave a marked thing to them, and point out enemies themselves. They help up someone wounded unless there is danger near, one at a time, and come close to finish an enemy who lies there (`FINISHES`), which leaves that one's squad some time; one bot in four waits for whoever comes to help instead. They fetch tags and go to a radio with them, and keep going with only a far-off enemy in sight (`_errand`). A call draws one other squad in three within 250 m, and supplies one in two (`_drawn_to`). They use the other radios when one is within 90 m (`_power`), and hunt whoever the radar shows. A bot that has seen more enemies than there are of its squad around it pulls back out of their sight (`_mind_odds`), unless they are within 14 m, so that someone is left to help the wounded or take a tag to a radio.
+- Much of what lies about is in houses. `OUTDOORS` in `GannetIsland` adds places in the open round the Woods, the Quarry, the Lighthouse and others with few rooms. Before, whoever landed there had to go to the town for a gun, and ten of the 24 were dead 90 seconds into the round.
+- Each player is sent the health of their own squad, and nobody else's (`Wire.mates`).
 - `RoyaleView` draws helicopters, parachutes, things on the ground, cars and the edge of the area; `RoyaleHud` and `BigMap` are the screen.
 - The armored truck and the transport helicopter are made by `tools/make_vehicles.py` from two downloads, which are too large for this repository: their pages are in `CREDITS.md`. It thins them out, shrinks the truck's pictures, paints its wheels onto simple ones, paints the helicopter, and prints where wheels and rotors are for `FieldModels`. It needs `numpy`, `scipy`, `pillow`, Node and a folder with `meshoptimizer` in `NODE_MODULES`. Run `godot --headless --import` afterwards. People sit where `Car.SEATS` and `Royale.DOOR` say.
 - Three fit in a truck, which is a squad. Its driver is behind armor (`Soldier.sheltered`): no bullet, blast or blade gets at them until the truck blows up, but crashes do. The other two stand in the hatch of the roof, shoot all round, and can be hit from the chest up (`Car.SHOWS`). `Car.BOXES` is what is solid and stops bullets, and follows what is drawn; the own roof stops the shots of those in the hatch too. It is .9 of its real size, the most that the parking places have room for. Bots do not see through it (`RoyaleBrain.can_see`).
-- Tests: the rules, whole rounds between bots, two computers in one squad, and pictures.
+- Tests: the rules, whole rounds between bots, two computers in one squad, and pictures. `rounds.py` plays many rounds at once and sums up how they went: how long, how soon people fight and die, and of what. Run it before and after changing the balance.
 
       godot --headless --fixed-fps 60 --path . res://tests/royale.tscn
       SALTS=1,2 godot --headless --fixed-fps 60 --path . res://tests/royale.tscn -- bots
+      python3 tests/rounds.py <godot> --salts 1-24 --jobs 8 --save after.json --against before.json
       SCENE=together_royale python3 tests/together.py 40 10 0.01
       SCENE=together_operation python3 tests/together.py 40 10 0.01
-      godot --path . --fixed-fps 60 --resolution 960x540 res://tests/royale_shots.tscn -- <folder> [fly fall chute ground loot car edge watch map end]
+      godot --path . --fixed-fps 60 --resolution 960x540 res://tests/royale_shots.tscn -- <folder> [fly fall chute ground loot outdoors marks wounded radio powers car edge watch map end]
 
 ### When a truck hits something
 
@@ -278,7 +288,9 @@ Every collision of a truck is one `Impact`: how fast it went into the surface ju
 Every level is drawn with photographed surfaces and light that was worked out beforehand. Only the look depends on it, not what is solid.
 
 - `Level.scanned` holds a `ScannedArea`. `LevelBuilder` asks it for the material of all it draws; `LOOKS` gives the scale, tone and hue of each photographed set. Concrete seen from above gets a floor of its own. A level can change it in `_surfaces()`; Talon Down turns the damp patches off there.
-- `scripts/view/scanned.gdshader` lays wear over the photographs at a larger scale, so that they do not visibly repeat. For coated things (paint, plaster, cloth) it gives the grey parts the material's colour and leaves the rust or brick.
+- `scripts/view/scanned.gdshader` lays wear over the photographs at a larger scale, so that they do not visibly repeat. For coated things (paint, plaster, cloth) it gives the grey parts the material's colour and leaves the rust or brick. Where the rust is comes from a smaller copy of the photograph with finer wear over it, or its packing shows as blocks close by. There is more of it near the ground.
+- `Level.glass` (`glass.gdshader`) is for windows that nobody can see through. It mirrors the sky, or the room where there is a reflection probe. Level with the eye there would only be haze to mirror, so the shader puts a made-up skyline in front of it. Each pane hangs a little askew.
+- `Level._grade` gives a level its own colours at the end of `_light`: how much lighter shade and middle tones get, and a hue for the dark and the light parts. It is a table laid over the finished picture, the same at every setting and with OpenGL, and the light need not be worked out again for it. It raises dark and middle tones together, because lifting only the darkest brings a soldier in the shade closer to what is behind them.
 - `data/light/<level id>.res` holds the bounced light every half metre for six directions, up to 9 m high. It costs one texture read for most pixels, and works on Intel Macs. `ScannedArea.light` hands it to a material, and `bounce.gdshaderinc` reads it.
 - Soldiers, guns and what they carry use it too. They are built with plain materials, and `Materials.light` then swaps those for stand-ins (`lit.gdshaderinc`) that look the same but take the light of the place they are in. Call it on anything new that is held or thrown, once it is built. The armory keeps the plain ones, as it has its own lamps.
 - The reflection probes in rooms give no light of their own where the baked light is known, or they would hide it.
@@ -299,12 +311,22 @@ Every level is drawn with photographed surfaces and light that was worked out be
 - `wear.gdshader` multiplies them over the finished picture instead of lighting them again. It costs 4 to 13% of a frame on the software renderer, so Low graphics go without, and Medium too on Intel Macs. The baked light need not be worked out again. OpenGL cannot do it that way, so there they are blended as partly clear black.
 - `tools/make_wear.py` cuts the cracks and growth out of photographs (Poly Haven, CC0) and works out the rest, into one picture, `textures/wear/wear.png`. It needs `numpy`, `scipy` and `pillow`. `CELLS` there and in `Wear` must agree.
 
+## Lettering and the kill feed
+
+- `Lettering` holds the typefaces (Barlow, in `fonts/`, with its license). `Game` gives its theme to every screen it puts up. Words drawn by hand ask `Lettering.face` for the font, both to measure and to draw. From size 24 on, strong words and headings are in the narrow one, whose digits are all equally wide. Signs in the levels keep the engine's font.
+- The feed (`Hud._draw_feed`) shows the gun between the names, from `textures/feed/<id>.png`. `tools/make_feed.tscn` draws these from the guns' own models, for every gun in `data/weapons.json`. Run it with a screen after adding or changing a gun, then import. A gun without a picture is named in words.
+- `Menu._come_in` fades a screen in only when it is another one than before, as many are rebuilt while they are open.
+
 ## Explosions, fire and smoke
 
 Explosions, thrown-up dust, flames and puffs of smoke are pictures of gas simulations, 64 moments each, in `textures/fire/`. `tools/make_fire.py` runs the simulations and draws the pictures (Python with numpy, scipy, numba and Pillow, about six minutes; `--draft` takes one). Nothing in them comes from anywhere else.
 
 - A sheet holds no colours. It says how much sun from above and from the right reaches each spot, how hot it is, and how much it hides. `fire.gdshaderinc` lights that with the level's sun and baked light, so smoke is dark indoors and golden in Talon Down.
 - `Effects._burst` stands one picture of an explosion or of dust on the ground. `Effects._puff` throws many small ones, from bullets to the launcher's back blast; the pictures are thicker than plain spots, so it draws fewer of them. `Blaze` is a fire that burns on, with its column of smoke.
+- Muzzle flashes are drawn by `tools/make_flash.gd` into `textures/fire/muzzle.png` (Godot only, a few seconds). `Effects.FLASHES` has three kinds, and `FLASH_OF` picks one by the gun's class in `data/weapons.json`. A new class gets a rifle's.
+- `Effects.shot` is the flash and a wisp of smoke (`MuzzleSmoke`, one `MultiMesh`). More shots in a row smoke more. Smoke is left out where the flash is, as with a suppressor, or it would give the shooter away. It stays thin and below the crosshair, and is nearly gone while aiming.
+- Dust from a bullet stays under half a metre wide and lasts .6 s, so that nobody can hide in it. What a hit on someone looks like (cloth, armor plate or helmet) is worked out by `Game._worn_at` from what is seen here. Nothing about it is sent.
+- A blast also throws stones, embers and a ring of dust along the ground that is gone in .3 s and stays below the knee.
 - `Fire.use(level)` tells them which level's light to take, and comes after the level has its sun.
 - **How much a blast hides matters for fairness**, as bots and the rules see straight through it. It is thick only while it burns (about .4 s) and all but gone after 1.5 s. Check `BLAST_LIFE` and `_burn` in pictures after changing a sheet.
 - Smoke grenades are not part of this: `SmokeView` draws the exact shape that `Smoke` hides things by.
@@ -484,7 +506,7 @@ The RPG-7 is carried in the pistol's place. Its numbers are in `data/weapons.jso
 
 ## Frame rate
 
-- `Game._rehearse` draws every effect once behind the "Get ready" cover. Add a new effect to `Effects.rehearse`, or its first use will stutter.
+- `Game._rehearse` draws every effect once behind the "Get ready" cover. Add a new effect to `Effects.rehearse`, or its first use will stutter. Let it last until `clear` there: a frame takes about a tenth of a second behind the cover, so what is gone sooner is never drawn. All gear and finishes that can be bought are put on there as well. Keep the materials of what is rehearsed: when the last one of a kind goes, so does all that was prepared for it.
 - `SteadyFrames` lowers the drawn resolution in steps, to 60% at the least, when frames take too long, and raises it again later. It undoes a step that gained nothing.
 - In `LevelBuilder`, set `casts` to false for flat trim, so that it is left out of the sun's shadow.
 
@@ -591,7 +613,7 @@ What a frame costs, for each graphics level (run it before and after any visual 
 
     godot --path . res://tests/bench.tscn -- 0 1 2
 
-`BENCH_AT=corner,wall` before it tries only those viewpoints.
+`BENCH_AT=corner,wall` before it tries only those viewpoints. Each is given 40 frames to load, and the middle of the next 121 is printed. It says `PAUSED` if the window was not in front; those lines do not count.
 
 Which kind of thing it goes to: the same view without the props, the wear and so on, drawn small and at full size. What costs as much at both sizes is not paid for each pixel, so it counts for less on a real screen. Places are x, z and the way one looks:
 

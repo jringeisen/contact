@@ -6,7 +6,7 @@ extends RefCounted
 const MAX_HEALTH := 100.0
 
 ## What the hands are busy with. One thing at a time, and none of them allows firing.
-enum Act { NONE, SWITCH, COOK, THROW, MELEE, PLATE, MINE }
+enum Act { NONE, SWITCH, COOK, THROW, MELEE, PLATE, MINE, TEND }  ## TEND is holding a key for something in Closing Ground, such as helping someone up
 
 ## Ways of getting about that take over from running and jumping.
 enum Move { NORMAL, SLIDE, WALL, MANTLE, LADDER, ABOARD, RIDE, FALL, CHUTE, DRIVE, SEAT }  ## ABOARD is in the gunner's seat of a helicopter; the rest are Royale's: flying in, falling, under a parachute, driving and riding in a car
@@ -59,11 +59,12 @@ var car_drift := Vector3.ZERO  ## what a crash added to that, m/s over the groun
 var car_spin := 0.0  ## and how fast it still turns the car, radians a second
 var car_stall := 0.0  ## seconds until the engine pulls again
 var down := 0.0  ## seconds until they can get up after being knocked over
+var wounded := false  ## lies there bleeding, still alive, until someone of the squad helps them up; only in Closing Ground. `health` is the time left.
 var mount := 0.0  ## 1 while a bipod stands on the ground and carries the gun
 
 const MOVEMENT := ["move", "move_time", "air_time", "coyote", "jump_ask", "slide_ask", "slide_wait", "energy", "energy_wait",
 	"thrusting", "thrust_used", "origin_y", "wall_normal", "wall_place", "wall_runs", "mantle_y", "mantle_go", "low_left", "ladder", "ladder_wait", "spin", "faced",
-	"prone_amount", "lie_yaw", "lie_rise", "mount", "rides", "ride_at", "car", "seat", "car_speed", "car_drift", "car_spin", "car_stall", "down"]
+	"prone_amount", "lie_yaw", "lie_rise", "mount", "rides", "ride_at", "car", "seat", "car_speed", "car_drift", "car_spin", "car_stall", "down", "wounded"]
 
 var health := MAX_HEALTH
 var armor := 0.0  ## takes damage before health does; found in Closing Ground, or fitted in an operation
@@ -121,7 +122,7 @@ func load_movement(d: Array) -> void:
 
 
 func reset_movement(floor_y: float) -> void:
-	load_movement([Move.NORMAL, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, false, false, floor_y, Vector3.ZERO, 0.0, 0, 0.0, Vector3.ZERO, 0.0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0, Vector3.ZERO, 0, 0, 0.0, Vector3.ZERO, 0.0, 0.0, 0.0])
+	load_movement([Move.NORMAL, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, false, false, floor_y, Vector3.ZERO, 0.0, 0, 0.0, Vector3.ZERO, 0.0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0, Vector3.ZERO, 0, 0, 0.0, Vector3.ZERO, 0.0, 0.0, 0.0, false])
 
 
 ## Alive and on the ground, where others can see, shoot and bump into them.

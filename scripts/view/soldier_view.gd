@@ -127,7 +127,7 @@ func setup(s: Soldier, p_effects: Effects, side: String, enemy := false) -> void
 		if _since_shot > .12:
 			_since_shot = 0.0
 		if s.weapon.shows_flash:
-			effects.muzzle_flash(rifle.muzzle, false)
+			effects.shot(rifle.muzzle, s.weapon, false)
 		if s.weapon.rocket and rifle.launcher:
 			_spent = true
 			effects.launch(rifle.muzzle.global_position, rifle.to_global(Vector3(0, 0, RifleModel.PLACES[rifle.id].heel[1])), -rifle.global_basis.z.normalized())
@@ -229,7 +229,7 @@ func _take_gun() -> void:
 
 ## Whether there is nothing in the hands, or something else than a gun.
 func hands_free() -> bool:
-	return soldier.weapon.unarmed() or soldier.state.flying() or soldier.state.move == PlayerState.Move.DRIVE
+	return soldier.weapon.unarmed() or soldier.state.wounded or soldier.state.flying() or soldier.state.move == PlayerState.Move.DRIVE
 
 
 func _reach(limb: Array, from: Vector3, to: Vector3, bend: Vector3, l1: float, l2: float) -> void:
