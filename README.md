@@ -545,7 +545,7 @@ One player hosts and the others join; there is no server elsewhere. `Session` is
 
 ## Updating itself
 
-`Updates` (`scripts/updates.gd`) does this, only in the exported Mac app. The screens are in `Menu`.
+`Updates` (`scripts/updates.gd`) does this, only in the Mac app that is downloaded from GitHub. The App Store version (feature `store`) never does: the store updates it. The screens are in `Menu`.
 
 - The first screen and "Play together" show the version. `look` asks GitHub for the latest release, and if that is newer, **Update Now** appears.
 - `update` downloads the zip with `curl` into `.contact-update` beside the app, checks with `codesign` that it is this game signed by Jon's team, and that its version is the release's. Then it swaps the two apps by renaming them, and restarts. The old app is removed at the next start. If anything goes wrong before that, the app is as it was.
@@ -660,3 +660,16 @@ Then, on a Mac with the Developer ID certificate, sign it and have Apple scan it
     tools/sign-mac.sh Contact-mac.zip Contact-0.23.0.zip
 
 The signed zip goes on this repository's Releases page, under a tag such as `v0.23.0`. Everyone's game then offers it, so the names matter (see Updating itself).
+
+### For the App Store
+
+The export preset "App Store" makes a second version from the same files: it does not update itself or offer to move, and takes its version number from `project.godot`. Sign it with Apple's sandbox on and try it on this Mac:
+
+    godot --headless --export-release "App Store" build/Contact-store.zip
+    TRY_ID=game.contact.try tools/store-mac.sh build/Contact-store.zip build/store
+
+- Never run both exports at the same time: Godot puts them together in one temporary folder, and they come out mixed.
+- What the sandbox lets it do is in `tools/store.entitlements`: use the network, as host and as joiner. It reaches no files but its own.
+- It keeps its progress in a folder of its own, `~/Library/Containers/<bundle identifier>`, and cannot read that of the downloaded game. Nothing carries it over yet.
+- It cannot be uploaded yet. That takes an App Store certificate, a provisioning profile and an installer package.
+- People with the two versions can play together as long as the version number is the same.

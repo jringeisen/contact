@@ -1,7 +1,8 @@
 extends Node
 ## Keeps the game up to date from inside it, and helps it into the Applications
 ## folder, where it can replace itself. Only the downloaded Mac app does any of
-## this; `app` is empty everywhere else.
+## this; `app` is empty everywhere else. The App Store updates what it sold, and its
+## sandbox would not let the game replace itself.
 
 signal found  ## `newest` has changed
 signal progressed(what: String, share: float)  ## share is below 0 when it is not known
@@ -34,7 +35,7 @@ var _curl := 0  ## the process that downloads
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	if not (OS.has_feature("macos") and OS.has_feature("template")):
+	if not (OS.has_feature("macos") and OS.has_feature("template")) or OS.has_feature("store"):
 		return
 	app = bundle_of(OS.get_executable_path())
 	var told := OS.get_cmdline_user_args()
