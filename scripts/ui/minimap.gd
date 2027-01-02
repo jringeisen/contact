@@ -139,6 +139,12 @@ func _process(delta: float) -> void:
 
 ## A recon sweep by our side shows every enemy, wherever they are, each time it comes round.
 func _sweep() -> void:
+	if game.royale:
+		var radar := game.royale.sweeping(soldier.state.team, game.now())
+		if radar != Vector3.INF and game.tick % 90 < 12:  # each time it comes round
+			for s in game.soldiers:
+				if s.state.team != soldier.state.team and s.state.on_foot() and s.global_position.distance_to(radar) < float(Tuning.royale().sweep_m):
+					found[s] = 0.0
 	for sup: Support in game.supports:
 		if sup.kind != Support.Kind.RECON or sup.owner.state.team != soldier.state.team:
 			continue

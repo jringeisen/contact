@@ -821,6 +821,7 @@ func _light() -> void:
 	environment.fog_density = .006
 	environment.tonemap_exposure = 1.75
 	environment.glow_intensity = .5
+	_grade(.20, Color(.97, 1.03, .97), Color(1.02, 1.0, .95))  # old lamps on painted concrete
 	# Two floodlights in the roof draw the shadows of the missile and the bridges.
 	for s: float in [-1.0, 1.0]:
 		var spot := SpotLight3D.new()

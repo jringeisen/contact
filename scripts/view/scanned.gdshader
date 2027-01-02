@@ -58,17 +58,23 @@ void fragment() {
 	vec3 wear = texture(wear_map, UV / 13.0).rgb;
 
 	float grey = dot(colour, vec3(0.3, 0.55, 0.15));
-	float rust = smoothstep(0.12, 0.35, (colour.r - colour.b) / (colour.r + 0.02));
+	// Where the rust is comes from a smaller copy of the photograph: close by, the full one shows the blocks it was packed in.
+	vec2 texels = uv * vec2(textureSize(colour_map, 0));
+	float away = 0.5 * log2(max(dot(dFdx(texels), dFdx(texels)), dot(dFdy(texels), dFdy(texels))) + 1e-8);
+	vec3 soft = to_linear(textureLod(colour_map, uv, max(away, 2.0)).rgb);
+	vec3 fine = texture(wear_map, UV.yx / 1.7).rgb;
+	float rust = smoothstep(0.12, 0.35, (soft.r - soft.b) / (soft.r + 0.02) + 0.22 * (fine.r - 0.5) * coated);
 	float coat = grey;
-	// Rust or brick breaks out in some places and not in others, or the pattern would show.
-	float sound = (1.0 - smoothstep(0.34, 0.48, wear.r)) * rust;
+	float above = place.y < -0.3 ? place.y - lowest : place.y;
+	// Rust or brick breaks out in some places and not in others, or the pattern would show: most near the ground, where it stays wet.
+	float weak = mix(wear.r, fine.b, 0.3) + upright * mix(0.10, -0.05, smoothstep(0.1, 1.4, above));
+	float sound = (1.0 - smoothstep(0.34, 0.48, weak)) * rust;
 	coat = mix(coat, 0.4, sound);
 	rust -= sound;
 	vec3 painted = mix(shade * coat * 2.2, colour, rust);
 	vec3 c = mix(colour * shade, painted, coated);
 	// No two metres alike: slow changes of tone, streaks down walls, and dirt at their foot.
 	c *= mix(0.78, 1.18, wear.r);
-	float above = place.y < -0.3 ? place.y - lowest : place.y;
 	float grime = upright * (0.7 * smoothstep(0.5, 0.8, wear.g) + 0.55 * (1.0 - smoothstep(0.0, 0.7, above + 0.35 * wear.r)));
 	c = mix(c, vec3(0.055, 0.047, 0.038), min(grime, 1.0) * 0.65);
 	float wet = damp * smoothstep(0.58, 0.70, wear.b) * smoothstep(0.8, 0.95, n.y);

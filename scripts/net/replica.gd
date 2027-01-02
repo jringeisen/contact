@@ -31,6 +31,8 @@ func go_off(_kind: String, _at: Vector3, _by: Soldier) -> void: pass
 func explode(_at: Vector3, _by: Soldier, _rule := {}, _how := "grenade", _spare := false) -> void: pass
 func use_reward(_s: Soldier, _kind: int) -> void: pass
 func use(_s: Soldier) -> void: pass
+func mark(_s: Soldier, _seen: float) -> void: pass
+func tended(_s: Soldier) -> void: pass
 func trade(_s: Soldier) -> void: pass
 
 
@@ -70,11 +72,16 @@ func hear_state(data: PackedByteArray) -> void:
 	for i in soldiers.size():
 		soldiers[i].state.kills = news.soldiers[i].kills
 		soldiers[i].state.deaths = news.soldiers[i].deaths
-	if not news.me is Array or news.me.size() != 8:
+	if not news.me is Array or news.me.size() != 9:
 		return
 	me.state.streak = news.me[5]
 	me.state.rewards = news.me[6]
 	me.state.armor = news.me[7]
+	var mates := Wire.mates(self, me)
+	if news.me[8] is Array and news.me[8].size() == mates.size():
+		for i in mates.size():
+			if news.me[8][i] is int and mates[i].state.alive:
+				mates[i].state.health = clampf(news.me[8][i], 0, PlayerState.MAX_HEALTH)
 	if news.me[0] == me.life and me.state.alive:
 		me.state.health = news.me[1]
 		me.state.since_damage = news.me[2]
@@ -109,14 +116,16 @@ func at_tick(t: int, what: Callable) -> void:
 	_later.append([t, what])
 
 
-func spawn_soldier(s: Soldier, life: int, at: Vector3, yaw: float, guns: Array) -> void:
+func spawn_soldier(s: Soldier, life: int, at: Vector3, yaw: float, guns: Array, falling := false) -> void:
 	s.carry_next(guns)
 	s.next_kit = {}
 	s.kit = guns[2]
 	if s == me:
 		_guesses.clear()
 		s.spawn(at, yaw)
-		if royale:
+		if royale and falling:
+			s.jump_in()
+		elif royale:
 			s.fly_in()
 		s.life = life
 	else:
@@ -127,6 +136,8 @@ func spawn_soldier(s: Soldier, life: int, at: Vector3, yaw: float, guns: Array) 
 		s.next_weapon = null
 		s.next_sidearm = null
 		s.weapon = s.guns[s.state.slot]
+	if royale:
+		royale.came(s)
 	spawned.emit(s)
 
 
@@ -140,6 +151,7 @@ func arm(s: Soldier, slot: int, gun: WeaponStats) -> void:
 func fall(s: Soldier) -> void:
 	if s == me:
 		s.state.alive = false
+		s.state.wounded = false
 		s.state.health = 0.0
 		s.state.reload_left = 0.0
 		s.state.action = PlayerState.Act.NONE
@@ -357,7 +369,7 @@ func _show_others() -> void:
 			p = q if k >= .5 else p
 			q = p
 		var st := s.state
-		for key: String in ["on_floor", "sprinting", "move", "slot", "action", "reload_total", "action_total", "special_held", "car", "seat"]:
+		for key: String in ["on_floor", "sprinting", "move", "slot", "action", "reload_total", "action_total", "special_held", "car", "seat", "wounded"]:
 			st.set(key, p[key])
 		var since: float = maxf(0, _view - a.tick) * TICK
 		st.reload_left = maxf(0.0, p.reload_left - since)

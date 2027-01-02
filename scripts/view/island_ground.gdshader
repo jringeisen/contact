@@ -4,7 +4,6 @@ shader_type spatial;
 
 uniform sampler2D map : filter_linear, repeat_disable;  // red: how far the edge of a road is, green: gravel
 uniform sampler2D grass : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D grass_bumps : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform sampler2D sand : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D rock : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D gravel : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -14,15 +13,28 @@ uniform float across = 800.0;
 uniform sampler2D cover : hint_default_transparent, filter_linear, repeat_disable;  // red: needles, green: bare earth, blue: the kind of grass, alpha: ploughed soil. See scripts/level/island_cover.gd
 uniform float furrows = 0.15;  // the way they run
 uniform sampler2D needles : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D needles_bumps : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform sampler2D mud : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D mud_bumps : hint_normal, filter_linear_mipmap, repeat_enable;
-uniform sampler2D damage : filter_linear_mipmap, repeat_disable;  // cracks, holes and patches: see scripts/level/wear.gd
-uniform sampler2D asphalt_bumps : hint_normal, filter_linear_mipmap, repeat_enable;
-
 uniform sampler2D shingle : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D shingle_bumps : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform sampler2D shade : filter_linear, repeat_disable;  // where buildings and trees keep the sun out, for the ground too far away to have real shadows
+
+// OpenGL has room for 16 textures in a shader, some of them the engine's own, and one that is only declared takes
+// room too. With more, the whole ground turns white. So there it goes without the bumps and the road damage.
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+#define FEW
+#define grass_bumps wear
+#define needles_bumps wear
+#define mud_bumps wear
+#define asphalt_bumps wear
+#define shingle_bumps wear
+#define damage wear
+#else
+uniform sampler2D grass_bumps : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform sampler2D needles_bumps : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform sampler2D mud_bumps : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform sampler2D asphalt_bumps : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform sampler2D shingle_bumps : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform sampler2D damage : filter_linear_mipmap, repeat_disable;  // cracks, holes and patches: see scripts/level/wear.gd
+#endif
 
 global uniform vec4 gusts;
 #include "res://scripts/view/colours.gdshaderinc"
@@ -87,8 +99,13 @@ void fragment() {
 	const float TWICE = 0.0;
 	const float FINE = 45.0;
 #else
+#ifdef FEW
+	const bool close = false;
+	const float DAMAGE = 0.0;
+#else
 	bool close = VERTEX.z > -32.0;
 	const float DAMAGE = 50.0;
+#endif
 	const float TWICE = 60.0;
 	const float FINE = 110.0;
 #endif

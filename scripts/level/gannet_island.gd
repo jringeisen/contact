@@ -16,6 +16,21 @@ const STOPS := [
 	["Town", Vector2(-5, 40), Vector2(-5, -60)], ["Woods", Vector2(4, 128), Vector2(50, 170)], ["Harbor", Vector2(-5, 235), Vector2(20, 290)], ["Farm", Vector2(-205, 205), Vector2(-240, 235)],
 	["Quarry", Vector2(-262, -20), Vector2(-310, -10)], ["Radar hill", Vector2(-112, -147), Vector2(60, 60)], ["Airfield", Vector2(35, -245), Vector2(20, -320)],
 	["Fuel depot", Vector2(182, -128), Vector2(195, -90)], ["Lighthouse", Vector2(310, -44), Vector2(340, -50)], ["Holiday camp", Vector2(140, 122), Vector2(125, 80)]]
+## Out in the open round the named places with few rooms to find things in. Without these, a squad that lands there has to go to
+## the town for a gun, as does everyone else. Each has firm, level ground, nothing above it, and a way there from the town.
+const OUTDOORS := [
+	Vector2(-20.5, 103), Vector2(10, 136), Vector2(9, 119), Vector2(-12, 125), Vector2(6, 166), Vector2(-33.5, 100), Vector2(13, 155), Vector2(-8.5, 86), Vector2(22.5, 101), Vector2(-8, 144.5), Vector2(48, 132.5), Vector2(30.5, 109.5), Vector2(31, 159), Vector2(-33, 126),  # Woods
+	Vector2(-11, 257.5), Vector2(-44, 215), Vector2(23, 201), Vector2(-23, 203), Vector2(15, 207), Vector2(13, 245.5), Vector2(-31, 246.5), Vector2(-1.5, 241.5),  # Harbor
+	Vector2(-265, -25.5), Vector2(-264.5, -68), Vector2(-219.5, -31), Vector2(-260.5, 1), Vector2(-230.5, -44.5), Vector2(-271.5, -44.5), Vector2(-243.5, -38.5), Vector2(-278, -22.5), Vector2(-276.5, -9), Vector2(-274.5, 1), Vector2(-267.5, 8),  # Quarry
+	Vector2(-67, -161.5), Vector2(-132.5, -134), Vector2(-107, -154), Vector2(-128.5, -143), Vector2(-123.5, -106.5), Vector2(-115, -153.5), Vector2(-116.5, -142), Vector2(-147, -157.5), Vector2(-130, -169.5),  # Radar hill
+	Vector2(7, -274),  # Airfield
+	Vector2(204.5, -127.5), Vector2(177, -134.5), Vector2(172, -102), Vector2(208.5, -109.5), Vector2(197.5, -140),  # Fuel depot
+	Vector2(309.5, -1), Vector2(315, -61), Vector2(338.5, -15.5), Vector2(306, -79.5), Vector2(308.5, -34.5), Vector2(304, -18.5), Vector2(314.5, -48.5), Vector2(274.5, -49), Vector2(294, -10.5),  # Lighthouse
+]
+## Radios, each on firm ground beside a building, with a way there. They are not solid, so nothing has to be worked out again for them.
+const RADIOS := [["back", "Town", Vector2(-21, 28)], ["back", "Harbor", Vector2(-17, 253)], ["back", "Farm", Vector2(-227, 195)], ["back", "Radar hill", Vector2(-142, -151)],
+	["back", "Airfield", Vector2(67, -253)], ["back", "Lighthouse", Vector2(333, -46)],
+	["sweep", "Radar hill", Vector2(-116, -157)], ["supply", "Airfield", Vector2(-5, -253)], ["lamp", "Lighthouse", Vector2(333, -58)]]
 ## Fields with a stone wall round each part of 28 m: [middle, turn, parts across, parts down]
 const FIELDS := [[Vector2(-170, 80), .2, 5, 3], [Vector2(-110, 130), -.1, 4, 3], [Vector2(85, 145), .3, 3, 2], [Vector2(70, -90), .1, 4, 3], [Vector2(-90, -70), -.3, 4, 2],
 	[Vector2(180, 20), .15, 3, 3], [Vector2(-180, -100), .4, 3, 2], [Vector2(60, 95), 0.0, 3, 2], [Vector2(130, -160), .2, 3, 1], [Vector2(-280, 120), .1, 2, 3]]
@@ -46,6 +61,7 @@ var _in_sea: Array[Vector3] = []  ## rocks that the waves reach: [x, z, how larg
 var _plaster: Array[Material] = []
 var _ground: ShaderMaterial
 var _hulls := {}
+var _squares := []  ## [Rect2, RID] of each piece of the ways, for `walk_near`
 
 
 func _init() -> void:
@@ -53,7 +69,6 @@ func _init() -> void:
 	lid = 90.0
 	sky = 130.0
 	circle = Vector3(120, 60, 90)
-	haze = .002
 	eye_reach = 1200.0
 	sea = 0.0
 	measured = false
@@ -133,6 +148,11 @@ func _build() -> void:
 			var way := (line[i + 1] - line[i]).normalized()
 			var p: Vector2 = line[i] + way.orthogonal() * (r[0] - 1.4)
 			car_spots.append(Transform3D(Basis(Vector3.UP, atan2(-way.x, -way.y)), land.on(p)))
+	for p: Vector2 in OUTDOORS:  # last, so that what lies in the houses stays as it was
+		loot_spots.append(land.on(p) + Vector3.UP * .05)
+	lamp = land.on(Vector2(338, -52)) + Vector3.UP * 23.3
+	for r: Array in RADIOS:
+		radio_spots.append([r[0], r[1], land.on(r[2])])
 	for i in 12:
 		var at := Vector2(-11 + (i % 3) * 3, 60 + int(i / 3.0) * 3)
 		var spot := Transform3D(Basis.IDENTITY, land.on(at) + Vector3.UP * .05)
@@ -1029,6 +1049,34 @@ func _navigation() -> void:
 	NavigationServer3D.map_set_cell_size(get_world_3d().navigation_map, .1)  # finer than elsewhere, for the doors
 	for r in (load(WAYS) as Ways).regions():
 		add_child(r)
+		var corners := r.navigation_mesh.get_vertices()
+		if corners.is_empty():
+			continue
+		var box := Rect2(corners[0].x, corners[0].z, 0, 0)
+		for p in corners:
+			box = box.expand(Vector2(p.x, p.z))
+		_squares.append([box, r.get_rid()])
+
+
+## Asking the whole map takes 1.6 ms here, as it looks at every piece of ground there is. So this asks only those squares
+## that can have something nearer than what is found already.
+func walk_near(at: Vector3) -> Vector3:
+	var p := Vector2(at.x, at.z)
+	var order := []
+	for row: Array in _squares:
+		var box: Rect2 = row[0]
+		order.append([p.distance_to(p.clamp(box.position, box.end)), row[1]])
+	order.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	var best := Vector3.ZERO  # what the map answers as well when there is nothing
+	var least := INF
+	for row: Array in order:
+		if row[0] >= least:
+			break
+		var near := NavigationServer3D.region_get_closest_point(row[1], at)
+		if near.distance_to(at) < least:
+			least = near.distance_to(at)
+			best = near
+	return best
 
 
 func _exit_tree() -> void:
@@ -1056,6 +1104,8 @@ func _light() -> void:
 	environment.fog_density = .0007
 	environment.fog_light_color = Color(.68, .75, .82)
 	environment.fog_sky_affect = .05
+	environment.adjustment_saturation = .98
+	_grade(.12, Color(.97, 1.0, 1.02), Color(1.02, 1.0, .96))  # a mild summer day
 	_photo_sky(48, 1.0, .12)
 	(environment.sky.sky_material as ShaderMaterial).set_shader_parameter("sea", 1.0)
 	for m: Array in [] if Materials.simple() else [[Vector2(-292, -14), Vector3(70, 5, 80)], [Vector2(20, 285), Vector3(120, 4, 50)], [Vector2(-30, 150), Vector3(90, 5, 70)], [Vector2(-150, 60), Vector3(110, 5, 70)]]:

@@ -31,7 +31,6 @@ func _init() -> void:
 	water = SURFACE
 	walk_top = 5.0
 	circle = Vector3(29, 23, 19)
-	haze = .004
 	lane = 11.5
 	points = [[Vector3(-15.5, 0, 16.4), 4.8], [Vector3(0, FLOOD, 0), 5.5], [Vector3(15.5, 0, -16.4), 4.8]]
 	pools = [Rect2(-23.5, -11.5, 47, 23), Rect2(-23.5, 11.5, 18.5, 14.5), Rect2(5, -26, 18.5, 14.5)]
@@ -670,7 +669,8 @@ func _light() -> void:
 	sun.light_energy = 1.5
 	environment.fog_light_color = Color(.60, .64, .66)
 	environment.fog_density = .0045
-	environment.adjustment_saturation = 1.0
+	environment.adjustment_saturation = 1.06
+	_grade(.22, Color(.93, 1.02, 1.01), Color(.99, 1.01, .97))  # green and grey, as after rain
 	_photo_sky(32, 1.15, .22, Color(.95, .98, 1.0), Color(.24, .25, .25))
 	for s: float in [1.0, -1.0]:
 		for l: Array in [[-8.0, 2.7, -17.0, Color(1, .82, .58) if s > 0 else Color(.82, .95, 1), 7.5], [-.6, 2.7, -17.0, Color(1, .82, .58) if s > 0 else Color(.82, .95, 1), 6.5],

@@ -40,7 +40,6 @@ func _init() -> void:
 	walk_top = 10.0
 	sky = 60.0
 	circle = Vector3(33, 31, 25)
-	haze = .004
 	light_top = 13.0
 	worn = .6
 	lane = 13.0
@@ -1023,7 +1022,8 @@ func _light() -> void:
 	environment.fog_light_color = Color(.66, .70, .76)
 	environment.fog_density = .0014
 	environment.fog_sky_affect = .1
-	environment.adjustment_saturation = .96
+	environment.adjustment_saturation = 1.0
+	_grade(.26, Color(.95, 1.0, 1.08), Color(1.03, 1.0, .97))  # blue shade on snow in a low sun
 	_photo_sky(17, 1.0, .22, Color.WHITE, Color(.62, .65, .70))
 	_probe(Vector3(0, STATION + 2.4, 1.5), Vector3(28, 5.0, 13), Color(.50, .52, .56), .6)
 	_probe(Vector3(0, UPPER + 2.0, -25.5), Vector3(14, 4.2, 11), Color(.46, .48, .52), .5)

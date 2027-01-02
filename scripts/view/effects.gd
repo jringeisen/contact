@@ -6,6 +6,10 @@ const SOIL := {"grass": Color(.27, .22, .15, .8), "leaves": Color(.25, .19, .13,
 const SHELL_LIFE := 2.5
 const TRAIL_PUFFS := 420
 const TRAIL_LIFE := 1.7
+## For each kind of muzzle flash: the row of the sheet from ahead, how wide that is, the row from the side, how long that is
+## and how wide. The unit is the size that `muzzle_flash` draws it at.
+const FLASHES := {"small": [1, 1.25, 2, 1.5, .8], "rifle": [0, 2.0, 2, 2.2, 1.0], "wide": [1, 1.9, 3, 2.4, 1.9]}
+const FLASH_OF := {"Sidearm": "small", "Machine pistol": "small", "Submachine gun": "small", "Shotgun": "wide", "Sniper rifle": "wide"}  ## by a gun's class; the rest are rifles
 const BLAST_LIFE := 2.1  ## seconds from the bang to the last of the smoke
 
 var marks := HitMarks.new()  ## bullet holes and scorches
@@ -13,6 +17,8 @@ var _ripples: Ripples  ## in a level with water
 var _tracer_mesh := BoxMesh.new()
 var _tracer_mat := StandardMaterial3D.new()
 var _flash_mat := StandardMaterial3D.new()
+var _flash_meshes := {}  ## four of each kind in FLASHES
+var _smoke := {}  ## of guns: one MuzzleSmoke in the sun and one in the shade
 var _blast_mat: StandardMaterial3D
 var _flame_mat: StandardMaterial3D
 var _puffs := {}
@@ -23,10 +29,14 @@ var _shell_mat: Material
 var _lever_mesh := BoxMesh.new()
 var _lever_mat: Material
 var _near_flash: StandardMaterial3D  ## for the player's own gun
-var _spark_mat := Materials.glow(Color(1, .7, .3), 6)
+var _spark_mat := StandardMaterial3D.new()
+var _spark_mesh := BoxMesh.new()
+var _ember_mesh := BoxMesh.new()
+var _dwindle := Curve.new()  ## to nothing
+var _cooling := Gradient.new()  ## the colour of something that glows, as it goes out
 var _quad := QuadMesh.new()
 var _burst_quad := QuadMesh.new()
-var _clod_mesh := BoxMesh.new()
+var _stones: Array[ArrayMesh] = []  ## lumps that a blast throws
 var _loose := []  ## pieces lying about: [body, age, what is seen of it], the oldest first
 var _trail: MultiMeshInstance3D  ## the smoke behind rockets, all in one
 var _trail_puffs := []  ## [where, drift, age, size, a number of its own], one for each instance in turn
@@ -41,13 +51,16 @@ func _ready() -> void:
 	_tracer_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_tracer_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	_flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_flash_mat.albedo_color = Color(3.2, 2.1, 1.0)
-	_flash_mat.albedo_texture = _spot([0, .25, 1], [Color(1, 1, 1, 1), Color(1, .75, .4, .8), Color(1, .4, .1, 0)])
+	_flash_mat.albedo_color = Color(2.3, 1.8, 1.25)
+	_flash_mat.albedo_texture = preload("res://textures/fire/muzzle.png")
 	_flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_flash_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	_flash_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_near_flash = RifleModel.near(_flash_mat)
+	for kind: String in FLASHES:
+		_flash_meshes[kind] = range(4).map(func(i: int) -> ArrayMesh: return _flash_mesh(kind, i))
 	_blast_mat = _flash_mat.duplicate()
+	_blast_mat.albedo_color = Color(3.2, 2.1, 1.0)
 	_blast_mat.albedo_texture = _spot([0, .12, .3, .6, 1], [Color(1, 1, 1, 1), Color(1, .85, .6, .75), Color(1, .6, .25, .28), Color(1, .4, .1, .06), Color(1, .3, .1, 0)])
 	_blast_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	_blast_mat.billboard_keep_scale = true
@@ -56,11 +69,22 @@ func _ready() -> void:
 	_flame_mat.albedo_texture = _spot([0, .08, .2, .4, .65, 1], [Color(1, 1, 1, 1), Color(1, .9, .7, .7), Color(1, .75, .45, .22), Color(1, .6, .3, .06), Color(1, .5, .2, .012), Color(1, .5, .2, 0)])
 	add_child(marks)
 	_burst_quad.center_offset = Vector3(0, .46, 0)
-	_clod_mesh.size = Vector3(.045, .03, .04)
+	_spark_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_spark_mat.vertex_color_use_as_albedo = true
+	_spark_mat.albedo_color = Color(2.3, 2.3, 2.3)
+	_spark_mesh.size = Vector3(.003, .2, .003)
+	_spark_mesh.material = _spark_mat
+	_dwindle.add_point(Vector2(0, 1))
+	_dwindle.add_point(Vector2(1, 0))
+	_cooling.offsets = [0.0, .3, 1.0]
+	_cooling.colors = [Color(1, .86, .62), Color(1, .5, .16), Color(.5, .09, .01)].map(Materials.vertex)
+	_ember_mesh.size = Vector3.ONE * .016
+	_ember_mesh.material = _spark_mat
 	var earth := StandardMaterial3D.new()
-	earth.albedo_color = Color(.13, .11, .09)
+	earth.albedo_color = Color(.38, .32, .26)
 	earth.roughness = 1
-	_clod_mesh.material = earth
+	for i in 3:
+		_stones.append(_stone(i, earth))
 	_shell_mesh.top_radius = .0035
 	_shell_mesh.bottom_radius = .0045
 	_shell_mesh.height = .036
@@ -71,14 +95,17 @@ func _ready() -> void:
 
 
 ## Draws one of everything at a place in view, so that nothing is prepared in a fight.
-func rehearse(at: Vector3, right: Vector3) -> void:
+## `sides` are those whose soldiers are to be dressed in all that can be bought; it is enough to do that once.
+func rehearse(at: Vector3, right: Vector3, sides := []) -> void:
 	var here := Node3D.new()
 	add_child(here)
 	here.global_position = at
-	muzzle_flash(here, true)
-	muzzle_flash(here, false)
-	tracer(at - right * 3, at + right * 3)
-	for kind: String in ["metal", "wood", "dirt", "hard", "body"]:
+	for kind: String in FLASHES:
+		muzzle_flash(here, true, 1.0, 1.0, kind, 60.0)  # until `clear`: a frame takes longer here than a flash lasts
+		muzzle_flash(here, false, 1.0, 1.0, kind, 60.0)
+	smoulder(here, 1.0)
+	tracer(at - right * 3, at + right * 3, 60.0)
+	for kind: String in ["metal", "wood", "dirt", "hard", "body", "plate", "helmet"]:
 		impact(at, Vector3.UP, kind, true, false)
 	marks.rehearse(at)
 	splash(at, 1.0, false)
@@ -93,6 +120,11 @@ func rehearse(at: Vector3, right: Vector3) -> void:
 	here.add_child(cloud)
 	cloud.rehearse(at)
 	here.add_child(RocketModel.new(self))
+	if sides:
+		GearView.rehearse(here, sides)
+		for finish: String in Materials.FINISHES:
+			for near: bool in [true, false]:
+				here.add_child(RifleModel.new(near, "glock", {"finish": finish}))
 	Materials.light(here)
 	for i in 3:
 		trail(at + right * i)
@@ -108,6 +140,7 @@ func clear() -> void:
 	_shells.clear()
 	_loose.clear()
 	_bursts.clear()
+	_smoke.clear()
 	_trail = null
 	_trail_puffs.clear()
 	_trail_next = 0
@@ -127,26 +160,60 @@ func _spot(offsets: Array, colors: Array) -> Texture2D:
 	return t
 
 
-func muzzle_flash(at: Node3D, first_person: bool, scale_by := 1.0, glow := 1.0) -> void:
-	var flash := Node3D.new()
+## A shot from a gun in someone's hands: the flash and a wisp of smoke. `aim` is how far the player looks through the
+## sight: then the flash is smaller and there is next to no smoke, as both would hide what is aimed at.
+func shot(muzzle: Node3D, gun: WeaponStats, first_person: bool, aim := 0.0) -> void:
+	muzzle_flash(muzzle, first_person, 1.0 - .6 * aim, 1.0, FLASH_OF.get(Armory.weapon(gun.id).get("class", ""), "rifle"))
+	smoulder(muzzle, 1.0 - .9 * aim)
+
+
+func smoulder(muzzle: Node3D, strength: float) -> void:
+	var at := muzzle.global_position
+	var sunny := Fire.in_sun(get_world_3d(), at)
+	if not _smoke.has(sunny):
+		_smoke[sunny] = MuzzleSmoke.new(sunny)
+		add_child(_smoke[sunny])
+	(_smoke[sunny] as MuzzleSmoke).puff(muzzle, -muzzle.global_basis.z.normalized(), strength)
+
+
+## `kind` is one of FLASHES, `lasts` in seconds.
+func muzzle_flash(at: Node3D, first_person: bool, scale_by := 1.0, glow := 1.0, kind := "rifle", lasts := .035) -> void:
+	var size := randf_range(.10, .16) * (1.0 if first_person else 1.35) * scale_by  # from ahead it must not cover the head of who fires
+	var flash := Node3D.new()  # not scaled, for the sake of the light
 	at.add_child(flash)
-	flash.rotation.z = randf() * TAU
-	var size := randf_range(.10, .16) * (1.0 if first_person else 2.2) * scale_by
-	var mat := _near_flash if first_person else _flash_mat
-	for i in 3:
-		var m := Parts.add(flash, _quad, mat, Vector3(0, 0, -size * .6 if i < 2 else -.02), Vector3.ZERO, false)
-		m.scale = Vector3(size * 1.7, size * .5, 1) if i < 2 else Vector3(size, size, 1)
-		if i < 2:
-			m.rotation = Vector3(PI / 2 * i, PI / 2, 0)
+	Parts.add(flash, _flash_meshes[kind].pick_random(), _near_flash if first_person else _flash_mat, Vector3.ZERO, Vector3(0, 0, randf() * TAU), false).scale = Vector3.ONE * size
 	var light := OmniLight3D.new()
 	light.light_color = Color(1, .72, .38)
 	light.light_energy = 2.2 * glow
 	light.omni_range = 7
 	flash.add_child(light)
-	get_tree().create_timer(.035).timeout.connect(flash.queue_free)
+	get_tree().create_timer(lasts).timeout.connect(flash.queue_free)
 
 
-func tracer(from: Vector3, to: Vector3) -> void:
+## One picture from ahead and two crossed ones from the side, out of textures/fire/muzzle.png. Its rows are in FLASHES.
+func _flash_mesh(kind: String, which: int) -> ArrayMesh:
+	var f: Array = FLASHES[kind]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var half: float = f[1] / 2
+	_picture(st, [Vector3(-half, half, -.02), Vector3(half, half, -.02), Vector3(half, -half, -.02), Vector3(-half, -half, -.02)], f[0], which)
+	half = f[4] / 2
+	for side: Vector3 in [Vector3.RIGHT, Vector3.UP]:
+		var back := Vector3(0, 0, f[3] * .05)  # the muzzle is a little way into the picture
+		var ahead := Vector3(0, 0, -f[3] * .95)
+		_picture(st, [back + side * half, ahead + side * half, ahead - side * half, back - side * half], f[2], (which + int(side.y)) % 4)
+	return st.commit()
+
+
+## Corners go round from the top left.
+func _picture(st: SurfaceTool, corners: Array, row: int, column: int) -> void:
+	for i: int in [0, 1, 2, 0, 2, 3]:
+		st.set_uv((Vector2(column, row) + [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)][i]) / 4.0)
+		st.add_vertex(corners[i])
+
+
+## `lasts` is in seconds; without it the speed of a bullet decides.
+func tracer(from: Vector3, to: Vector3, lasts := 0.0) -> void:
 	var length := from.distance_to(to)
 	if length < 4.0:
 		return
@@ -161,7 +228,7 @@ func tracer(from: Vector3, to: Vector3) -> void:
 	mi.look_at_from_position(from + dir * streak / 2, to, up)
 	mi.scale = Vector3(1, 1, streak)
 	var tw := create_tween()
-	tw.tween_property(mi, "global_position", to - dir * streak / 2, length / 420.0)
+	tw.tween_property(mi, "global_position", to - dir * streak / 2, lasts if lasts else length / 420.0)
 	tw.tween_callback(mi.queue_free)
 
 
@@ -173,13 +240,14 @@ func impact(point: Vector3, normal: Vector3, kind: String, bullet := true, heard
 		if heard:
 			Sfx.play_at("impact_metal", point, -6, 45)
 		return
-	if kind == "body":
-		_puff(point, normal, Color(.35, .04, .03, .8), 5, .5)
+	if kind in ["body", "plate", "helmet"]:
+		_hit_someone(point, normal, kind)
+		kind = "body"
 	else:
 		var what := marks.hole(point, normal, kind) if bullet else HitMarks.BY_KIND.get(kind, "concrete") as String
 		var look: Array = HitMarks.LOOKS[what]
 		var earth := Sfx.earth(kind, point)
-		_puff(point, normal, SOIL.get(earth, look[3]), 12, .9)
+		_dust_off(point, normal, SOIL.get(earth, look[3]))
 		if not bullet:
 			return
 		match what:
@@ -203,6 +271,28 @@ func impact(point: Vector3, normal: Vector3, kind: String, bullet := true, heard
 		if earth in ["gravel", "sand"]:
 			kind = earth
 		Sfx.play_at("impact_" + (kind if kind in ["body", "metal", "wood", "dirt", "gravel", "sand"] else "dirt" if kind == "snow" else "hard"), point, -9, 32)
+
+
+## Dust that leaves a surface fast, then hangs for a moment. No wider or longer than half a metre and .6 s, as it must not
+## hide anyone.
+func _dust_off(point: Vector3, normal: Vector3, tint: Color) -> void:
+	_puff(point, normal, Color(tint, minf(1.0, tint.a * 1.15)), 7, .42, 6.0, .2, 13)
+	_puff(point, normal, tint, 9, .85, 1.5, .6, 38)
+
+
+## What a bullet does to someone: dust and a little blood from cloth, grey chips from an armor plate, sparks from a helmet.
+func _hit_someone(point: Vector3, normal: Vector3, kind: String) -> void:
+	match kind:
+		"plate":
+			_puff(point, normal, Color(.46, .46, .45, .7), 7, .5, 3.0, .35, 40)
+			_bits(point, normal, Color(.34, .35, .35), 9, Vector3(.020, .006, .014), 4.0, Vector3.ZERO, .5)
+		"helmet":
+			_puff(point, normal, Color(.42, .41, .38, .6), 4, .34, 2.6, .35, 40)
+			_sparks(point, normal, 7, 7.0)
+			_puff(point, normal, Color(.22, .025, .02, .8), 3, .36)
+		_:
+			_puff(point, normal, Color(.44, .40, .33, .55), 5, .5, 2.2, .45, 40)
+			_puff(point, normal, Color(.22, .025, .02, .85), 5, .42, 3.0, .5, 30)
 
 
 ## A bullet that goes through a bush or the top of a tree brings some leaves down.
@@ -468,6 +558,8 @@ func explode(at: Vector3, size := 1.0, ground := true) -> void:
 	if ground:
 		_burst("dust", at - Vector3.UP * .1, wide * 1.05, BLAST_LIFE * .75, Color(.36, .31, .25), .6, 0)  # dirt thrown up
 		_clods(at, size)
+		_ring(at, size)
+	_embers(at, size)
 	_sparks(at + Vector3.UP * .1, Vector3.UP, 26, 16.0)
 	marks.scorch(at, size)
 
@@ -535,28 +627,90 @@ func _burn(delta: float) -> void:
 
 ## Lumps of earth and rubble that fly out of a blast on the ground and fall back.
 func _clods(at: Vector3, size: float) -> void:
+	for stone in _stones:
+		var p := _particles(8, 1.1, Vector3.UP, 62, 4 * size, 11 * size, stone)
+		p.angle_max = 360
+		p.scale_amount_min = .4
+		p.scale_amount_max = 1.7
+		_let_go(p, at + Vector3.UP * .1)
+
+
+## Glowing bits that sail out of a blast and go out as they fall.
+func _embers(at: Vector3, size: float) -> void:
+	var p := _particles(14, 1.15, Vector3.UP, 70, 2.5 * size, 7.5 * size, _ember_mesh)
+	p.gravity = Vector3(0, -6.5, 0)
+	p.damping_min = .5
+	p.damping_max = 2.0
+	p.scale_amount_min = .5
+	p.scale_amount_curve = _dwindle
+	p.color_ramp = _cooling
+	_let_go(p, at + Vector3.UP * .2)
+
+
+## Dust driven outwards along the ground. It stays below the knee and is gone in .3 s, so that it hides nobody.
+func _ring(at: Vector3, size: float) -> void:
+	var p := _particles(20, .3, Vector3.RIGHT, 180, 9 * size, 13 * size, _quad)
+	p.flatness = 1.0
+	p.gravity = Vector3.ZERO
+	p.damping_min = 22 * size
+	p.damping_max = 30 * size
+	p.scale_amount_min = .3
+	p.scale_amount_max = .5
+	p.anim_offset_max = 1.0
+	var tint := Materials.vertex(Color(.42, .37, .30, .5))
+	var fade := Gradient.new()
+	fade.set_color(0, tint)
+	fade.set_color(1, Color(tint, 0))
+	p.color_ramp = fade
+	p.material_override = Fire.puffs(Fire.in_sun(get_world_3d(), at + Vector3.UP * .2), true)
+	_let_go(p, at + Vector3.UP * .12)
+
+
+## A rough stone of eight faces, about 5 cm across.
+func _stone(which: int, mat: Material) -> ArrayMesh:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7 + which
+	var at := []
+	for way: Vector3 in [Vector3.UP, Vector3.RIGHT, Vector3.BACK, Vector3.LEFT, Vector3.FORWARD, Vector3.DOWN]:
+		at.append((way + Vector3(rng.randf_range(-.35, .35), rng.randf_range(-.35, .35), rng.randf_range(-.35, .35))) * rng.randf_range(.016, .032))
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(-1)
+	for i in 4:
+		var a: Vector3 = at[1 + i]
+		var b: Vector3 = at[1 + (i + 1) % 4]
+		for corner: Vector3 in [at[0], a, b, at[5], b, a]:
+			st.add_vertex(corner)
+	st.generate_normals()
+	st.set_material(mat)
+	return st.commit()
+
+
+## Particles that all leave at once, not yet let go. They are in their own space, or they would come out at the middle of the level.
+func _particles(amount: int, life: float, way: Vector3, spread: float, slowest: float, fastest: float, mesh: Mesh) -> CPUParticles3D:
 	var p := CPUParticles3D.new()
 	p.local_coords = true
 	p.one_shot = true
 	p.explosiveness = 1
-	p.amount = 22
-	p.lifetime = 1.1
-	p.direction = Vector3.UP
-	p.spread = 62
-	p.initial_velocity_min = 4 * size
-	p.initial_velocity_max = 11 * size
-	p.angle_max = 360
-	p.scale_amount_min = .4
-	p.scale_amount_max = 1.6
-	p.mesh = _clod_mesh
+	p.amount = amount
+	p.lifetime = life
+	p.direction = way
+	p.spread = spread
+	p.initial_velocity_min = slowest
+	p.initial_velocity_max = fastest
+	p.mesh = mesh
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return p
+
+
+func _let_go(p: CPUParticles3D, at: Vector3) -> void:
 	add_child(p)
-	p.global_position = at + Vector3.UP * .1
+	p.global_position = at
 	p.emitting = true
-	get_tree().create_timer(1.4).timeout.connect(p.queue_free)
+	get_tree().create_timer(p.lifetime + .3).timeout.connect(p.queue_free)
 
 
-func _puff(point: Vector3, normal: Vector3, tint: Color, amount: int, size: float, speed := 2.6, life := .7) -> void:
+func _puff(point: Vector3, normal: Vector3, tint: Color, amount: int, size: float, speed := 2.6, life := .7, spread := -1.0) -> void:
 	var p := CPUParticles3D.new()
 	p.local_coords = true  # otherwise they come out at the middle of the level
 	p.one_shot = true
@@ -567,7 +721,7 @@ func _puff(point: Vector3, normal: Vector3, tint: Color, amount: int, size: floa
 	p.amount = ceili(amount * .6)  # each is a whole little cloud
 	p.lifetime = life
 	p.direction = normal
-	p.spread = 32 if speed < 3 else 75
+	p.spread = spread if spread >= 0.0 else 32.0 if speed < 3 else 75.0
 	p.initial_velocity_min = speed * .23
 	p.initial_velocity_max = speed
 	p.damping_min = 2.5
@@ -632,25 +786,20 @@ func _bits(point: Vector3, normal: Vector3, color: Color, amount: int, size: Vec
 	get_tree().create_timer(life + .35).timeout.connect(p.queue_free)
 
 
+## Streaks that point the way they fly, get shorter and turn from white to orange. A few fall slowly after.
 func _sparks(point: Vector3, normal: Vector3, amount := 9, speed := 8.0) -> void:
-	var p := CPUParticles3D.new()
-	p.local_coords = true  # otherwise they come out at the middle of the level
-	p.one_shot = true
-	p.explosiveness = 1
-	p.amount = amount
-	p.lifetime = .28
-	p.direction = normal
-	p.spread = 55
-	p.initial_velocity_min = 3
-	p.initial_velocity_max = speed
-	var m := BoxMesh.new()
-	m.size = Vector3(.006, .006, .006)
-	m.material = _spark_mat
-	p.mesh = m
-	add_child(p)
-	p.global_position = point + normal * .02
-	p.emitting = true
-	get_tree().create_timer(.6).timeout.connect(p.queue_free)
+	var p := _particles(amount, .28, normal, 55, 3, speed, _spark_mesh)
+	p.particle_flag_align_y = true
+	p.scale_amount_min = .5
+	p.scale_amount_curve = _dwindle
+	p.color_ramp = _cooling
+	_let_go(p, point + normal * .02)
+	var slow := _particles(maxi(2, amount / 4), .6, normal, 65, 1.0, 3.0, _ember_mesh)
+	slow.scale_amount_min = .25
+	slow.scale_amount_max = .5
+	slow.scale_amount_curve = _dwindle
+	slow.color_ramp = _cooling
+	_let_go(slow, point + normal * .02)
 
 
 ## The lever springs off as the grenade leaves the hand.

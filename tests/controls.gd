@@ -480,7 +480,8 @@ func _other_keys(game: Game, p: Soldier) -> void:
 	var kept: Dictionary = file.get_value("settings", "keys")
 	KeyBindings.fill({})
 	KeyBindings.fill(kept)
-	check(KeyBindings.codes("forward") == [KEY_I] and kept.size() == 6, "the changes are saved, and only those")
+	# The six above, and pointing things out, which has lost the middle button and H to two of them.
+	check(KeyBindings.codes("forward") == [KEY_I] and kept.size() == 7 and kept.get("mark") == [], "the changes are saved, and only those")
 	press(menu, "Back")
 	check("Walk forward, climb\nI\n" in _texts(menu), "the settings screen names the new keys")
 	press(menu, "Back")

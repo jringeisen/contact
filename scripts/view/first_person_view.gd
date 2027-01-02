@@ -129,7 +129,7 @@ func setup(s: Soldier, p_input: LocalInput, p_effects: Effects, side: String) ->
 			Sfx.play_ui("pin", -6)
 		elif act == PlayerState.Act.MELEE:
 			Sfx.play_ui("swing", -6)
-		elif act == PlayerState.Act.MINE:
+		elif act in [PlayerState.Act.MINE, PlayerState.Act.TEND]:
 			Sfx.play_ui("switch", -8)
 		elif act == PlayerState.Act.PLATE:
 			Sfx.play_ui("mag_out", -8)
@@ -331,7 +331,7 @@ func _show_shot() -> void:
 	_roll_v += deg_to_rad(Tuning.feedback().camera_roll_deg) * 38.0 * strength * (1.0 if _twist > 0 else -1.0)
 	_shake = minf(1.0, _shake + .05 * strength)
 	if _shown.shows_flash and not _through_scope():
-		effects.muzzle_flash(rifle.muzzle, true)
+		effects.shot(rifle.muzzle, _shown, true, soldier.shown_aim())
 	if rifle.launcher:
 		var way := -rifle.global_basis.z.normalized()
 		effects.launch(rifle.muzzle.global_position, rifle.to_global(Vector3(0, 0, RifleModel.PLACES[rifle.id].heel[1])), way)
@@ -595,7 +595,7 @@ func _ride_down() -> void:
 
 func _pose_gun(delta: float, view: Vector2, speed: float, aim: float) -> void:
 	var st := soldier.state
-	_gun.visible = st.alive and not _through_scope() and not soldier.weapon.unarmed()
+	_gun.visible = st.alive and not st.wounded and not _through_scope() and not soldier.weapon.unarmed()
 	var turn := Vector2(wrapf(view.x - _last_view.x, -PI, PI), view.y - _last_view.y) / maxf(delta, .001)
 	_last_view = view
 	_sway = _sway.lerp(turn.limit_length(6.0) * .011, 1 - exp(-delta * 11))
@@ -646,7 +646,7 @@ func _pose_gun(delta: float, view: Vector2, speed: float, aim: float) -> void:
 		var away := smoothstep(0, Soldier.SWITCH_AT, k) * (1 - smoothstep(Soldier.SWITCH_AT, 1, k))
 		pos += Vector3(.02, -.30, .06) * away
 		rot += Vector3(-.75, .1, .25) * away
-	if act in [PlayerState.Act.PLATE, PlayerState.Act.MINE]:  # the gun drops to one side while the left hand works at the vest or on the ground
+	if act in [PlayerState.Act.PLATE, PlayerState.Act.MINE, PlayerState.Act.TEND]:  # the gun drops to one side while the left hand works at the vest or on the ground
 		var k := since_start / st.action_total
 		var down := smoothstep(0, .22, k) * (1 - smoothstep(.80, 1, k))
 		pos += Vector3(.05, -.20 - .02 * smoothstep(.35, .5, k) * (1 - smoothstep(.5, .65, k)), .05) * down
@@ -714,7 +714,7 @@ func _pose_gun(delta: float, view: Vector2, speed: float, aim: float) -> void:
 		var gone := knob.rotated(Vector3.BACK, rifle.bolt.rotation.z) - knob + Vector3(0, 0, rifle.bolt.position.z)
 		_right_hand.take(HandModel.between(rifle.right_hold, HandModel.moved(rifle.work_hold, gone), grasp))
 	# Reloads and blows can stop at any point; the hands then travel back rather than jump.
-	var doing := [act in [PlayerState.Act.SWITCH, PlayerState.Act.MELEE, PlayerState.Act.PLATE, PlayerState.Act.MINE], st.reloading()]
+	var doing := [act in [PlayerState.Act.SWITCH, PlayerState.Act.MELEE, PlayerState.Act.PLATE, PlayerState.Act.MINE, PlayerState.Act.TEND], st.reloading()]
 	var again := st.reloading() and st.reload_left > _reload_left + .05
 	_reload_left = st.reload_left
 	if _last_pose and (doing != _doing or again) and not _fresh:

@@ -35,7 +35,6 @@ func _init() -> void:
 	lid = 26.0
 	walk_top = 5.6
 	circle = Vector3(36, 27, 24)
-	haze = .012
 	lane = 8.0
 	step_reach = 13.0
 	# Round the foot of each deck crane, and between the engines.
@@ -600,7 +599,8 @@ func _light() -> void:
 	environment.fog_light_color = Color(.15, .18, .21)
 	environment.fog_density = .011
 	environment.fog_sky_affect = .55
-	environment.adjustment_saturation = .88
+	environment.adjustment_saturation = .92
+	_grade(.30, Color(.92, 1.02, 1.05), Color(.99, 1.0, .99))  # cold steel
 	_photo_sky(40, .62, .30, Color(.70, .80, .90), Color(.03, .04, .045))
 	# Floodlights: on the cranes, and on the front of the deckhouse.
 	for s: float in [-1.0, 1.0]:

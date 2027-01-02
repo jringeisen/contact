@@ -1,6 +1,6 @@
 extends Node3D
 ## Still pictures of Closing Ground, saved to the folder given after `--`, then any of: fly fall chute ground
-## loot car edge watch map end. Needs a display: xvfb-run godot --path . --fixed-fps 60 res://tests/royale_shots.tscn -- <folder> car
+## loot outdoors marks wounded radio powers car edge watch map end. Needs a display: xvfb-run godot --path . --fixed-fps 60 res://tests/royale_shots.tscn -- <folder> car
 
 class Still extends RefCounted:
 	var c := PlayerCommand.new()
@@ -14,6 +14,14 @@ class Still extends RefCounted:
 	func hurt_from(_a: Vector3) -> void:
 		pass
 
+## Holds the key that helps someone up.
+class Helper extends Still:
+	func command(_d: float) -> PlayerCommand:
+		var now := PlayerCommand.new()
+		now.help = true
+		now.pitch = -.5
+		return now
+
 var game: Game
 var out := ""
 var cam := Camera3D.new()
@@ -24,6 +32,9 @@ var brains := {}
 func frames(n: int) -> void:
 	for i in n:
 		RenderingServer.render_loop_enabled = i >= n - 5
+		if get_tree().paused:  # the window has lost the focus
+			get_tree().paused = false
+			game.menu.hide()
 		await get_tree().process_frame
 
 
@@ -87,6 +98,151 @@ func _ready() -> void:
 			m.brains[s] = brains[s]
 	await frames(20)
 	await pictures(only)
+	if "wounded" in only:
+		for s in m.soldiers:
+			s.state.move = PlayerState.Move.NORMAL
+			on_ground(s, Vector3(200 + s.state.id * 3, 0, 60))
+			s.hold(0, WeaponStats.from_table("m4"), 30, 90)
+		var mate := m.soldiers[1]
+		var foe := m.soldiers[4]
+		on_ground(p, Vector3(-60.3, 0, 26.4), 0.0)
+		on_ground(mate, Vector3(-59.3, 0, 20.4), 0.6)
+		on_ground(m.soldiers[2], Vector3(-64, 0, 18), 2.0)
+		await frames(40)
+		m.apply_damage(mate, foe, 500, false)
+		await frames(60)
+		await save("wounded_mate")
+		look(mate.global_position + Vector3(3.2, 1.6, 2.4), mate.global_position + Vector3.UP * .3)
+		await frames(6)
+		await save("wounded_seen")
+		own()
+		on_ground(p, mate.global_position + Vector3(.3, 0, 1.5), 0.0)
+		game.input.pitch = -.5
+		await frames(20)
+		await save("wounded_prompt")
+		var c := PlayerCommand.new()
+		c.help = true
+		c.pitch = -.5
+		p.state.action = PlayerState.Act.TEND
+		p.state.action_total = 4.0
+		p.state.action_left = 1.8
+		m.brains[p] = Helper.new()
+		await frames(12)
+		await save("wounded_help")
+		look(mate.global_position + Vector3(3.2, 1.6, 1.4), mate.global_position + Vector3.UP * .5)
+		await frames(6)
+		await save("wounded_help_seen")
+		own()
+		p.stop_tending()
+		m.brains[p] = game.input
+		mate.get_up(30)
+		m.apply_damage(p, foe, 500, false)
+		var friend := m.soldiers[2]  # seen kneeling beside us
+		on_ground(friend, p.global_position + Vector3(-.5, 0, -1.3), PI)
+		m.brains[friend] = Helper.new()
+		await frames(70)
+		get_tree().paused = false
+		game.menu.hide()
+		await save("wounded_own")
+	if "radio" in only:
+		for s in m.soldiers:
+			s.state.move = PlayerState.Move.NORMAL
+			on_ground(s, Vector3(200 + s.state.id * 3, 0, 60))
+			s.hold(0, WeaponStats.from_table("m4"), 30, 90)
+		m.tick = int(r.off_land * 60) + 600
+		for i in r.radios.size():
+			var at := r.radios[i].at
+			var eye := at
+			for k in 12:  # from wherever it can be seen
+				eye = at + Vector3.FORWARD.rotated(Vector3.UP, k * .5236) * 5.0 + Vector3.UP * 1.9
+				if m.clear(eye, at + Vector3.UP * .8) and game.level.floor_at(eye) < eye.y - 1.0:
+					break
+			look(eye, at + Vector3.UP * .7)
+			await frames(25)
+			await save("radio_%d_%s" % [i, r.radios[i].kind])
+		own()
+		var mate := m.soldiers[1]
+		var foe := m.soldiers[4]
+		on_ground(p, Vector3(-60.3, 0, 26.4), 0.0)
+		on_ground(mate, Vector3(-59.3, 0, 22.4), 0.6)
+		on_ground(m.soldiers[2], Vector3(-64, 0, 18), 2.0)
+		await frames(20)
+		m.apply_damage(mate, foe, 500, false)
+		r.downs[mate].tick -= 60
+		m.apply_damage(mate, foe, 500, false)
+		await frames(90)
+		await save("radio_tag")
+		var at := r.radios[0].at
+		r.tags[1] = p
+		for id: int in r.loot.keys():
+			if r.loot[id].kind == "tag":
+				r.drop_out(id)
+		on_ground(p, at + Vector3(0, 0, 1.6), 0.0)
+		game.input.pitch = -.35
+		await frames(20)
+		await save("radio_prompt")
+		r._call(r.radios[0], p)
+		await frames(20)
+		await save("radio_called")
+		m.tick = int(r.back_at(r.on_air[0])) - 20
+		game.input.pitch = 1.1
+		await frames(70)
+		await save("radio_back")
+		var over: Vector3 = r.returner(r.on_air[0], m.tick).origin
+		look(over + Vector3(22, -9, 26), over, 50)
+		await frames(3)
+		await save("radio_helicopter")
+		own()
+	if "powers" in only:
+		for s in m.soldiers:
+			s.state.move = PlayerState.Move.NORMAL
+			on_ground(s, Vector3(-95 + s.state.id * 4, 0, -110))
+			s.hold(0, WeaponStats.from_table("m4"), 30, 90)
+		m.tick = int(r.off_land * 60) + 600
+		var of := func(kind: String) -> Royale.Radio: return r.radios.filter(func(o: Royale.Radio) -> bool: return o.kind == kind)[0]
+		on_ground(p, of.call("sweep").at + Vector3(0, 0, 1.5), PI)
+		await frames(20)
+		await save("powers_prompt")
+		r._call(of.call("sweep"), p)
+		await frames(100)
+		await save("powers_sweep")
+		on_ground(p, of.call("supply").at + Vector3(0, 0, 1.5))
+		r._call(of.call("supply"), p)
+		var c := r.on_air[-1]
+		m.tick = int(r.supply_down(c)) - 500
+		game.input.yaw = atan2(p.global_position.x - c.over.x, p.global_position.z - c.over.z)
+		game.input.pitch = .15
+		await frames(20)
+		await save("powers_supply")
+		var eye := c.over
+		for k in 24:  # from where no tree is in the way
+			eye = c.over + Vector3.FORWARD.rotated(Vector3.UP, k * .262) * 34.0
+			eye.y = game.level.floor_at(eye) + 2.0
+			if m.clear(eye, r.supply_at(c, m.tick)):
+				break
+		look(eye, r.supply_at(c, m.tick), 50)
+		await frames(6)
+		await save("powers_falls")
+		await frames(60)
+		await save("powers_falls_later")
+		m.tick = int(r.supply_down(c)) + 2
+		look(c.over + Vector3(4, 2.2, 3), c.over + Vector3.UP * .4)
+		await frames(90)
+		await save("powers_crate")
+		own()
+		on_ground(p, of.call("lamp").at + Vector3(0, 0, 1.5))
+		r._call(of.call("lamp"), p)
+		await frames(20)
+		game.input.map_open = true
+		await frames(6)
+		await save("powers_map")
+		game.input.map_open = false
+		for k in 3:
+			look([Vector3(250, 30, -10), Vector3(300, 14, 10), Vector3(262, 24, -90)][k], game.level.lamp, 60)
+			await frames(40)
+			await frames(8)
+			await save("powers_lamp%d" % k)
+		own()
 	if "fly" in only:
 		m.tick = int(r.over_land * 60.0) - 240
 		game.input.pitch = -.28
@@ -208,6 +364,46 @@ func _ready() -> void:
 		await frames(2)
 		await save("loot_things")
 		own()
+	if "outdoors" in only:  # a gun lying in the grass of the woods and at the quarry
+		for l: Royale.Loot in r.loot.values():
+			var i := GannetIsland.OUTDOORS.find(Vector2(l.at.x, l.at.z))
+			if l.kind == "gun" and (i in [0, 1, 2, 3, 4, 5] or i in range(22, 30)):
+				on_ground(p, l.at + Vector3(0, 0, 7))
+				game.input.pitch = -.15
+				await frames(30)
+				await save("outdoors_%d_q%d" % [i, Settings.quality])
+	if "marks" in only:  # what the squad points out, and two spare plates
+		on_ground(p, town)
+		for i in range(1, 3):
+			on_ground(m.soldiers[i], town + Vector3(i * 3.0 - 4.5, 0, -7), PI)
+		m.soldiers[1].state.health = 40.0
+		p.hold(0, WeaponStats.from_table("m4"), 30, 60)
+		p.state.armor = 100.0
+		p.state.plates = 2
+		var thing: Royale.Loot = r.near(town, 9.0)[0]
+		var all := [[p, "place", town + Vector3(-9, 0, -26), -1], [m.soldiers[1], "enemy", town + Vector3(5, 1, -18), -1], [m.soldiers[2], "thing", thing.at, thing.id]]
+		for one: Array in all:
+			var k := Royale.Mark.new()
+			k.by = one[0]
+			k.kind = one[1]
+			k.at = one[2]
+			if k.kind == "place":
+				k.at.y = game.level.floor_at(k.at)
+			k.loot = one[3]
+			k.ends = m.tick + 480
+			r.point_out(k)
+		await frames(20)
+		await save("marks_own")
+		game.input.yaw += PI
+		await frames(6)
+		await save("marks_behind")
+		game.input.yaw -= PI
+		game.input.map_open = true
+		await frames(6)
+		await save("marks_map")
+		game.input.map_open = false
+		p.hold(0, WeaponStats.from_table("m4"), 30, 60)
+		p.state.plates = 0
 	if "car" in only:
 		var c: Car = r.cars[0]
 		for other in r.cars:
