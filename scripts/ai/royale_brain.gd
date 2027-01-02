@@ -444,6 +444,14 @@ func _spares(s: Soldier) -> bool:
 	return not s.state.is_bot and s.weapon.unarmed() and game.tick < maxf(_royale.off_land * Royale.TICKS, s.born) + CALM * Royale.TICKS and s.global_position.distance_to(me.global_position) > 10.0
 
 
+## Not through a truck either, as it hides people from people, other than the one that either of them is in.
+func can_see(s: Soldier) -> bool:
+	for at: Vector3 in [s.eye(), s.heart(.55)]:
+		if game.sees(me.eye(), at) and not _royale.behind_car(me, s, at):
+			return true
+	return false
+
+
 ## The first person in the squad who is alive, or null.
 func _person() -> Soldier:
 	for s in game.soldiers:
@@ -573,7 +581,8 @@ func _ride_along(delta: float) -> PlayerCommand:
 	_lost_for = 0.0 if _visible else _lost_for + delta
 	_beat += delta
 	var car := _royale.cars[me.state.car - 1]
-	if _visible and not me.weapon.unarmed():
+	# Not at someone so close below that the own roof is in the way.
+	if _visible and not me.weapon.unarmed() and car.meet(me.eye(), me.eye().direction_to(_target.heart())) > me.eye().distance_to(_target.heart()):
 		_shoot(c, delta)
 		c.melee = false
 	else:

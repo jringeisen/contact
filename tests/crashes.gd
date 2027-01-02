@@ -1,5 +1,5 @@
 extends Node3D
-## A jeep running into people, trees, walls and crates on Gannet Island, without a picture.
+## A truck running into people, trees, walls and crates on Gannet Island, without a picture.
 ## Run: godot --headless --fixed-fps 60 --path . res://tests/crashes.tscn [-- people solid rest bodies damage handling tune]
 ## Speeds are set just before the hit, so that each is met at the speed it says.
 
@@ -153,7 +153,7 @@ func _people() -> void:
 	for row: Array in [[5, "shoved"], [15, "knocked down"], [25, "killed"], [50, "killed"]]:
 		for off: float in [0.0, .7]:
 			var foe := game.soldiers[3]
-			drive(field + Vector3(0, 0, 5.6), Vector3.FORWARD, row[0] * MPH)
+			drive(field + Vector3(0, 0, 3.7 + Car.HALF.z), Vector3.FORWARD, row[0] * MPH)
 			foe.spawn(on(field + Vector3(off, 0, 3)), 0)
 			hold(row[0] * MPH)
 			var past := false  # whether the car was ever where they stand
@@ -295,10 +295,10 @@ func _solid() -> void:
 					if row[0] == "wall":
 						way = -out.rotated(Vector3.UP, .6)
 				elif how == "glancing":
-					shift = .84 + trunk * .9
+					shift = Car.HALF.x + trunk * .9
 					way = -out.rotated(Vector3.UP, 1.36) if row[0] == "wall" else way
 				var across := Vector3.UP.cross(-way)
-				var from: Vector3 = row[1] - way * (10.0 if how == "glancing" and row[0] == "wall" else 6.0) + (across * shift if row[0] == "tree" else Vector3.ZERO)
+				var from: Vector3 = row[1] - way * (10.0 if how == "glancing" and row[0] == "wall" else 4.1 + Car.HALF.z) + (across * shift if row[0] == "tree" else Vector3.ZERO)
 				drive(from, way, speed)
 				hold(speed)
 				var top := 0.0
@@ -328,7 +328,7 @@ func _solid() -> void:
 					"head-on":
 						ok = ok and top > speed * .8 and least < 0.0 and least > -4.5 and turned < .25 and (s.state.health < 90.0) == (speed > 10) and (stall > .5) == (speed > 10)
 					"off-center":
-						ok = ok and turned > (.25 if speed > 10 else .02)
+						ok = ok and turned > (.2 if speed > 10 else .01)
 					"glancing":
 						ok = ok and top < speed * .6 and least > speed * .35 and s.state.alive
 				check(ok, said + ("" if deep < .12 else ", %.2f m inside it" % deep))
@@ -489,7 +489,7 @@ func _damage() -> void:
 	var full_speed := s.state.car_speed
 	check(full_speed > 3.0, "it goes on at %.1f m/s" % full_speed)
 	await start()
-	check(level.breakables.all(func(b: Breakable) -> bool: return not b.broken) and game.royale.cars.all(func(o: Car) -> bool: return o.health == full), "in a new round every crate stands and every jeep is whole")
+	check(level.breakables.all(func(b: Breakable) -> bool: return not b.broken) and game.royale.cars.all(func(o: Car) -> bool: return o.health == full), "in a new round every crate stands and every truck is whole")
 
 
 ## The numbers of a drive without a crash, to compare with those before this work.

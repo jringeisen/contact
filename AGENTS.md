@@ -136,7 +136,7 @@ the output. For a new test, copy the form of `tests/rules.gd`, and point `Profil
 | Keys, menus | `controls`, `fits` |
 | Shop, ranks, operations | `shop`, `ranks`, `operation`, `tools`, `specialties`, `operation_game` |
 | Rewards, launcher, points, live range | `streaks`, `rockets`, `points`, `range` |
-| Closing Ground, the island, jeeps | `royale`, `royale_game`, `island`, `crashes` |
+| Closing Ground, the island, trucks | `royale`, `royale_game`, `island`, `crashes` |
 | One level's own workings | `train`, `storm`, `water`, `cars`, `silo`, `climb`, `levels` |
 | Looks and frame rate | `bench`, `pace`, `big_screen` (screen), and pictures from `shots` or `look` |
 | Sound, soldiers' movement | `sounds`, `feedback`, `strides`, `falls` |

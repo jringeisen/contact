@@ -497,7 +497,7 @@ func _go_along(delta: float) -> bool:
 		var c: Car = soldier.game.royale.cars[st.car - 1]
 		var at := c.shown().origin
 		wide = 1.0 + clampf(c.speed() / 23.0, 0, 1) * .12
-		_follow_from(at + Vector3.UP * 1.45, 6.0, .85, delta)
+		_follow_from(at + Vector3.UP * 1.9, 7.6, .85, delta)
 		camera.position = Vector3(sin(_time * 39 + 1), sin(_time * 47), 0) * (.02 * _shake + .0012 * c.speed() / 23.0)
 		_show_jolt(delta)
 	else:
@@ -577,7 +577,7 @@ func _watch(delta: float) -> void:
 	camera.rotation = Vector3.ZERO
 	var car := watched.state.in_car()
 	var falling := watched.state.flying()
-	_follow_from(RoyaleView.shown_feet(watched) + Vector3.UP * (1.0 if car or falling else watched.eye_height() - .15), 5.5 if car else 6.0 if falling else 2.6, .7, delta)
+	_follow_from(RoyaleView.shown_feet(watched) + Vector3.UP * (2.0 - Car.SEATS[watched.state.seat].y if car else 1.0 if falling else watched.eye_height() - .15), 7.4 if car else 6.0 if falling else 2.6, .7, delta)
 	camera.fov = rad_to_deg(2 * atan(tan(deg_to_rad(Settings.fov) / 2) * 9.0 / 16.0))
 
 

@@ -2,7 +2,7 @@ class_name CrashTuning
 extends Resource
 ## Every number about vehicles hitting things. Open data/crash.tres in the inspector to change them.
 ## `Tuning.crash()` hands out the ones in use; when playing together, everyone uses the host's. Speeds are
-## in metres a second: 1 m/s is 2.24 mph, and the jeep's top speed is 23 m/s (51 mph).
+## in metres a second: 1 m/s is 2.24 mph, and the truck's top speed is 23 m/s (51 mph).
 
 @export_group("How hard a hit is")
 ## Speed into the surface below which touching something is not a crash at all.
@@ -15,9 +15,9 @@ extends Resource
 @export_range(0, 3, .05) var cooldown := .5
 
 @export_group("People")
-## Speed of the jeep, in m/s, at which someone is knocked down rather than shoved. 1 m/s is 2.2 mph.
+## Speed of the truck, in m/s, at which someone is knocked down rather than shoved. 1 m/s is 2.2 mph.
 @export_range(1, 20, .1) var person_medium := 4.0
-## Speed at which they are killed. Off the road a jeep does 15.6 at most, and it needs 5 m to get to 9.
+## Speed at which they are killed. Off the road a truck does 15.6 at most, and it needs 5 m to get to 9.
 @export_range(2, 30, .1) var person_heavy := 9.0
 ## Speed at which someone lying down, also after a blow, is killed by the wheels.
 @export_range(.5, 20, .1) var run_over := 2.0
@@ -28,15 +28,15 @@ extends Resource
 @export_range(0, 200, 1) var knock_damage_most := 75.0
 ## Seconds until someone knocked down can move again.
 @export_range(.2, 5, .1) var knock_time := 1.5
-## Share of the jeep's speed that a person knocked down takes on.
+## Share of the truck's speed that a person knocked down takes on.
 @export_range(0, 1.5, .05) var knock_push := 1.05
-## Share of its speed the jeep loses for each person hit hard.
+## Share of its speed the truck loses for each person hit hard.
 @export_range(0, .5, .01) var person_slows := .07
-## Damage to the jeep for each m/s, where they hit it.
+## Damage to the truck for each m/s, where they hit it.
 @export_range(0, 5, .1) var person_dents := .7
 
 @export_group("Bodies")
-## Share of the jeep's speed that a body takes on where it was struck.
+## Share of the truck's speed that a body takes on where it was struck.
 @export_range(0, 2, .05) var body_push := 1.12
 ## Upwards, as a share of the same.
 @export_range(0, 1, .02) var body_lift := .16
@@ -48,9 +48,9 @@ extends Resource
 @export_group("Crash")
 ## Share of the speed into a wall that comes back.
 @export_range(0, .8, .01) var bounce := .16
-## Grip along a surface: more loses more speed when scraping and turns the jeep more.
+## Grip along a surface: more loses more speed when scraping and turns the truck more.
 @export_range(0, 1.5, .01) var scrape_grip := .30
-## How easily a crash off the middle spins the jeep. 0 is not at all.
+## How easily a crash off the middle spins the truck. 0 is not at all.
 @export_range(0, 3, .05) var spin := 1.0
 ## The fastest it spins, radians a second.
 @export_range(0, 12, .1) var most_spin := 4.5
@@ -63,15 +63,15 @@ extends Resource
 @export_range(0, 5, .05) var stall_heavy := 1.2
 ## Speed at which crates and stalls break; slower, they are as solid as a wall.
 @export_range(0, 20, .1) var break_speed := 3.0
-## Share of its speed the jeep loses breaking one.
+## Share of its speed the truck loses breaking one.
 @export_range(0, 1, .01) var break_slows := .12
 ## What the people in it lose for each m/s of a crash beyond `medium`.
 @export_range(0, 20, .1) var occupant_damage := 2.6
 ## The nose goes down and the tail up by this many radians at top speed.
 @export_range(0, .5, .01) var nose_dip := .13
 
-@export_group("Damage to the jeep")
-## For each m/s into something solid beyond `least`. The jeep has `car_health` in data/tuning.json.
+@export_group("Damage to the truck")
+## For each m/s into something solid beyond `least`. The truck has `car_health` in data/tuning.json.
 @export_range(0, 60, .5) var wall_damage := 14.0
 ## On top of that for each m/s beyond `heavy`.
 @export_range(0, 60, .5) var heavy_damage := 9.0
@@ -88,9 +88,9 @@ extends Resource
 @export_range(0, 1, .01) var failing_power := .5
 ## How far it pulls to the worse side when failing, as a share of full steering.
 @export_range(0, 1, .01) var pull := .22
-## What a jeep with a dead engine still takes from bullets and blasts before it blows up.
+## What a truck with a dead engine still takes from bullets and blasts before it blows up.
 @export_range(0, 600, 5) var dead_hull := 150.0
-## Seconds after which a dead or burnt-out jeep stands whole again where it began. 0: only in the next round.
+## Seconds after which a dead or burnt-out truck stands whole again where it began. 0: only in the next round.
 @export_range(0, 600, 5) var back_after := 0.0
 
 @export_group("Feel")

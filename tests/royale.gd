@@ -1030,7 +1030,7 @@ func _cars() -> void:
 		game.brains[gunner].c.yaw = atan2(-to.x, -to.z)
 		game.brains[gunner].c.pitch = atan2(to.y, Vector2(to.x, to.z).length())
 	var full := c.health
-	aim.call(c.place().origin + Vector3.UP * .5)
+	aim.call(c.place().origin + Vector3.UP * .9)
 	game.brains[gunner].c.fire = true
 	await ticks(40)
 	check(c.health < full and s.state.health == 100.0, "bullets into its side hurt the car, not the driver %s" % [[full, c.health, s.state.health, gunner.state.ammo, gunner.global_position, c.place().origin]])
@@ -1041,16 +1041,77 @@ func _cars() -> void:
 	var was := s.state.health
 	game.brains[gunner].c.fire = true
 	await ticks(40)
-	check(s.state.health < was or s.state.wounded or not s.state.alive, "the driver can be hit over it %s" % [[s.heart(.8), s.global_position, gunner.eye(), gunner.state.ammo, s.feet()]])
+	check(s.state.health == was, "nor do those at the driver's head")
 	game.brains[gunner].c.fire = false
-	if s.state.wounded or not s.state.alive:
-		if s.state.alive:
-			finish(s, gunner)  # or F would help them up, not open the door
-		s = game.soldiers[1]
-		s.spawn(c.place() * Vector3(-2.0, .3, 0), 0)
-		await ticks(8)
-		game.brains[s].c.use = true
-		await ticks(3)
+	c.health = full
+	mate.spawn(c.place() * Vector3(2.0, .3, 0), 0)
+	await ticks(60)
+	game.brains[mate].c.use = true
+	await ticks(3)
+	check(mate.state.move == PlayerState.Move.SEAT and mate.eye().y > c.place().origin.y + Car.MIDDLE + Car.HALF.y + .3, "a guest looks out over the roof")
+	was = mate.state.health
+	game.explode(c.place() * Vector3(-Car.HALF.x - 1.0, .3, 0), gunner)
+	check(s.state.health == 100.0 and c.health < full, "a grenade beside it hurts the car, not the driver")
+	c.health = full
+	var aboard := func() -> void:
+		if not mate.state.in_car():
+			if mate.state.alive:
+				finish(mate, gunner)
+			mate.spawn(c.place() * Vector3(2.0, .3, 0), 0)
+			await ticks(8)
+			game.brains[mate].c.use = true
+			await ticks(3)
+	await aboard.call()
+	was = mate.state.health
+	aim.call(mate.heart(.35))
+	game.brains[gunner].c.fire = true
+	await ticks(30)
+	check(mate.state.in_car() and mate.state.health == was, "nor does a shot at a guest's legs, behind the armour")
+	game.brains[gunner].c.fire = false
+	await ticks(60)
+	aim.call(mate.heart(.85))
+	await ticks(5)
+	game.brains[gunner].c.fire = true
+	await ticks(40)
+	check(mate.state.health < was or mate.state.wounded or not mate.state.alive, "but the chest over the roof can be hit %s" % [[was, mate.state.health]])
+	game.brains[gunner].c.fire = false
+	c.health = full
+	await aboard.call()
+	# Bots must not see through it, as people cannot.
+	var behind := foe if foe.state.alive else game.soldiers[4]
+	var level_at := func(at: Vector3) -> Vector3: return Vector3(at.x, level.floor_at(at) + .05, at.z)
+	behind.spawn(level_at.call(c.place() * Vector3(-Car.HALF.x - .8, .3, .6)), 0)
+	gunner.spawn(level_at.call(c.place() * Vector3(7, .3, .6)), 0)
+	await ticks(3)
+	var eyes := RoyaleBrain.new(gunner, game, .5)
+	check(game.sees(gunner.eye(), behind.eye()) and not eyes.can_see(behind), "a bot does not see someone behind a truck")
+	var told := []
+	r.marked.connect(func(m: Royale.Mark) -> void: told.append(m.kind))
+	aim.call(behind.heart(.6))
+	game.brains[gunner].c.mark = true
+	await ticks(3)
+	check(told.is_empty(), "nor can it point them out there %s" % [told])
+	check(mate.state.in_car() and eyes.can_see(mate), "but sees who stands in its hatch")
+	behind.spawn(level_at.call(c.place() * Vector3(7, .3, -4)), 0)
+	await ticks(3)
+	check(eyes.can_see(behind), "and who stands beside it")
+	aim.call(behind.heart(.6))
+	await ticks(65)
+	game.brains[gunner].c.mark = true
+	await ticks(3)
+	check(told == ["enemy"], "whom it can point out %s" % [told])
+	# Down at the own hood, which is in the way.
+	mate.hold(0, WeaponStats.from_table("m249"), 100, 100)
+	var low := foe if foe.state.alive else game.soldiers[4]
+	low.spawn(c.place() * Vector3(0, .1, -Car.HALF.z - .6), 0)
+	await ticks(60)
+	var to := low.heart(.3) - mate.eye()
+	game.brains[mate].c.yaw = atan2(-to.x, -to.z)
+	game.brains[mate].c.pitch = atan2(to.y, Vector2(to.x, to.z).length())
+	game.brains[mate].c.fire = true
+	await ticks(40)
+	check(mate.state.ammo < 100 and low.state.health == 100.0 and c.health == full, "a guest cannot shoot through the own truck, nor hurt it %s" % [[mate.state.ammo, low.state.health, c.health]])
+	game.brains[mate].c.fire = false
 	deaths.clear()
 	game.hurt_car(c, 5000, gunner)
 	check(c.gone and deaths.size() >= 1 and deaths[0][2] == "car_blast" and deaths[0][1] == gunner, "one shot to pieces takes its people with it")

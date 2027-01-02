@@ -32,8 +32,10 @@ var brains := {}
 func frames(n: int) -> void:
 	for i in n:
 		RenderingServer.render_loop_enabled = i >= n - 5
-		if get_tree().paused:  # the window has lost the focus
+		if game.paused or get_tree().paused:  # another window came in front; without taking the mouse back
+			game.paused = false
 			get_tree().paused = false
+			game.input.enabled = true
 			game.menu.hide()
 		await get_tree().process_frame
 
@@ -410,12 +412,12 @@ func _ready() -> void:
 			if absf(game.level.floor_at(other.at) - other.at.y) < .3 and game.level.on_road(other.at):
 				c = other
 		var h := c.place()
-		look(h * Vector3(-3.4, 1.9, -4.2), h * Vector3(0, .8, 0), 45)
+		look(h * Vector3(-4.4, 2.3, -5.6), h * Vector3(0, 1.1, 0), 45)
 		await frames(3)
 		await save("car_empty")
-		look(h * Vector3(3.2, 2.2, 3.8), h * Vector3(0, .8, 0), 45)
+		look(h * Vector3(4.4, 2.8, 5.2), h * Vector3(0, 1.1, 0), 45)
 		await save("car_back")
-		on_ground(p, h * Vector3(-1.9, 0, 0))
+		on_ground(p, h * Vector3(-2.6, 0, 0))
 		await frames(3)
 		own()
 		game.input.yaw = h.basis.get_euler().y - PI / 2
@@ -434,15 +436,26 @@ func _ready() -> void:
 		await frames(80)
 		await save("car_drive")
 		h = c.shown()
-		look(h * Vector3(-2.7, 1.9, -3.0), h * Vector3(0, .95, .3), 45)
+		look(h * Vector3(-3.4, 3.2, -3.6), h * Vector3(0, 1.9, .5), 45)
 		await save("car_people")
-		look(h * Vector3(-1.9, 1.6, .2), h * Vector3(-.3, 1.0, .1), 60)
-		await save("car_driver")
+		look(h * Vector3(0, 4.2, 2.6), h * Vector3(0, 1.8, .4), 50)
+		await save("car_hatch")
 		go = go.duplicate()
 		go.pressed = false
 		Input.parse_input_event(go)
 		own()
 		await frames(150)
+		c.leave(p)
+		c.leave(mates[0])
+		c.enter(mates[0])  # and now the other way round
+		c.enter(p)
+		p.hold(0, WeaponStats.from_table("ak47"), 30, 60)
+		await frames(40)
+		for turn: float in [0.0, 2.4]:
+			game.input.yaw = c.place().basis.get_euler().y + turn
+			game.input.pitch = -.12
+			await frames(20)
+			await save("car_guest%d" % int(turn))
 		c.leave(p)
 		on_ground(p, c.place() * Vector3(-7, 0, 3))
 		for s: Soldier in mates:
@@ -450,7 +463,7 @@ func _ready() -> void:
 		c.hurt(9999, m.soldiers[-1])
 		await frames(90)
 		h = c.place()
-		look(h * Vector3(-4, 2.2, -5), h * Vector3(0, 1.0, 0))
+		look(h * Vector3(-4.8, 2.8, -6), h * Vector3(0, 1.2, 0))
 		await save("car_wreck")
 		own()
 		on_ground(p, town)

@@ -1,9 +1,9 @@
 """Makes the vehicles of Closing Ground in models/vehicles/ from two downloaded models (see CREDITS.md):
-jeep: "Willys Jeep US Army" by SpatialNeglect, slimmed down, without its machine gun, its many pictures packed into two,
+tiger: "Tiger Russian Military Vehicle" by Gerhald, slimmed down, its roof hatch open,
 and cut into the parts that a crash can bend or tear off.
 transport: "Blackhawk helicopter" by Tankboi2468, both doors slid open, and painted here, as it comes without pictures.
 Each part is a mesh with its own origin; lengths are metres, pointing along -z. Where things are on them is printed.
-Run: NODE_MODULES=<folder with meshoptimizer> python3 tools/make_vehicles.py <jeep.glb> [helicopter.glb]
+Run: NODE_MODULES=<folder with meshoptimizer> python3 tools/make_vehicles.py <tiger.glb> [helicopter.glb]
 (needs numpy, scipy and Pillow), then: godot --headless --import"""
 import io
 import json
@@ -15,6 +15,7 @@ import tempfile
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from scipy.ndimage import distance_transform_edt, uniform_filter
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
@@ -77,15 +78,16 @@ def only(part, keep):
     return [part[0][u], part[1][u], part[2][u], J.reshape(-1, 3)]
 
 
-def thin(jobs):
-    """Fewer triangles: [(part, how many)] to parts."""
+def thin(jobs, rough={}):
+    """Fewer triangles: [(part, how many)] to parts. Jobs in `rough` are for what is hardly seen: if the careful way leaves
+    too many, they are thinned again, without regard to seams, and may be off by that share of their size."""
     with tempfile.TemporaryDirectory() as d:
         rows = []
         for i, (p, goal) in enumerate(jobs):
             f = os.path.join(d, "%d.bin" % i)
             with open(f, "wb") as o:
                 o.write(np.hstack(p[:3]).astype(np.float32).tobytes() + p[3].astype(np.uint32).tobytes())
-            rows.append({"file": f, "vertices": len(p[0]), "triangles": len(p[3]), "goal": goal})
+            rows.append({"file": f, "vertices": len(p[0]), "triangles": len(p[3]), "goal": goal, **({"rough": rough[i]} if i in rough else {})})
         with open(os.path.join(d, "jobs.json"), "w") as o:
             json.dump(rows, o)
         said = subprocess.run(["node", os.path.join(HERE, "make_vehicles.mjs"), os.path.join(d, "jobs.json")], check=True, stdout=subprocess.PIPE, text=True).stdout
@@ -168,122 +170,203 @@ def picture(im, name, part):
             o.write('[remap]\n\nimporter="texture"\ntype="CompressedTexture2D"\n\n' + like[like.index("[params]"):])
 
 
-# --- The jeep -----------------------------------------------------------------
+# --- The truck ------------------------------------------------------------------
 
-SCALE = .8  # of theirs. The real one is about .70, but soldiers in full gear need the room.
-TYRE = 1.30  # theirs: how far below the middle the ground is
-MIDDLE = .0575
+SCALE = .9  # of the real one: what the narrowest tracks and parking places of the island have room for
+TYRE = .529  # radius of a wheel
+GROUND = 1.3077  # theirs: how far below the middle the ground is
+# What becomes of their meshes, by how the names begin. What is not listed belongs to the body.
+AXLE = np.array([-.862, TYRE, -1.628])  # the middle of the front left wheel
+GONE = ("Cylinder.320", "Cylinder.324", "Cube.239", "Cube.240", "Cube.241", "Plane.131",  # the lid of the hatch
+    "Cube.236", "Cube.237")  # the wires of the grille; what is behind them is as dark
+TYRES = ("Cylinder.291", "Cylinder.292", "Cylinder.293", "Cylinder.294", "Cylinder.306")  # all the same one
+HUBS = ("Cylinder.300", "Cylinder.301", "Cylinder.303", "Cylinder.342")  # in one piece with the axles
+PARTS = {
+    "hood": ("Plane.113",),
+    "bumper": ("Cylinder.290", "Cube.197", "Cube.206", "Cube.207", "Cube.208", "Cube.21", "Cylinder.287", "Cylinder.288", "Cylinder.299", "Cylinder.330", "Cylinder.316", "Cylinder.317", "Cylinder.318",
+        "Cylinder.319", "Cylinder.341", "NurbsPath.013", "Plane.144", "Cone.002", "Plane.151"),
+    "lamp": ("Sphere.024", "Sphere.025"),
+    "mirror": ("Cube.205", "Cylinder.011", "Cylinder.014", "Cylinder.029"),
+    "tools": ("Cube.243", "Cube.244", "Cube.245", "Cylinder.325", "Cylinder.326", "Cylinder.327", "Plane.134", "Plane.137", "Plane.138", "Plane.139"),
+    "fender": ("Plane.114", "Cube.198"),
+}
+NOT_BUMPER = ("Cube.215", "Cube.216", "Cube.217", "Cube.218", "Cube.219")
+# Of the body: [meshes, triangles to keep]. Each is thinned by itself, as one fine grille would otherwise use up everything.
+SHARES = [(("Plane.117",), 5200), (("Plane.116", "A_A37_1.001", "Sphere.026", "Sphere.027"), 1000), (("Cube.238",), 190), (("Cube.199",), 420), (("Plane.118", "Plane.119", "Plane.120"), 900),
+    (("Plane.121", "Plane.122"), 1100), (("Cylinder.328", "Cylinder.329"), 1100), (HUBS, 900), (("Plane.123",), 700), (("NurbsPath",), 700), (("Plane.149", "Plane.150", "Cube.255", "Cube.256"), 500)]
+
+ROUGH = {"body/7": .2}
+TREAD = .498  # radius from which on a wheel shows its tread rather than its side
 
 
-def jeep(path):
+def turned_wheel(rows, colour, arm):
+    """A wheel of few triangles, turned on a lathe, with what the real one looks like from outside and round its tread
+    painted on it. `rows` are its parts about its own middle, with its outside towards -x. Writes its pictures."""
+    at, paint, gloss = [], [], []
+    rng = np.random.default_rng(3)
+    a, b = np.asarray(colour), np.asarray(arm)
+    for P, N, U, I in rows:
+        p, u = P[I], U[I]
+        size = np.linalg.norm(np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0]), axis=1) / 2
+        many = np.repeat(np.arange(len(I)), np.ceil(size * 1.6e6).astype(int) + 2)
+        w = rng.random((len(many), 2))
+        w = np.where(w.sum(1, keepdims=True) > 1, 1 - w, w)
+        w = np.hstack([1 - w.sum(1, keepdims=True), w])[:, :, None]
+        uv = (u[many] * w).sum(1) % 1
+        at.append((p[many] * w).sum(1))
+        paint.append(a[(uv[:, 1] * a.shape[0]).astype(int), (uv[:, 0] * a.shape[1]).astype(int)])
+        gloss.append(b[(uv[:, 1] * b.shape[0]).astype(int), (uv[:, 0] * b.shape[1]).astype(int)])
+    at, paint, gloss = np.vstack(at), np.vstack(paint), np.vstack(gloss)
+    r, turn = np.hypot(at[:, 1], at[:, 2]), np.arctan2(at[:, 2], at[:, 1]) / (2 * np.pi) + .5
+    wide = np.abs(at[r > .45][:, 0]).max()
+    full, side = 1024, 768  # the side fills a square, the tread the strip below it
+    looks = [np.zeros((full, full, 3), np.uint8), np.zeros((full, full, 3), np.uint8)]
+    deep = np.zeros((full, full))
+
+    def splat(keep, x, y, high, box):
+        """The outermost of what falls on each pixel, its gaps filled from beside them."""
+        x0, y0, w, h = box
+        cell = np.clip(y[keep], 0, h - 1).astype(int) * w + np.clip(x[keep], 0, w - 1).astype(int)
+        order = np.argsort(high[keep], kind="stable")
+        last = np.full(w * h, -1)
+        last[cell[order]] = np.nonzero(keep)[0][order]
+        near = distance_transform_edt((last < 0).reshape(h, w), return_distances=False, return_indices=True)
+        last = last.reshape(h, w)[tuple(near)]
+        for look, of in zip(looks, (paint, gloss)):
+            look[y0:y0 + h, x0:x0 + w] = of[last]
+        deep[y0:y0 + h, x0:x0 + w] = high[last]
+
+    splat((at[:, 0] < 0) & (r < TYRE), (at[:, 2] / TYRE * .5 + .5) * side, (.5 - at[:, 1] / TYRE * .5) * side, -at[:, 0], (0, 0, side, side))
+    splat(r > TREAD - .03, turn * full, (at[:, 0] / wide * .5 + .5) * (full - side), r, (0, side, full, full - side))
+    # Grooves are darker, as no light gets into them: the lathe has none.
+    dark = np.ones((full, full))
+    dark[side:] = np.clip(1 - (TYRE - deep[side:]) * 22, .35, 1)
+    around = deep[:side, :side] - uniform_filter(deep[:side, :side], 41)
+    dark[:side, :side] = np.clip(1 + around * 12, .4, 1.1)
+    picture(Image.fromarray(np.clip(looks[0] * dark[..., None], 0, 255).astype(np.uint8)), "tiger_wheel", "colour")
+    picture(Image.fromarray(looks[1]).resize((full // 2, full // 2), Image.LANCZOS), "tiger_wheel", "arm")
+    # Its outline: how far out the side is at each distance from the middle, then over the tread and down the inside.
+    outline = []
+    for far in (0, .07, .12, .18, .235, .27, .30, .36, .43, .475, TREAD):
+        ring = (at[:, 0] < 0) & (np.abs(r - far) < .012)
+        outline.append((float(np.percentile(at[ring][:, 0], 12)) if ring.any() else outline[-1][0] if outline else -.05, far, "side"))
+    for x in (-.97, -.72, 0, .72, .97):
+        outline.append((x * wide, TYRE if abs(x) < .9 else TREAD + .012, "tread"))
+    outline += [(.9 * wide, .43, "side"), (.72 * wide, .28, "side"), (-.02, .24, "side"), (-.02, 0, "side")]
+    steps = 40
+    P, U, I = [], [], []
+    for i in range(len(outline) - 1):
+        kind = "tread" if "tread" in (outline[i][2], outline[i + 1][2]) else "side"
+        ends = outline[i:i + 2]
+        for k in range(steps + 1):
+            t = (k / steps - .5) * 2 * np.pi
+            for x, far, _ in ends:
+                P.append([x, np.cos(t) * far, np.sin(t) * far])
+                U.append([(np.sin(t) * far / TYRE * .5 + .5) * side / full, (.5 - np.cos(t) * far / TYRE * .5) * side / full] if kind == "side" else
+                    [np.clip(k / steps, .001, .999), (side + 2 + (x / wide * .5 + .5) * (full - side - 4)) / full])
+        n = len(P) - 2 * (steps + 1)
+        for k in range(steps):
+            q = n + 2 * k
+            I += [[q, q + 1, q + 3], [q, q + 3, q + 2]]
+    P, U, I = np.array(P), np.array(U), np.array(I)
+    flat = np.cross(P[I[:, 1]] - P[I[:, 0]], P[I[:, 2]] - P[I[:, 0]])
+    I = I[np.linalg.norm(flat, axis=1) > 1e-9]
+    flat = flat[np.linalg.norm(flat, axis=1) > 1e-9]
+    _, same = np.unique(P.round(4), axis=0, return_inverse=True)  # smooth across the seams of the picture
+    N = np.zeros((same.max() + 1, 3))
+    np.add.at(N, same.ravel()[I].ravel(), np.repeat(flat, 3, 0))
+    N = N[same.ravel()]
+    N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-9)
+    if N[P[:, 1].argmax(), 1] < 0:
+        N, I = -N, I[:, ::-1]
+    return [P, N, U, I]
+
+
+def tiger(path):
     g = Glb(path)
-    rows = {}
+    mats = {0: "tiger_gear", 1: "tiger_hull"}
+    pictures = {m: g.image(g.g["materials"][m]["pbrMetallicRoughness"]["baseColorTexture"]["index"]) for m in mats}
+    for m, name in mats.items():
+        picture(pictures[m].resize((2048, 2048), Image.LANCZOS), name, "colour")
+        # Theirs has shade in red, where we want it too.
+        picture(g.image(g.g["materials"][m]["pbrMetallicRoughness"]["metallicRoughnessTexture"]["index"]).resize((1024, 1024), Image.LANCZOS), name, "arm")
+    parts = {}
+    mids = []
+    wheel = []
+
+    def put(name, m, p):
+        parts.setdefault((name, mats[m]), []).append(p)
+
     for name, m, P, N, U, I in g.parts():
-        if m in (1, 7, 8, 6, 11):  # spent cases, the machine gun and its post, and a mirror's face
+        # Theirs points along +z.
+        p = [np.stack([-P[:, 0], P[:, 1] + GROUND, -P[:, 2]], 1) * SCALE, N * [-1, 1, -1], U, I]
+        if name.startswith(TYRES + HUBS + ("Bolt.",)):
+            x, y, z = p[0][I].mean(1).T
+            if name.startswith(TYRES) and len(I) > 20000:
+                mids.append((p[0].min(0) + p[0].max(0)) / 2)
+            near = (x < -.66) & (z < 0) & (np.hypot(y - AXLE[1], z - AXLE[2]) < TYRE + .02)
+            if near.any():
+                q = only(p, near)
+                wheel.append([q[0] - AXLE] + q[1:])
+            if name.startswith(HUBS):
+                put("body/7", m, only(p, np.abs(x) < .76))
             continue
-        # Theirs points along +x.
-        P = np.stack([P[:, 2], P[:, 1] + TYRE, -(P[:, 0] - MIDDLE)], 1) * SCALE
-        N = np.stack([N[:, 2], N[:, 1], -N[:, 0]], 1)
-        rows.setdefault(m, []).append((name, [P, N, U, I]))
-    # The wheels are all the same one.
-    wheels = [p for _, p in rows.pop(2)]
-    mids = [(p[0].min(0) + p[0].max(0)) / 2 for p in wheels]
-    front = min(range(5), key=lambda i: (mids[i][2] if mids[i][0] < -.3 and mids[i][1] < .6 else 9))
-    spare = max(range(5), key=lambda i: mids[i][1])
-    wheel = [wheels[front][0] - mids[front]] + wheels[front][1:]
-    for i in range(5):
-        print("  wheel" if i != spare else "  spare", mids[i].round(3))
-    things = joined([p for _, p in rows[12]])
-    piece = pieces(things[0], things[3])
-    is_steer = np.zeros(len(piece), bool)
-    for k in np.unique(piece):
-        v = things[0][things[3][piece == k]].reshape(-1, 3)
-        if (piece == k).sum() == 1280:
-            is_steer = piece == k
-            hub = (v.min(0) + v.max(0)) / 2
-            axis = np.linalg.svd(v - v.mean(0), full_matrices=False)[2][2]
-            print("  steering wheel at", hub.round(3), "turning round", (axis * np.sign(axis[1])).round(3))
-    steer = only(things, is_steer)
-    steer[0] = steer[0] - hub
-    rows[12] = [("", only(things, ~is_steer))]
-    # Everything but the body and the wheels shares one picture.
-    size = 1024
-    colour, arm = Image.new("RGB", (size, size), (90, 90, 80)), Image.new("RGB", (size, size), (255, 150, 0))
-    cells = {12: (0, 0, 512), 13: (512, 0, 512), 15: (0, 512, 256), 9: (256, 512, 256), 0: (512, 512, 256), 10: (768, 512, 128), 3: (896, 512, 128), 5: (768, 640, 128), 16: (896, 640, 128)}
-    rough = {9: 170, 13: 150, 15: 200, 0: 235, 10: 60, 3: 80, 5: 80, 16: 130}
-    mats = g.g["materials"]
-
-    def packed(m, p):
-        x, y, w = cells[m]
-        inset = 2
-        q = list(p)
-        q[2] = (np.clip(p[2], 0, 1) * (w - 2 * inset) + [x + inset, y + inset]) / size
-        return q
-
-    for m, (x, y, w) in cells.items():
-        pbr = mats[m]["pbrMetallicRoughness"]
-        if "baseColorTexture" in pbr:
-            im = g.image(pbr["baseColorTexture"]["index"]).resize((w, w), Image.LANCZOS)
+        if name.startswith(GONE):
+            continue
+        x, y, z = p[0][I].mean(1).T
+        to = next((k for k, v in PARTS.items() if name.startswith(v) and not name.startswith(NOT_BUMPER)), "body")
+        if to == "fender":  # one sheet with the cowl and the snorkel, which stay
+            stay = (z > -.95) | (y > 1.72) | (np.abs(x) < .45)
+            if stay.any() and name.startswith("Plane"):
+                put("body/cowl", m, only(p, stay))
+                p = only(p, ~stay)
+                x = p[0][p[3]].mean(1)[:, 0]
+        if to in ("fender", "lamp", "mirror"):
+            put(to + "_l", m, only(p, x < 0))
+            put(to + "_r", m, only(p, x > 0))
+        elif to == "body":
+            share = next((i for i, (names, _) in enumerate(SHARES) if name.startswith(names)), "rest")
+            if name.startswith("Cube.199"):  # the windshield's panes are told by their colour
+                a = np.asarray(pictures[m]).astype(int)
+                c = p[2][I].mean(1) % 1
+                c = a[(c[:, 1] * len(a)).astype(int), (c[:, 0] * len(a)).astype(int)]
+                pane = (np.ptp(c, axis=1) < 24) & (c.mean(1) > 85) & (c.mean(1) < 135)
+                parts[("glass", "tiger_glass")] = [only(p, pane)]
+                p = only(p, ~pane)
+            put("body/%s" % share, m, p)
         else:
-            im = Image.new("RGB", (w, w), tuple(int(255 * c ** (1 / 2.2)) for c in pbr["baseColorFactor"][:3]))
-        if m == 12:  # their cushions are nearly white: canvas instead
-            a = np.asarray(im, float)
-            pale = np.clip((a.min(2, keepdims=True) - 95) / 60, 0, 1)
-            im = Image.fromarray((a * (1 - pale + pale * np.array([.50, .46, .34]))).astype(np.uint8))
-        colour.paste(im, (x, y))
-        if "metallicRoughnessTexture" in pbr:
-            arm.paste(arms(g.image(pbr["metallicRoughnessTexture"]["index"]).resize((w, w), Image.LANCZOS)), (x, y))
-        else:
-            arm.paste((255, rough[m], 0), (x, y, x + w, y + w))
-    picture(colour, "jeep_things", "colour")
-    picture(arm, "jeep_things", "arm")
-    for m, name, across in [(14, "jeep_body", 2048), (2, "jeep_wheel", 1024)]:
-        pbr = mats[m]["pbrMetallicRoughness"]
-        picture(g.image(pbr["baseColorTexture"]["index"]).resize((across, across), Image.LANCZOS), name, "colour")
-        picture(arms(g.image(pbr["metallicRoughnessTexture"]["index"]).resize((across // 2, across // 2), Image.LANCZOS)), name, "arm")
-    def of(*ms):
-        return joined([packed(m, p) for m in ms for _, p in rows[m]])
-
-    # Cut into what can come off. In a crash each keeps its place on the jeep, so all are in the jeep's own space.
-    shell = joined([p for _, p in rows[14]])
-    x, y, z = shell[0][shell[3]].mean(1).T
-    cut = np.full(len(x), "body", object)
-    cut[(z < -1.60) & (y < .75)] = "bumper"
-    cut[(z > -1.485) & (z < -.52) & (y > 1.03)] = "hood"
-    wing = (z < -.70) & (z > -1.60) & (y < .93) & (np.abs(x) > .545)
-    cut[wing & (x < 0)] = "fender_l"
-    cut[wing & (x > 0)] = "fender_r"
-    goals = {"body": 6400, "bumper": 260, "hood": 700, "fender_l": 800, "fender_r": 800}
-    lamps = of(10, 3)
-    lx, _, lz = lamps[0][lamps[3]].mean(1).T
-    lights = of(5, 3)
-    rz = lights[0][lights[3]].mean(1)[:, 2]
-    jobs = [(only(shell, cut == n), goal) for n, goal in goals.items()]
-    jobs += [(packed(12, rows[12][0][1]), 3200), (packed(13, rows[13][0][1]), 600), (of(15, 16), 700), (of(9), 300), (wheel, 2600), (packed(12, steer), 420), (of(0), 300)]
-    jobs += [(only(lamps, (lx < 0) & (lz < 0)), 160), (only(lamps, (lx > 0) & (lz < 0)), 160)]
-    done = thin(jobs)
-    skin = {n: fine(p, {"body": .24, "hood": .14}.get(n, .18)) for n, p in zip(goals, done)}
-    seats, screen, tools, under, wheel, steer, winch, lamp_l, lamp_r = done[len(goals):]
-    turn = np.array([[0, 0, 1], [0, 1, 0], [-1, 0, 0]], float)  # the spare lies against the back
-    last = [wheel[0] @ turn.T + mids[spare], wheel[1] @ turn.T, wheel[2], wheel[3]]
+            put(to, m, p)
+    parts = {k: joined(v) for k, v in parts.items()}
+    for at in mids:
+        print("  wheel", at.round(3))
+    wheel = turned_wheel(wheel, pictures[0], g.image(g.g["materials"][0]["pbrMetallicRoughness"]["metallicRoughnessTexture"]["index"]))
+    last = max(mids, key=lambda at: at[2])
+    turn = np.array([[0, 0, 1], [0, 1, 0], [-1, 0, 0]], float)  # the spare lies against the back, its outside out
+    last = [wheel[0] @ turn.T + last, wheel[1] @ turn.T, wheel[2], wheel[3]]
+    goals = {"hood": 900, "fender_l": 1000, "fender_r": 1000, "bumper": 1700, "lamp_l": 220, "lamp_r": 220, "mirror_l": 320, "mirror_r": 320, "tools": 700, "body/cowl": 700, "body/rest": 2400}
+    goals.update({"body/%d" % i: n for i, (_, n) in enumerate(SHARES)})
+    keys = [k for k in parts if k[0] != "glass"]
+    whole = {}
+    for k in keys:
+        whole[k[0]] = whole.get(k[0], 0) + len(parts[k][3])
+    print("  " + "  ".join("%s/%s" % k for k in keys))
+    done = dict(zip(keys, thin([(parts[k], max(40, int(goals[k[0]] * len(parts[k][3]) / whole[k[0]]))) for k in keys], {i: ROUGH[k[0]] for i, k in enumerate(keys) if k[0] in ROUGH})))
+    out = {}
+    for (name, mat), p in done.items():
+        out.setdefault(name.split("/")[0], {}).setdefault(mat, []).append(p)
+    out = {n: {m: joined(ps) for m, ps in by.items()} for n, by in out.items()}
+    out["wheel"], out["spare"] = {"tiger_wheel": wheel}, {"tiger_wheel": last}
+    for n in out:
+        if n in ("body", "hood", "fender_l", "fender_r"):
+            out[n] = {m: fine(p, .55 if n == "body" else .22) for m, p in out[n].items()}
     # The panes, with a picture of cracks to come: one unit is a metre.
-    pane = fine(joined([p for _, p in rows[4]]), .12)
-    pane[2] = np.stack([pane[0][:, 0], pane[0][:, 2]], 1)
-    out = {"body": {"jeep_body": skin["body"], "jeep_things": joined([seats, under, only(lights, rz > 0)])},
-        "hood": {"jeep_body": skin["hood"]}, "bumper": {"jeep_body": skin["bumper"], "jeep_things": winch},
-        "fender_l": {"jeep_body": skin["fender_l"]}, "fender_r": {"jeep_body": skin["fender_r"]},
-        "screen": {"jeep_things": fine(screen, .34)}, "glass": {"jeep_glass": pane}, "lamp_l": {"jeep_things": lamp_l}, "lamp_r": {"jeep_things": lamp_r},
-        "tools": {"jeep_things": tools}, "spare": {"jeep_wheel": last}, "wheel": {"jeep_wheel": wheel}, "steer": {"jeep_things": steer}}
+    pane = fine(parts[("glass", "tiger_glass")], .15)
+    pane[2] = pane[0][:, :2].copy()
+    out["glass"] = {"tiger_glass": pane}
     for n, by in out.items():
         v = np.vstack([q[0] for q in by.values()])
-        print("  %-9s" % n, v.min(0).round(2), v.max(0).round(2))
-    write(os.path.join(OUT, "jeep.glb"), out)
-
-
-def arms(im):
-    """glTF keeps roughness in green and metal in blue, as we do; red is shade, which they leave out."""
-    _, rough, metal = im.split()
-    return Image.merge("RGB", (Image.new("L", im.size, 255), rough, metal))
+        print("  %-9s" % n, v.min(0).round(2), v.max(0).round(2), sum(len(q[3]) for q in by.values()))
+    write(os.path.join(OUT, "tiger.glb"), out)
 
 
 # --- The helicopter -------------------------------------------------------------
@@ -429,6 +512,6 @@ def paint():
 
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
-    jeep(sys.argv[1])
+    tiger(sys.argv[1])
     if len(sys.argv) > 2:
         hawk(sys.argv[2])

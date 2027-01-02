@@ -2,9 +2,9 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://d1ec4m5d5nlwt"
-path.s3tc="res://.godot/imported/jeep_body_colour.jpg-5e63106b934c3b3a70f45bb5edf1a3af.s3tc.ctex"
-path.etc2="res://.godot/imported/jeep_body_colour.jpg-5e63106b934c3b3a70f45bb5edf1a3af.etc2.ctex"
+uid="uid://cl2fv8lsnpea2"
+path.s3tc="res://.godot/imported/tiger_wheel_colour.jpg-0396f8687560e7e907d18aa53f7d8c64.s3tc.ctex"
+path.etc2="res://.godot/imported/tiger_wheel_colour.jpg-0396f8687560e7e907d18aa53f7d8c64.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -12,8 +12,8 @@ metadata={
 
 [deps]
 
-source_file="res://models/vehicles/jeep_body_colour.jpg"
-dest_files=["res://.godot/imported/jeep_body_colour.jpg-5e63106b934c3b3a70f45bb5edf1a3af.s3tc.ctex", "res://.godot/imported/jeep_body_colour.jpg-5e63106b934c3b3a70f45bb5edf1a3af.etc2.ctex"]
+source_file="res://models/vehicles/tiger_wheel_colour.jpg"
+dest_files=["res://.godot/imported/tiger_wheel_colour.jpg-0396f8687560e7e907d18aa53f7d8c64.s3tc.ctex", "res://.godot/imported/tiger_wheel_colour.jpg-0396f8687560e7e907d18aa53f7d8c64.etc2.ctex"]
 
 [params]
 

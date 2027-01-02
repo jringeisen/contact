@@ -2,9 +2,9 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://w7qwa8ty8pdg"
-path.s3tc="res://.godot/imported/jeep_things_colour.jpg-df94f5ad64dafa028ed15d72e2ebb055.s3tc.ctex"
-path.etc2="res://.godot/imported/jeep_things_colour.jpg-df94f5ad64dafa028ed15d72e2ebb055.etc2.ctex"
+uid="uid://dfp1hl3ituk3i"
+path.s3tc="res://.godot/imported/tiger_hull_colour.jpg-7c2c8986de9026575deff4f6c225cccb.s3tc.ctex"
+path.etc2="res://.godot/imported/tiger_hull_colour.jpg-7c2c8986de9026575deff4f6c225cccb.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -12,8 +12,8 @@ metadata={
 
 [deps]
 
-source_file="res://models/vehicles/jeep_things_colour.jpg"
-dest_files=["res://.godot/imported/jeep_things_colour.jpg-df94f5ad64dafa028ed15d72e2ebb055.s3tc.ctex", "res://.godot/imported/jeep_things_colour.jpg-df94f5ad64dafa028ed15d72e2ebb055.etc2.ctex"]
+source_file="res://models/vehicles/tiger_hull_colour.jpg"
+dest_files=["res://.godot/imported/tiger_hull_colour.jpg-7c2c8986de9026575deff4f6c225cccb.s3tc.ctex", "res://.godot/imported/tiger_hull_colour.jpg-7c2c8986de9026575deff4f6c225cccb.etc2.ctex"]
 
 [params]
 
