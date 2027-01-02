@@ -16,6 +16,8 @@ const ORANGE := Color(.86, .56, .17)
 
 const SLOTS := ["optic", "muzzle", "barrel", "grip", "magazine", "stock", "upgrades", "finish", "prestige"]
 const SLOT_NAMES := {"optic": "Sight", "muzzle": "Muzzle", "barrel": "Barrel", "grip": "Grip", "magazine": "Magazine", "stock": "Stock", "upgrades": "Upgrades", "finish": "Finish", "prestige": "Prestige"}
+## The guns are listed by kind, in this order: each kind as in data/weapons.json -> its heading.
+const KINDS := {"Assault Rifle": "Assault Rifles", "Marksman Rifle": "Marksman Rifles", "Submachine Gun": "Submachine Guns", "Shotgun": "Shotguns", "Light Machine Gun": "Light Machine Guns", "Sniper Rifle": "Sniper Rifles", "Pistol": "Pistols", "Launcher": "Launchers"}
 const STANDARD := {"optic": "Iron sights", "muzzle": "Standard muzzle", "barrel": "Standard barrel", "grip": "No grip", "magazine": "Standard magazine", "stock": "Standard stock"}
 
 ## Table key -> [name, true if a higher number is better]. Bullet speed is left
@@ -331,30 +333,34 @@ func _card(rows: Array, picked: bool, action: Callable, enabled := true) -> Butt
 
 func _list_guns() -> void:
 	_clear(_guns)
-	for id: String in Armory.for_sale("primary") + Armory.for_sale("secondary"):
-		var row := Armory.weapon(id)
-		var state: Array
-		if id == Profile.carried(id):
-			state = ["Carrying, level %d%s" % [Profile.level(id), ShopPages.stars(id)], 17, GOOD]
-		elif Profile.owns(id):
-			state = ["Owned, level %d%s" % [Profile.level(id), ShopPages.stars(id)], 17, DIM]
-		else:
-			state = [Money.text(Armory.price(id)), 17, GOLD if Profile.money >= Armory.price(id) else DIM]
-		_guns.add_child(_card([[[row.name, 21, INK], [row.class, 15, DIM, true]], [state]], id == _gun, func() -> void:
-			_gun = id
-			_shop.forget()
-			if _slot not in _slots():
-				_slot = "optic"
-			_refresh()))
+	for kind: String in KINDS:
+		_guns.add_child(_label(KINDS[kind], 16, DIM))
+		for id: String in Armory.for_sale().filter(func(gun: String) -> bool: return Armory.weapon(gun).class == kind):
+			var row := Armory.weapon(id)
+			var state: Array
+			if id == Profile.carried(id):
+				state = ["Carrying, level %d%s" % [Profile.level(id), ShopPages.stars(id)], 17, GOOD]
+			elif Profile.owns(id):
+				state = ["Owned, level %d%s" % [Profile.level(id), ShopPages.stars(id)], 17, DIM]
+			else:
+				state = [Money.text(Armory.price(id)), 17, GOLD if Profile.money >= Armory.price(id) else DIM]
+			var card := _card([[[row.name, 21, INK]], [state]], id == _gun, func() -> void:
+				_gun = id
+				_shop.forget()
+				if _slot not in _slots():
+					_slot = "optic"
+				_refresh())
+			card.set_meta("gun", id)
+			_guns.add_child(card)
 	_show_picked()
 
 
 ## The list is longer than the screen. Its size is only known a frame later.
 func _show_picked() -> void:
 	await get_tree().process_frame
-	var at := (Armory.for_sale("primary") + Armory.for_sale("secondary")).find(_gun)
-	if at in range(_guns.get_child_count()):
-		_gun_list.ensure_control_visible(_guns.get_child(at))
+	for card: Node in _guns.get_children():
+		if card.get_meta("gun", "") == _gun:
+			_gun_list.ensure_control_visible(card)
 
 
 func _kind() -> String:
@@ -369,7 +375,7 @@ func _slots() -> Array:
 func _show_gun() -> void:
 	var row := Armory.weapon(_gun)
 	_name.text = row.name
-	_about.text = row.blurb
+	_about.text = "%s.  %s" % [row.class, row.blurb]
 	if _gun != Profile.carried(_gun):
 		_about.text += "\nGreen and red show how it compares with your %s." % Armory.weapon(Profile.carried(_gun)).name
 	_show_model(Profile.build(_gun))

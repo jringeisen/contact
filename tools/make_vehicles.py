@@ -492,8 +492,7 @@ def paint():
             x, y = rng.integers(0, LONG), y0 + 640 - (rng.random() ** 2 * .7 - .8 - LOW) * PX
             s.ellipse([x - 24, y - 6, x + 24, y + 6], fill=90)
         font = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-        big, mid, tiny = (ImageFont.truetype(font, n) for n in (30, 22, 10))
-        t.text((x_of(band, 6.3), y0 + 640 - (.62 - LOW) * PX), "UNITED STATES ARMY", font=big, fill=235, anchor="mm")
+        mid, tiny = (ImageFont.truetype(font, n) for n in (22, 10))
         t.text((x_of(band, 9.7), y0 + 640 - (1.35 - LOW) * PX), "20417", font=mid, fill=235, anchor="mm")
         for z, h, words in [(-2.1, -.25, "RESCUE"), (1.3, -.35, "NO STEP"), (3.0, .35, "FUEL"), (-3.4, -.1, "DANGER")]:
             t.text((x_of(band, z), y0 + 640 - (h - LOW) * PX), words, font=tiny, fill=200, anchor="mm")

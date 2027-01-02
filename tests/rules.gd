@@ -144,6 +144,7 @@ func _range(weapon: WeaponStats, distance: float) -> Array:
 
 func rifles() -> void:
 	# Every rifle for sale kills in the number of body hits the shop promises.
+	check(Armory.for_sale().all(func(id: String) -> bool: return ArmoryScreen.KINDS.has(Armory.weapon(id).class)), "every gun for sale has a heading in the armory")
 	for id: String in Armory.for_sale():
 		if Armory.launcher(id):  # see tests/rockets
 			continue

@@ -6,6 +6,7 @@ His file is one skinned mesh of about 70,000 triangles with 4096-pixel pictures:
 soldiers in a match. This makes a copy with a third of the triangles, lays its surface out afresh and
 bakes his model's colors and shape onto it, so that the detail stays in the pictures. It writes
 models/<name>.glb, <name>_color.png and <name>_normal.png, on the bones that make_soldiers.py uses.
+The spetsnaz wears a flag: run tools/plain_patch.gd afterwards, which paints it over.
 """
 import json, pathlib, struct, sys
 import bpy
