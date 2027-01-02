@@ -1,6 +1,7 @@
-"""Cuts the cloth of a player's own sleeves from the soldiers' uniforms: textures/sleeve_us.png and sleeve_russia.png.
+"""Cuts the cloth of a player's own sleeve from the US soldier's uniform: textures/sleeve_us.png.
+The Russian side's is drawn by tools/make_pixel_sleeve.gd.
 
-    python3.13 tools/make_sleeves.py <swat_operator_4k.glb> <fsb_operator.glb>      (needs what make_operator.py needs)
+    python3.13 tools/make_sleeves.py <swat_operator_4k.glb>      (needs what make_operator.py needs)
 """
 import io, pathlib, sys
 import numpy as np
@@ -10,7 +11,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from make_operator import File, OUT, SOLDIERS
 
 # The part of each picture that is nothing but cloth, in thousandths: left, top and size.
-CUTS = {"us": ("Body", 160, 690, 225), "russia": ("uniform", 749, 75, 113)}
+CUTS = {"us": ("Body", 160, 690, 225)}
 SIZE, BLEND = 512, 64  # pixels, and how many of them fade into the other side so that it repeats
 
 for (side, (name, x, y, wide)), path in zip(CUTS.items(), sys.argv[1:]):

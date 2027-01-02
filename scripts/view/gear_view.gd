@@ -10,7 +10,6 @@ const CUTS := {
 	"paratrooper": {"helmet": {"surface": 0, "low": 1.668, "high": 9.0}, "face": {"surface": 1, "low": 1.500, "high": 1.628, "back": .02, "skip": .16}},
 	"spetsnaz": {"helmet": {"surface": 0, "low": 1.70, "high": 9.0}, "face": {"surface": 0, "low": 1.475, "high": 1.625, "back": .02}},
 	"operator_us": {"helmet": {"surface": 0, "low": 1.712, "high": 9.0, "front": -.165}, "face": {"surface": 0, "low": 1.545, "high": 1.640, "back": -.03}},
-	"operator_russia": {"helmet": {"surface": 0, "low": 1.722, "high": 9.0, "front": -.165}, "face": {"surface": 0, "low": 1.565, "high": 1.655, "back": -.03}},
 }
 const OFF := {"helmet": .004, "face": .005}
 const TILE := .22  ## metres a pattern covers on a helmet
@@ -181,6 +180,7 @@ static func _patch(body: SoldierBody, i: int, mat: Material) -> Node:
 	hold.add_child(on)
 	# Facing out from the arm, and leaning with it.
 	var at: Transform3D = Transform3D(Basis(Vector3.UP, out * PI / 2) * Basis(Vector3.RIGHT, -.30), PATCH_AT[body.model] * Vector3(out, 1, 1))
+	at.basis = at.basis.scaled(Vector3.ONE * PATCH_SCALE.get(body.model, 1.0))
 	on.transform = body.skeleton.get_bone_global_rest(body.skeleton.find_bone(hold.bone_name)).affine_inverse() * at
 	return hold
 
@@ -204,4 +204,5 @@ static func _plate() -> ArrayMesh:
 	return st.commit()
 
 
-const PATCH_AT := {"paratrooper": Vector3(.300, 1.410, .014), "spetsnaz": Vector3(.312, 1.410, .014), "operator_us": Vector3(.297, 1.385, .014), "operator_russia": Vector3(.315, 1.390, .014)}
+const PATCH_AT := {"paratrooper": Vector3(.300, 1.410, .014), "spetsnaz": Vector3(.297, 1.397, .012), "operator_us": Vector3(.297, 1.385, .014)}
+const PATCH_SCALE := {"spetsnaz": 1.28}  ## larger where it has to cover a badge that is part of the soldier

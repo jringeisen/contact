@@ -445,6 +445,8 @@ func _prompts(c: Vector2, st: PlayerState) -> void:
 		_on(low + Vector2(0, 34), "Everyone will hear it", 16, Color(Hud.INK, .7), HORIZONTAL_ALIGNMENT_CENTER)
 	elif _found and royale.loot.get(_found.id) == _found:
 		var what := _found.title()
+		if _found.kind == "gun":
+			what += ",  %s" % Armory.weapon(_found.gun).class
 		var parts: int = _found.build.get("attachments", {}).size()
 		_key(low, KeyBindings.key("use"), "%s   %d / %d%s" % [what, _found.ammo, _found.reserve, "   %d attachment%s" % [parts, "" if parts == 1 else "s"] if parts else ""])
 		if not soldier.guns[0].unarmed() and not soldier.guns[1].unarmed():

@@ -5,6 +5,7 @@
 
 Only the outside of each gun is kept. Every gun ends up on the game's axes: bore on x = y = 0, muzzle
 towards -z, trigger in the same place, one unit a metre. Parts that move or come off are separate nodes.
+The sources carry makers' names and logos: run tools/plain_guns.gd afterwards, which paints them out.
 Pieces are picked as "material part.piece", numbered the way pieces() finds them.
 """
 import json

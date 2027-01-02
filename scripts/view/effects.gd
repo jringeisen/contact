@@ -9,7 +9,7 @@ const TRAIL_LIFE := 1.7
 ## For each kind of muzzle flash: the row of the sheet from ahead, how wide that is, the row from the side, how long that is
 ## and how wide. The unit is the size that `muzzle_flash` draws it at.
 const FLASHES := {"small": [1, 1.25, 2, 1.5, .8], "rifle": [0, 2.0, 2, 2.2, 1.0], "wide": [1, 1.9, 3, 2.4, 1.9]}
-const FLASH_OF := {"Sidearm": "small", "Machine pistol": "small", "Submachine gun": "small", "Shotgun": "wide", "Sniper rifle": "wide"}  ## by a gun's class; the rest are rifles
+const FLASH_OF := {"Pistol": "small", "Submachine Gun": "small", "Shotgun": "wide", "Sniper Rifle": "wide"}  ## by a gun's class; the rest are rifles
 const BLAST_LIFE := 2.1  ## seconds from the bang to the last of the smoke
 
 var marks := HitMarks.new()  ## bullet holes and scorches

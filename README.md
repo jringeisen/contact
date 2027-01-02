@@ -11,9 +11,11 @@ Open this folder in Godot 4.7.2 and press Play (F5). Nothing is downloaded when 
 `tools/make_textures.py` and `tools/make_audio.py` (Python with numpy and Pillow) generate the textures, apart from the photographed ones in `textures/scanned/` and the paint patterns and patches, which are from `tools/make_finishes.py`, and a few of the sounds; the other sounds are recordings (see Sound).
 `tools/make_soldiers.py` (also needs scipy) turns Jon's "82nd Airborne paratrooper" 3D model into the soldier in `models/`.
 `tools/make_baked_soldier.py` (also needs Blender's `bpy`) does it from a Blender version, as for the "Spetsnaz soldier": a lighter mesh, with the detail baked into two pictures. His `.glb` is too large to keep here. `SoldierBody` uses the pictures when `models/<name>_color.png` exists.
-The soldiers now in the game are by SpatialNeglect. `tools/make_operator.py` fits them to the same skeleton: it turns and stretches each limb onto the game's joints, rounds the elbows and knees, and swings the goggles up out of the way of the sights. `tools/make_sleeves.py` cuts the player's own sleeves from the same cloth. The downloads are too large to keep here. `model` in `scripts/sides.gd` picks the soldier: `paratrooper` and `spetsnaz`, Jon's, still work.
-The gun models are by other artists (see `CREDITS.md`, which must stay with the game). `tools/make_guns.py` turns their downloads into `models/guns/`,
+The Ironridge soldier is that one. `tools/plain_patch.gd` then paints over the flag on his sleeve, and `tools/make_pixel_sleeve.gd` draws the player's own sleeve to match.
+The Tidemark soldier now in the game is by SpatialNeglect. `tools/make_operator.py` fits him to the same skeleton: it turns and stretches each limb onto the game's joints, rounds the elbows and knees, and swings the goggles up out of the way of the sights. `tools/make_sleeves.py` cuts the player's own sleeve from the same cloth. The download is too large to keep here. `model` in `scripts/sides.gd` picks the soldier: `paratrooper`, Jon's, still works for Tidemark. Both sides are made up. In the code and in file names they are still `russia` and `us`, as saved files hold those.
+The gun models are by other artists (see `CREDITS.md`, which must stay with the game). `tools/make_guns.py` turns their downloads into `models/guns/`, `tools/plain_guns.gd` then paints out the makers' names and logos,
 and `PLACES` in `scripts/view/rifle_model.gd` says where hands, sights and attachments go on each.
+The guns' names are made up. Each has a `name` and a `class` in `data/weapons.json`, and the armory lists them by class (`KINDS` in `scripts/ui/armory_screen.gd`). The ids, such as `ak47`, still say which gun a model was made after, as saved files hold them.
 `scripts/sides.gd` lists the two sides. The player picks one, and the enemy is the other.
 
 | Folder | What is in it |
@@ -482,7 +484,7 @@ Players climb from Private I to Sergeant Major III, and win badges in bronze, si
 
 ## Rocket launcher
 
-The RPG-7 is carried in the pistol's place. Its numbers are in `data/weapons.json` like any gun's, with the rocket's own under `rocket`; `damage_steps` is what its blast does close by. A row with a `rocket` is all that makes a gun a launcher.
+The launcher (`rpg7`) is carried in the pistol's place. Its numbers are in `data/weapons.json` like any gun's, with the rocket's own under `rocket`; `damage_steps` is what its blast does close by. A row with a `rocket` is all that makes a gun a launcher.
 
 - `Rocket` flies straight from the eye along the line of the sights, gathering speed, and the Match steps it. Nearer than `arm_m` it does not go off, though it still hurts whoever it hits. The model sets out from the muzzle and closes on that line.
 - The host decides what a rocket hits. It tests soldiers and helicopters where the shooter saw them, as it does for bullets. A computer that joined shows its own rocket at once and waits for the host only for the blast.

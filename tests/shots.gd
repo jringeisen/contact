@@ -517,7 +517,7 @@ func _ready() -> void:
 				game.input._aim_toggle = pose == "aim"
 				if pose == "aim":
 					game.hud.award("Headshot kill", 150)
-					game.hud.level_up("M4", 3, ["Vertical grip"])
+					game.hud.level_up("CR-41", 3, ["Vertical grip"])
 				await frames(45)
 				if pose == "reload":
 					p.state.ammo = 1

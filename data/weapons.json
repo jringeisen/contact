@@ -82,7 +82,7 @@
  "weapons": [
   {
    "id": "m4",
-   "name": "M4",
+   "name": "CR-41",
    "slot": "primary",
    "fire_mode": "auto",
    "rpm": 750,
@@ -117,14 +117,14 @@
    "hip_spread_deg": 4.5,
    "bullet_velocity_mps": 820,
    "default_zoom": 1.0,
-   "class": "Assault rifle",
+   "class": "Assault Rifle",
    "ads_spread_deg": 0.0,
    "blurb": "Steady all-rounder. Easy to control and quick to raise, but it needs four hits to kill.",
    "recoil_pattern": [[1.3, 0], [1.2, 0.3], [1.1, 0.6], [1, 0.9], [0.8, 1], [0.7, 0.3], [0.6, -0.6], [0.55, -1], [0.5, -0.9], [0.5, -0.2], [0.5, 0.6], [0.5, 0.9]]
   },
   {
    "id": "ak47",
-   "name": "AK-47",
+   "name": "DK-39",
    "slot": "primary",
    "fire_mode": "auto",
    "rpm": 600,
@@ -159,14 +159,14 @@
    "hip_spread_deg": 5.0,
    "bullet_velocity_mps": 760,
    "default_zoom": 1.0,
-   "class": "Assault rifle",
+   "class": "Assault Rifle",
    "ads_spread_deg": 0.0,
    "blurb": "Four hits kill at any range, three inside 35 m if one is to the head. Fires slower and kicks hard to the right, then left.",
    "recoil_pattern": [[1.5, 0.2], [1.3, 0.6], [1.1, 1.2], [1, 1.6], [0.9, 1.2], [0.7, -0.4], [0.6, -1.4], [0.6, -1.8], [0.6, -1.2], [0.6, 0.2], [0.6, 1.2], [0.6, 1.2]]
   },
   {
    "id": "mp5",
-   "name": "MP5",
+   "name": "NV-9",
    "slot": "primary",
    "fire_mode": "auto",
    "rpm": 850,
@@ -201,14 +201,14 @@
    "hip_spread_deg": 3.2,
    "bullet_velocity_mps": 480,
    "default_zoom": 1.0,
-   "class": "Submachine gun",
+   "class": "Submachine Gun",
    "ads_spread_deg": 0.0,
    "blurb": "Quick to raise and run with, and it barely kicks. Weak past 20 m.",
    "recoil_pattern": [[1, 0], [1, -0.4], [0.9, -0.8], [0.8, -0.8], [0.7, 0.2], [0.6, 0.9], [0.6, 1], [0.5, 0.4], [0.5, -0.5], [0.5, -0.9]]
   },
   {
    "id": "shotgun",
-   "name": "Pump shotgun",
+   "name": "Mule 12",
    "slot": "primary",
    "fire_mode": "pump",
    "rpm": 75,
@@ -251,7 +251,7 @@
   },
   {
    "id": "m16",
-   "name": "M16",
+   "name": "LR-3 Trident",
    "slot": "primary",
    "fire_mode": "burst",
    "rpm": 900,
@@ -286,7 +286,7 @@
    "hip_spread_deg": 5.4,
    "bullet_velocity_mps": 950,
    "default_zoom": 1.0,
-   "class": "Assault rifle",
+   "class": "Assault Rifle",
    "ads_spread_deg": 0.0,
    "burst": 3,
    "burst_gap_s": 0.16,
@@ -295,7 +295,7 @@
   },
   {
    "id": "m82",
-   "name": "Barrett .50 cal",
+   "name": "HV-50 Goliath",
    "slot": "primary",
    "fire_mode": "semi",
    "rpm": 70,
@@ -326,14 +326,14 @@
    "hip_spread_deg": 11.0,
    "bullet_velocity_mps": 850,
    "default_zoom": 6.0,
-   "class": "Sniper rifle",
+   "class": "Sniper Rifle",
    "ads_spread_deg": 0.0,
    "blurb": "One body hit kills at any range on these maps. Heavy, loud, hard to aim quickly and it kicks like nothing else.",
    "recoil_pattern": [[1, 0.3], [1, -0.3]]
   },
   {
    "id": "glock",
-   "name": "Glock 19",
+   "name": "KT-9",
    "slot": "secondary",
    "fire_mode": "semi",
    "rpm": 420,
@@ -368,7 +368,7 @@
    "hip_spread_deg": 2.6,
    "bullet_velocity_mps": 370,
    "default_zoom": 1.0,
-   "class": "Sidearm",
+   "class": "Pistol",
    "ads_spread_deg": 0.0,
    "bloom_per_shot_deg": 0.45,
    "blurb": "Light pistol that comes up fast when the rifle runs dry. Plenty of rounds, but it fades past 12 m.",
@@ -376,7 +376,7 @@
   },
   {
    "id": "deagle",
-   "name": "Desert Eagle",
+   "name": "Rook 44",
    "slot": "secondary",
    "fire_mode": "semi",
    "rpm": 190,
@@ -411,7 +411,7 @@
    "hip_spread_deg": 3.2,
    "bullet_velocity_mps": 420,
    "default_zoom": 1.0,
-   "class": "Sidearm",
+   "class": "Pistol",
    "ads_spread_deg": 0.0,
    "bloom_per_shot_deg": 1.1,
    "blurb": "Two hits kill up close, or one to the head. It kicks hard and holds seven.",
@@ -426,7 +426,7 @@
    "default_zoom": 1.0,
    "ads_spread_deg": 0.0,
    "id": "scorpion",
-   "name": "Skorpion",
+   "name": "Mite 20",
    "fire_mode": "auto",
    "rpm": 900,
    "damage_steps": [
@@ -455,7 +455,7 @@
    "recoil_horizontal_deg": 0.3,
    "hip_spread_deg": 2.6,
    "bullet_velocity_mps": 320,
-   "class": "Submachine gun",
+   "class": "Submachine Gun",
    "blurb": "Tiny and very fast. No other automatic beats it inside 9 m, but twenty rounds last just over a second and it is useless past 18 m.",
    "recoil_pattern": [[1, 0], [1, 0.5], [0.9, 0.9], [0.8, 0.6], [0.7, -0.3], [0.7, -1], [0.6, -1.1], [0.6, -0.4], [0.6, 0.6], [0.6, 1]]
   },
@@ -468,7 +468,7 @@
    "default_zoom": 1.0,
    "ads_spread_deg": 0.0,
    "id": "famas",
-   "name": "FAMAS",
+   "name": "QV-25",
    "fire_mode": "auto",
    "rpm": 1000,
    "damage_steps": [
@@ -493,7 +493,7 @@
    "recoil_horizontal_deg": 0.24,
    "hip_spread_deg": 4.0,
    "bullet_velocity_mps": 900,
-   "class": "Assault rifle",
+   "class": "Assault Rifle",
    "blurb": "The fastest-firing rifle, short and steady from the hip. Each hit does little, and 25 rounds go quickly.",
    "recoil_pattern": [[1.2, 0], [1.1, -0.3], [1, -0.7], [0.9, -1], [0.8, -0.8], [0.7, 0.2], [0.6, 1], [0.6, 1.2], [0.5, 0.7], [0.5, -0.2], [0.5, -0.9], [0.5, -0.7]]
   },
@@ -506,7 +506,7 @@
    "default_zoom": 1.0,
    "ads_spread_deg": 0.0,
    "id": "scar",
-   "name": "SCAR-H",
+   "name": "HB-62 Ram",
    "fire_mode": "semi",
    "rpm": 400,
    "damage_steps": [
@@ -535,7 +535,7 @@
    "recoil_horizontal_deg": 0.22,
    "hip_spread_deg": 5.6,
    "bullet_velocity_mps": 800,
-   "class": "Battle rifle",
+   "class": "Marksman Rifle",
    "blurb": "One shot per click. Three hits kill at any normal range, or two if one is to the head, if you can keep up with the kick.",
    "recoil_pattern": [[1, 0.2], [1, -0.4], [0.9, 0.5], [0.9, -0.3]]
   },
@@ -548,7 +548,7 @@
    "default_zoom": 1.0,
    "ads_spread_deg": 0.0,
    "id": "m1014",
-   "name": "Benelli M4",
+   "name": "GX-6 Gale",
    "fire_mode": "semi",
    "rpm": 190,
    "damage_steps": [
@@ -591,7 +591,7 @@
    "default_zoom": 1.0,
    "ads_spread_deg": 0.0,
    "id": "m249",
-   "name": "M249",
+   "name": "LB-100",
    "fire_mode": "auto",
    "rpm": 600,
    "damage_steps": [
@@ -620,7 +620,7 @@
    "recoil_horizontal_deg": 0.26,
    "hip_spread_deg": 7.5,
    "bullet_velocity_mps": 880,
-   "class": "Light machine gun",
+   "class": "Light Machine Gun",
    "blurb": "A hundred rounds before you reload, and four hits kill out to 75 m. Slow to raise, to carry and above all to load.",
    "recoil_pattern": [[1.6, 0], [1.3, 0.4], [1.1, 0.7], [0.9, 0.5], [0.7, -0.2], [0.6, -0.7], [0.5, -0.8], [0.5, -0.3], [0.5, 0.4], [0.5, 0.8], [0.5, 0.5], [0.5, -0.2]]
   },
@@ -633,7 +633,7 @@
    "default_zoom": 4.0,
    "ads_spread_deg": 0.0,
    "id": "svd",
-   "name": "Dragunov",
+   "name": "OR-54",
    "fire_mode": "semi",
    "rpm": 200,
    "damage_steps": [
@@ -658,7 +658,7 @@
    "recoil_horizontal_deg": 0.4,
    "hip_spread_deg": 9.0,
    "bullet_velocity_mps": 830,
-   "class": "Sniper rifle",
+   "class": "Sniper Rifle",
    "blurb": "Two quick body hits, or one to the head. Forgives a miss better than the big rifles, but never kills with one to the body.",
    "recoil_pattern": [[1, 0.3], [1, -0.3]]
   },
@@ -671,7 +671,7 @@
    "default_zoom": 6.0,
    "ads_spread_deg": 0.0,
    "id": "m24",
-   "name": "M24",
+   "name": "BA-5 Heron",
    "fire_mode": "bolt",
    "rpm": 50,
    "damage_steps": [
@@ -696,8 +696,8 @@
    "recoil_horizontal_deg": 0.5,
    "hip_spread_deg": 10.0,
    "bullet_velocity_mps": 790,
-   "class": "Sniper rifle",
-   "blurb": "One hit to the body kills. Lighter and quicker to aim than the Barrett, but you work the bolt after every shot and it holds five.",
+   "class": "Sniper Rifle",
+   "blurb": "One hit to the body kills. Lighter and quicker to aim than the HV-50, but you work the bolt after every shot and it holds five.",
    "recoil_pattern": [[1, 0.3], [1, -0.3]]
   },
   {
@@ -709,7 +709,7 @@
    "default_zoom": 1.0,
    "ads_spread_deg": 0.0,
    "id": "glock18",
-   "name": "Glock 18",
+   "name": "KT-9 Auto",
    "fire_mode": "auto",
    "rpm": 1100,
    "damage_steps": [
@@ -739,7 +739,7 @@
    "hip_spread_deg": 3.2,
    "bullet_velocity_mps": 370,
    "bloom_per_shot_deg": 0.35,
-   "class": "Machine pistol",
+   "class": "Pistol",
    "blurb": "A pistol that keeps firing while you hold the trigger. Empties itself in under a second and climbs hard.",
    "recoil_pattern": [[1, 0], [1, 0.6], [0.9, 1], [0.9, -0.4], [0.8, -1], [0.8, 0.5]]
   },
@@ -752,7 +752,7 @@
    "default_zoom": 1.0,
    "ads_spread_deg": 0.0,
    "id": "rpg7",
-   "name": "RPG-7",
+   "name": "LX-85",
    "fire_mode": "semi",
    "rpm": 60,
    "damage_steps": [
@@ -773,7 +773,7 @@
    "recoil_horizontal_deg": 0.4,
    "hip_spread_deg": 7.0,
    "bullet_velocity_mps": 140,
-   "class": "Rocket launcher",
+   "class": "Launcher",
    "blurb": "Brings down an attack helicopter with one hit. Carried instead of a pistol, slow to raise and to load, with two rockets a life. A rocket that hits within 5 m does not go off.",
    "recoil_pattern": [[1, 0.3], [1, -0.3]],
    "draw_s": 0.9,
