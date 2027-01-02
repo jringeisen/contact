@@ -623,7 +623,7 @@ func mark(s: Soldier, seen := -1.0) -> void:
 		var heart: Vector3 = was[0] + Vector3.UP * (.3 if o.state.prone_amount > .5 else was[1] * .6)
 		var to := heart - eye
 		var off := look.angle_to(to) - atan(.5 / maxf(.5, to.length()))
-		if off < MARK_WITHIN and off < least and game.sees(eye, heart):
+		if off < MARK_WITHIN and off < least and game.sees(eye, heart) and not behind_car(s, o, heart):
 			least = off
 			m.kind = "enemy"
 			m.at = heart
@@ -645,6 +645,15 @@ func mark(s: Soldier, seen := -1.0) -> void:
 	m.ends = game.tick + roundi(float(Tuning.royale().mark_s) * TICKS)
 	_mark_wait[s] = game.tick + roundi(float(Tuning.royale().mark_wait_s) * TICKS)
 	point_out(m)
+
+
+## Whether a car hides a place on someone from someone else. The ones they sit in themselves do not count.
+func behind_car(from: Soldier, other: Soldier, at: Vector3) -> bool:
+	var skip: Array[RID] = []
+	for s: Soldier in [from, other]:
+		if s.state.in_car():
+			skip.append(cars[s.state.car - 1].body.get_rid())
+	return not game.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from.eye(), at, Car.LAYER, skip)).is_empty()
 
 
 func point_out(m: Mark) -> void:

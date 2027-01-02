@@ -2,7 +2,7 @@ extends Node3D
 ## Gannet Island: how long it takes to build, whether its places and roads can be walked, houses entered and
 ## climbed, windows jumped out of, towers climbed, and whether the sea stops people. Run: godot --headless --fixed-fps 60 --path . res://tests/island.tscn
 ## With `-- climb` it does the windows and towers instead of the roads and stairs, and with `-- plants` whether bushes
-## hide people the same for everyone, what the ground is, and whether people and jeeps get along its paths.
+## hide people the same for everyone, what the ground is, and whether people and trucks get along its paths.
 
 ## Runs from one point to the next, sprinting.
 class Walker extends RefCounted:
@@ -214,7 +214,7 @@ func _plants() -> void:
 			found[kind] = found.get(kind, 0) + 1
 	check(found.has_all(["grass", "leaves", "mud", "gravel", "hard"]), "the ground is of many kinds %s" % [found])
 	check(Sfx.earth("wood", land.on(Vector2(-37, 92))) == "wood", "wood stays wood")
-	# People along every footpath, both ways round the bends, and a jeep's width along the track.
+	# People along every footpath, both ways round the bends, and a truck's width along the track.
 	var walkers := {}
 	for i in level.cover.lines.size():
 		walkers[i] = walker(level.cover.lines[i], INF, 1.2)
@@ -230,15 +230,28 @@ func _plants() -> void:
 	bad = []
 	var q := PhysicsShapeQueryParameters3D.new()
 	q.shape = BoxShape3D.new()
-	q.shape.size = Vector3(1.8, 1.0, 3.4)
+	q.shape.size = Vector3(Car.HALF.x * 2, 1.4, Car.HALF.z * 2)
 	q.collision_mask = Soldier.LAYER_WORLD
 	for track: PackedVector2Array in level.cover.lines.slice(IslandCover.paths()):
 		for i in track.size() - 1:
 			var way := (track[i + 1] - track[i]).normalized()
-			q.transform = Transform3D(Basis(Vector3.UP, atan2(-way.x, -way.y)), land.on(track[i]) + Vector3.UP * 1.1)
-			for hit in space.intersect_shape(q, 4):
-				bad.append([track[i], hit.collider.name, hit.collider.get_meta("surface", "")])
-	check(bad.is_empty(), "a jeep fits along every track %s" % [bad])
+			var ahead := Vector3(way.x, 0, way.y)  # standing on its wheels there, as Car.stance has it
+			var side := ahead.cross(Vector3.UP)
+			var at := land.on(track[i])
+			var rise := func(off: Vector3) -> float: return level.floor_at(at + off) - level.floor_at(at - off)
+			var forward: Vector3 = (ahead * Car.BASE + Vector3.UP * rise.call(ahead * Car.BASE / 2)).normalized()
+			var up: Vector3 = (side * Car.TRACK * 2 + Vector3.UP * rise.call(side * Car.TRACK)).cross(forward).normalized()
+			var met := {}
+			for off: float in [0.0, .5, -.5]:  # of the middle: there is something to steer round here and there
+				q.transform = Transform3D(Basis(forward.cross(up).normalized(), up, -forward), at + side * off + up * (Car.SHELL_LOW + Car.SHELL_HIGH + .3) / 2)
+				var hits := space.intersect_shape(q, 4).filter(func(hit: Dictionary) -> bool: return not hit.collider.has_meta("breakable"))  # fences give way
+				if hits.is_empty():
+					met = {}
+					break
+				met = hits[0]
+			if met:
+				bad.append([track[i], met.collider.name, met.collider.get_meta("surface", "")])
+	check(bad.is_empty(), "a truck fits along every track %s" % [bad])
 
 
 func _walking() -> void:

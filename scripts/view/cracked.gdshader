@@ -1,9 +1,9 @@
 shader_type spatial;
-// The panes of a jeep's windshield. UV is in metres. `cracks` 0 is whole and 1 white with cracks.
-render_mode cull_disabled, depth_draw_never;
+// The thick panes of the truck's windshield, which nobody can see through. UV is in metres. `cracks` 0 is whole and 1 white with cracks.
+render_mode cull_disabled;
 
 uniform float cracks = 0.0;
-uniform vec2 centre = vec2(.2, -1.2);  // where it was struck
+uniform vec2 centre = vec2(.35, 1.72);  // where it was struck
 
 float hash(float x) {
 	return fract(sin(x * 91.7) * 4375.85);
@@ -26,7 +26,6 @@ void fragment() {
 	line = max(line, 1.0 - smoothstep(.015, .05 * cracks + .016, far));
 	line *= step(.01, cracks);
 	ALBEDO = mix(vec3(.035, .045, .05), vec3(.80, .84, .85), line);
-	ALPHA = mix(.34 + .14 * cracks, .85, line);
 	ROUGHNESS = mix(.06, .5, line);
 	SPECULAR = .8;
 }

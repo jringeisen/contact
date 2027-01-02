@@ -131,6 +131,11 @@ func lying() -> bool:
 	return state.prone_amount > .5
 
 
+## At the wheel of a car, behind its armour: nothing that is shot, thrown or swung gets at them.
+func sheltered() -> bool:
+	return state.move == PlayerState.Move.DRIVE
+
+
 ## From under the head to the boots when lying down, or zero.
 func lie() -> Vector3:
 	return Basis(Vector3.UP, state.lie_yaw) * Vector3(0, state.lie_rise, LIE_LENGTH) if lying() else Vector3.ZERO
@@ -147,7 +152,7 @@ func head() -> Vector3:
 	elif state.sprinting:
 		at = Vector3(-.02, 1.61, -.30)
 	else:
-		var going := clampf(Vector2(velocity.x, velocity.z).length() / 1.5, 0.0, 1.0)
+		var going := 0.0 if state.in_car() else clampf(Vector2(velocity.x, velocity.z).length() / 1.5, 0.0, 1.0)
 		at += Vector3(0, .06 * low, -.04 * (1.0 - low)) * going + Vector3(-.07 * state.pitch, .1 * minf(state.pitch, 0.0), .24 * clampf(state.pitch, -.6, .6))
 	return feet() + Basis(Vector3.UP, state.yaw) * at
 
@@ -412,7 +417,7 @@ func sit(car: int, seat: int, at: Vector3, yaw: float) -> void:
 	state.reload_left = 0.0
 	state.aim_amount = 0.0
 	state.sprinting = false
-	state.crouch_amount = 1.0
+	state.crouch_amount = 1.0 if seat == 0 else 0.0  # the others stand in the hatch
 	state.reset_movement(at.y)
 	state.car = car
 	state.seat = seat
@@ -512,7 +517,7 @@ func climb_out(at: Vector3) -> void:
 	fit_layers()
 
 
-## Riding in a car, with the hands free. The place follows from the car, on every computer.
+## Standing in the hatch of a car, with the hands free. The place follows from the car, on every computer.
 func _step_seat(cmd: PlayerCommand, delta: float) -> void:
 	var c: Car = game.royale.cars[state.car - 1]
 	var was := global_position
@@ -905,7 +910,7 @@ func _strike() -> void:
 	var victim: Soldier = null
 	var nearest: float = rule.reach_m
 	for s: Soldier in game.soldiers:
-		if s.state.team == state.team or not s.state.on_foot():
+		if s.state.team == state.team or not s.state.on_foot() or s.state.in_car():  # up there, or behind armour
 			continue
 		var their: Vector3 = game.where(s, seen_at)[0]
 		var to := their - global_position
@@ -1141,7 +1146,7 @@ func _trace(from: Vector3, dir: Vector3, hurt: Dictionary, flat := 0.0, near := 
 	var lay := Vector3.ZERO
 	var brow := Vector3.ZERO
 	for s: Soldier in game.soldiers:
-		if s == self or not s.state.on_foot():
+		if s == self or not s.state.on_foot() or s.sheltered():
 			continue
 		var was: Array = game.where(s, seen_at)
 		var d := _meet_body(from, dir, was[0], was[1], was[2], 0.0, was[3])
@@ -1167,9 +1172,10 @@ func _trace(from: Vector3, dir: Vector3, hurt: Dictionary, flat := 0.0, near := 
 			return {"point": from + dir * d, "normal": -dir, "kind": "air"}
 	if game.royale:
 		for c: Car in game.royale.cars:
-			var d := INF if state.in_car() and state.car == c.id + 1 else c.meet(from, dir)
+			var d := c.meet(from, dir)
 			if d < reach:
-				game.hurt_car(c, flat if flat > 0.0 else weapon.damage_at(d), self)
+				if not state.in_car() or state.car != c.id + 1:  # the roof they stand in only stops it
+					game.hurt_car(c, flat if flat > 0.0 else weapon.damage_at(d), self)
 				return {"point": from + dir * d, "normal": -dir, "kind": "metal"}
 	if victim:
 		var at := from + dir * reach

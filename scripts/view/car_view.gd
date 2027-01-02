@@ -1,22 +1,23 @@
 class_name CarView
 extends Node3D
-## One jeep of Closing Ground as it is seen and heard: its wheels, its engine, and what crashes have done to it.
+## One truck of Closing Ground as it is seen and heard: its wheels, its engine, and what crashes have done to it.
 ## What happens in a crash is worked out by Car; this shows it from the word that comes with `Match.impact`
 ## and from how damaged each side is, so that it looks alike on every computer.
 
 ## Part of the model -> [what it hangs from, side of the damage, bent from, off from, how it hangs once bent].
 ## The damage is Car.ruin, 0 to 1.
 const PARTS := {
-	"bumper": [Vector3(-.55, .52, -1.64), Impact.Zone.FRONT, .30, .70, Vector3(.05, .09, -.15)],
-	"hood": [Vector3(0, 1.10, -.53), Impact.Zone.FRONT, .40, 1.0, Vector3(.24, .04, .02)],
-	"screen": [Vector3(0, 1.10, -.53), Impact.Zone.FRONT, .40, 2.0, Vector3(.26, .04, .02)],
-	"fender_l": [Vector3(-.62, .92, -.74), Impact.Zone.LEFT, .25, .80, Vector3(-.16, .10, .16)],
-	"fender_r": [Vector3(.62, .92, -.74), Impact.Zone.RIGHT, .25, .80, Vector3(-.16, -.10, -.16)],
-	"tools": [Vector3(-.80, .82, .30), Impact.Zone.LEFT, .15, .45, Vector3(.22, 0, 0)],
-	"spare": [Vector3(.374, .62, 1.80), Impact.Zone.REAR, .30, .70, Vector3(.30, 0, .10)],
+	"bumper": [Vector3(-.60, .70, -2.15), Impact.Zone.FRONT, .30, .70, Vector3(.05, .05, -.11)],
+	"hood": [Vector3(0, 1.55, -1.09), Impact.Zone.FRONT, .40, 1.0, Vector3(.24, .04, .02)],
+	"fender_l": [Vector3(-.80, 1.40, -.95), Impact.Zone.LEFT, .25, .80, Vector3(-.13, .08, .13)],
+	"fender_r": [Vector3(.80, 1.40, -.95), Impact.Zone.RIGHT, .25, .80, Vector3(-.13, -.08, -.13)],
+	"mirror_l": [Vector3(-1.06, 1.60, -.72), Impact.Zone.LEFT, .12, .40, Vector3(0, .9, .10)],
+	"mirror_r": [Vector3(1.06, 1.60, -.72), Impact.Zone.RIGHT, .12, .40, Vector3(0, -.9, -.10)],
+	"tools": [Vector3(1.05, 1.34, .40), Impact.Zone.RIGHT, .15, .45, Vector3(.16, 0, 0)],
+	"spare": [Vector3(.53, .95, 2.27), Impact.Zone.REAR, .30, .70, Vector3(.20, 0, .08)],
 }
 const MOST_DENTS := 8
-const FRONT_AXLE := Vector3(0, .42, -1.114)
+const FRONT_AXLE := Vector3(0, .53, -1.628)
 const SPRING := 12.0  ## how fast it rocks, radians a second
 const DAMP := .42  ## share of what would stop it rocking at once
 
@@ -33,7 +34,6 @@ var _hung := {}  ## part -> what it hangs from
 var _dents := PackedVector4Array()
 var _pushes := PackedVector4Array()
 var _lamps := [true, true]
-var _pane := true
 var _engine: AudioStreamPlayer3D
 var _bad: AudioStreamPlayer3D
 var _scrape: AudioStreamPlayer3D
@@ -67,8 +67,8 @@ func setup(c: Car, field: RoyaleView) -> void:
 	_pusher.sync_to_physics = false
 	_pusher.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_pusher.top_level = true
-	# From the bumper to the cowl as high as the hood, and lower behind it. Whoever lies flat is passed over.
-	for box: Array in [[Vector3(1.60, .62, 1.30), Vector3(0, .76, -1.12)], [Vector3(1.60, .50, 2.3), Vector3(0, .72, .70)]]:
+	# As high as the hood up to the cowl, and as high as the roof behind it. Whoever lies flat is passed over.
+	for box: Array in [[Vector3(2.04, 1.0, 1.60), Vector3(0, .95, -1.75)], [Vector3(2.04, 1.5, 3.20), Vector3(0, 1.25, .65)]]:
 		var shape := CollisionShape3D.new()
 		shape.shape = BoxShape3D.new()
 		shape.shape.size = box[0]
@@ -90,13 +90,12 @@ func _build() -> void:
 	_dents.clear()
 	_pushes.clear()
 	_lamps = [true, true]
-	_pane = true
 	_burnt = false
 	_was_dead = false
 	car.lean = Transform3D.IDENTITY
 	_tip = Vector3.ZERO
 	_tip_v = Vector3.ZERO
-	var own := {}  # a jeep's paint is its own once it is dented
+	var own := {}  # a truck's paint is its own once it is dented
 	var body: Node3D = model.get_node("body")
 	for part: MeshInstance3D in body.get_children():
 		for i in part.mesh.get_surface_count():
@@ -117,10 +116,6 @@ func _build() -> void:
 		var part: Node3D = body.get_node(name_)
 		part.reparent(hook, false)
 		part.position = -hook.position
-		if name_ == "screen":
-			var glass: Node3D = body.get_node("glass")
-			glass.reparent(hook, false)
-			glass.position = -hook.position
 		_hung[name_] = hook
 
 
@@ -135,7 +130,7 @@ func _physics_process(_delta: float) -> void:
 		if r.put_away or r.bumped > 0.0 or r.acting:
 			continue
 		var p: Vector3 = into * (r.bodies.pelvis as RigidBody3D).global_position
-		if absf(p.x) < .95 and absf(p.z) < 1.6 and p.y < .55:
+		if absf(p.x) < 1.2 and absf(p.z) < 2.2 and p.y < .55:
 			_drive_over(r, p, speed)
 
 
@@ -217,7 +212,7 @@ func _dent(h: Impact, deep: float, wide: float) -> void:
 	if car.gone:
 		return
 	var into := (car.place().basis.inverse() * h.normal).normalized()
-	var at := h.local.clamp(Vector3(-.80, .52, -1.62), Vector3(.80, 1.12, 1.88))
+	var at := h.local.clamp(Vector3(-1.04, .60, -2.30), Vector3(1.04, 1.50, 2.25))
 	var best := -1
 	var near := .32 if _dents.size() < MOST_DENTS else INF
 	for i in _dents.size():
@@ -261,8 +256,8 @@ func _settle_down(delta: float) -> void:
 		car.lean = Transform3D.IDENTITY
 		return
 	# Over the wheels that stay on the ground, so that the others lift.
-	var axle := FRONT_AXLE if _tip.x < 0.0 else -FRONT_AXLE + Vector3.UP * .84
-	var side := Vector3(.66 * signf(-_tip.y), .0, 0) * .5
+	var axle := FRONT_AXLE if _tip.x < 0.0 else -FRONT_AXLE + Vector3.UP * FRONT_AXLE.y * 2
+	var side := Vector3(Car.TRACK * signf(-_tip.y), .0, 0) * .5
 	var turn := Basis.from_euler(Vector3(_tip.x, 0, _tip.y))
 	car.lean = Transform3D(turn, axle + side + Vector3.UP * _tip.z - turn * (axle + side))
 
@@ -292,23 +287,16 @@ func _wear(delta: float) -> void:
 			_lamps[i] = false
 			var lamp: Node3D = body.get_node("lamp_l" if i == 0 else "lamp_r")
 			lamp.hide()
-			effects.glass(car.shown() * Vector3(.41 * side, 1.05, -1.55), car.shown().basis * Vector3.FORWARD, 10)
+			effects.glass(car.shown() * Vector3(.73 * side, 1.08, -2.25), car.shown().basis * Vector3.FORWARD, 10)
 			Sfx.play_at("glass", lamp.global_position, -8, 30, 1.25)
-	if _pane and _glass:
+	if _glass:  # it cracks but never falls out, as no bullet gets through to the driver either
 		_glass.set_shader_parameter("cracks", clampf(front * 1.7, 0, 1) if front > .08 else 0.0)
-		if front > .62:
-			_pane = false
-			_hung.screen.get_node("glass").hide()
-			effects.glass(car.shown() * Vector3(0, 1.25, -1.15), Vector3.UP, 34)
-			Sfx.play_at("glass", car.shown() * Vector3(0, 1.25, -1.15), 0, 45)
-			if _hung.has("hood"):
-				_glass.set_shader_parameter("cracks", 1.0)
 
 
 ## Whether the front was struck on that side.
 func _struck_on(side: float) -> bool:
 	for d in _dents:
-		if d.z < -1.0 and d.x * side > -.25:
+		if d.z < -1.5 and d.x * side > -.25:
 			return true
 	return false
 
@@ -332,13 +320,11 @@ func _burn() -> void:
 	_engine = null
 	_bad = null
 	_scrape = null
-	if _hung.has("screen"):
-		_hung.screen.get_node("glass").hide()
 	FieldModels.burn(model)
 	var fire := Blaze.new()
 	model.add_child(fire)
-	fire.flames([[Vector3(.1, .6, -1.1), 1.0], [Vector3(-.3, .5, .5), .8]])
-	fire.smoke(Vector3(0, .9, -.4), 16.0, Vector3(3.0, 0, 1.0), 20)
+	fire.flames([[Vector3(.1, 1.2, -1.7), 1.0], [Vector3(0, 1.7, .7), .9]])
+	fire.smoke(Vector3(0, 1.8, .4), 16.0, Vector3(3.0, 0, 1.0), 20)
 	fire.crackle(Vector3.UP, -6, 26)
 
 
@@ -422,7 +408,7 @@ func _roll(here: Transform3D, delta: float) -> void:
 	var yaw := here.basis.get_euler().y
 	var turned: float = angle_difference(_yaw, yaw)
 	_yaw = yaw
-	var steer: float = clampf(atan(turned * Car.BASE / went), -.6, .6) if absf(went) > .01 and absf(turned) < .3 else _steer
+	var steer: float = clampf(atan(turned * Car.BASE / went), -.75, .75) if absf(went) > .01 and absf(turned) < .3 else _steer
 	_steer = lerpf(_steer, steer if car.driver() else 0.0, 1 - exp(-delta * 9))
 	for i in 4:
 		var w: Node3D = model.get_node("wheel%d" % i)
@@ -439,8 +425,8 @@ func _smoke(here: Transform3D, delta: float) -> void:
 	var t := Tuning.crash()
 	var share := car.share()
 	if share < t.failing_below:
-		effects.engine_smoke(here * Vector3(randf_range(-.25, .25), 1.1, -1.3), true)
+		effects.engine_smoke(here * Vector3(randf_range(-.35, .35), 1.55, -1.8), true)
 	elif share < t.weak_below and randf() < .7:
-		effects.engine_smoke(here * Vector3(randf_range(-.25, .25), 1.1, -1.3), false)
+		effects.engine_smoke(here * Vector3(randf_range(-.35, .35), 1.55, -1.8), false)
 	if car.driver() and car.speed() > 7.0 and not game.level.on_road(here.origin) and absf(game.level.floor_at(here.origin) - here.origin.y) < .5:
-		effects.dust(here * Vector3(-.6 if randf() < .5 else .6, .1, 1.7))
+		effects.dust(here * Vector3(-.86 if randf() < .5 else .86, .1, 2.1))
