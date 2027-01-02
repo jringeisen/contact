@@ -49,6 +49,9 @@ and each version re-imports the other's folder, so run tests in a separate git w
 `Game` wires a round together: it makes the `Match` (or `Replica`), gives each soldier a brain, and connects the views to the
 match's signals. `Settings`, `Profile`, `Sfx` and `Updates` are autoloads.
 
+There are two exports of the same files: "macOS", which players download, and "App Store", which has the feature `store` and runs in
+Apple's sandbox. There the game may not touch files outside `user://`, and nothing may send a player to GitHub for an update.
+
 **Why so strictly apart:** the same rules run on the host and on each joiner, for people and for bots, and in tests without a
 screen. A rule that reads the keyboard or a camera would work in none of these. So the rules tell of things by signals, and
 views listen.
