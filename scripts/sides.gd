@@ -10,7 +10,7 @@ const ALL := {
 		"sleeve_m": .52, "glove": Color(.36, .34, .25),
 	},
 	"russia": {
-		"name": "Russia", "short": "RUS", "unit": "Spetsnaz", "rifle": "ak47", "model": "operator_russia",
+		"name": "Russia", "short": "RUS", "unit": "Spetsnaz", "rifle": "ak47", "model": "spetsnaz",
 		"names": ["Petrov", "Volkov", "Sokolov", "Morozov", "Orlov", "Zaitsev", "Lebedev", "Kozlov", "Novikov", "Pavlov", "Belov", "Gromov"],
 		"sleeve_m": .30, "glove": Color(.17, .175, .15),
 	},

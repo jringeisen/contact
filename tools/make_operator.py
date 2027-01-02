@@ -1,9 +1,8 @@
 """Turns a rigged soldier with Mixamo's bones into a game model, as tools/make_baked_soldier.py does with Jon's.
 
     python3.13 tools/make_operator.py operator_us <swat_operator_4k.glb>      (needs bpy 5.3, numpy, scipy and Pillow)
-    python3.13 tools/make_operator.py operator_russia <fsb_operator.glb>
 
-Both are by SpatialNeglect (CC BY 4.0, see CREDITS.md). They stand with their arms out, and are not
+He is by SpatialNeglect (CC BY 4.0, see CREDITS.md). He stands with his arms out, and is not
 built quite like the game's soldiers, so each limb is first turned and stretched onto the game's joints.
 Guns, hands and eyelashes are left out: the game has its own guns and hands.
 """
@@ -27,7 +26,6 @@ SOLDIERS = {
     # bright: how much brighter his cloth is made, or he is a dark shape at any distance.
     # rigid: things hung on a bone, by material. tan: turns the black vest to coyote brown.
     "operator_us": {"drop": ("KSVR", "Eyelashes"), "keep": 1.6, "small": 200, "mask": 973, "tan": True, "bright": 1.35, "goggles": (.105, 1.735, 1.66, 1.755, .18)},
-    "operator_russia": {"drop": ("Krinkov", "Null"), "keep": 1.6, "bright": 1.2, "whole": ("mask", "face"), "small": 200, "rigid": {"pouch": "Spine1", "Magazine": "Spine1", "fsb_patch": None}, "loaded": "Object_33", "goggles": (.17, 1.745, 1.66, 1.75, .23)},
 }
 LIFT = np.array([0, .012, .02])  # and moved this much, up and back
 CLOTH = 200, 600  # triangles: the jacket and trousers are of so few that elbows and knees come out square
