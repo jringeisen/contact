@@ -1,19 +1,24 @@
 class_name Car
 extends RefCounted
-## An open four-seat car in Closing Ground. While someone drives, the car is wherever its driver is: their own
+## The armoured truck of Closing Ground: one at the wheel, out of reach of bullets, and two standing in the hatch of
+## its roof, who can shoot all round and be shot from the chest up. While someone drives, the car is wherever its driver is: their own
 ## computer moves it at once and can play the drive again, as it does walking. The car itself only
 ## remembers where it was left and how much it can still take.
 
-const SEATS := [Vector3(-.40, .49, .22), Vector3(.41, .49, .24), Vector3(-.25, .49, 1.44), Vector3(.25, .49, 1.44)]  ## feet; the driver first
-const HALF := Vector3(.84, .50, 1.9)  ## of the body, which is solid
-const MIDDLE := .78  ## its height above the ground
+const SEATS := [Vector3(-.45, .60, -.25), Vector3(-.29, .94, .66), Vector3(.29, .94, .66)]  ## feet; the driver first
+const SHOWS := 1.13  ## how high above their feet someone in the hatch comes out of the roof
+const HALF := Vector3(1.08, .84, 2.55)  ## of all of it
+const MIDDLE := 1.24  ## its height above the ground
+## What is solid and stops bullets, as it is drawn: the hood, the hull up to the windows, and the narrower top. Each is
+## [middle, half the size].
+const BOXES := [[Vector3(0, .97, -1.725), Vector3(1.04, .53, .775)], [Vector3(0, 1.04, .65), Vector3(1.04, .64, 1.60)], [Vector3(0, 1.875, .75), Vector3(.92, .195, 1.47)]]
 const RADIUS := .88  ## of what the driver is moved with
-const TALL := 1.9
-const BASE := 2.23  ## metres between the axles
+const BASE := 3.05  ## metres between the axles
+const TRACK := .86  ## and from the middle to the wheels on each side
 const LAYER := 8
 const SHELL_LOW := .45  ## height above the ground of what meets walls; lower things are driven over, or stop the wheels
-const SHELL_HIGH := 1.25
-const GYRE := 1.45  ## how hard it is to turn for its weight, square metres
+const SHELL_HIGH := 2.0
+const GYRE := 2.6  ## how hard it is to turn for its weight, square metres
 const SCRAPES := 3.5  ## m/s along something from which it scrapes
 
 var royale: Royale
@@ -42,12 +47,13 @@ func _init(p_royale: Royale, p_id: int, p_at: Vector3, p_yaw: float) -> void:
 	body = StaticBody3D.new()
 	body.collision_layer = LAYER
 	body.collision_mask = 0
-	var c := CollisionShape3D.new()
-	var s := BoxShape3D.new()
-	s.size = HALF * 2
-	c.shape = s
-	c.position.y = MIDDLE
-	body.add_child(c)
+	for box: Array in BOXES:
+		var c := CollisionShape3D.new()
+		var s := BoxShape3D.new()
+		s.size = box[1] * 2
+		c.shape = s
+		c.position = box[0]
+		body.add_child(c)
 	body.set_meta("car", self)
 	royale.game.add_child(body)
 	_shell.collision_layer = 0
@@ -84,7 +90,7 @@ func stance(place: Vector3, heading: float) -> Basis:
 	if absf(level.floor_at(place) - place.y) > .8:  # on something other than the ground
 		return Basis(Vector3.UP, heading)
 	var forward: Vector3 = (ahead * BASE + Vector3.UP * (h.call(ahead * BASE / 2) - h.call(-ahead * BASE / 2))).normalized()
-	var right: Vector3 = (side * 1.6 + Vector3.UP * (h.call(side * .8) - h.call(-side * .8))).normalized()
+	var right: Vector3 = (side * TRACK * 2 + Vector3.UP * (h.call(side * TRACK) - h.call(-side * TRACK))).normalized()
 	var up: Vector3 = right.cross(forward).normalized()
 	return Basis(forward.cross(up).normalized(), up, -forward)
 
@@ -160,11 +166,12 @@ func leave(s: Soldier) -> void:
 		at = here.origin
 		yaw = s.state.lie_yaw
 	var flat := Transform3D(Basis(Vector3.UP, here.basis.get_euler().y), here.origin)
-	var spot := here.origin + Vector3.UP * 1.5
-	for off: Vector3 in [Vector3(side * 1.5, .15, .2), Vector3(-side * 1.5, .15, .2), Vector3(side * 1.5, .6, .2), Vector3(-side * 1.5, .6, .2), Vector3(0, .3, 2.7), Vector3(0, .3, -2.7)]:
+	var spot := here.origin + Vector3.UP * (MIDDLE + HALF.y + .1)
+	var out := HALF.x + .66
+	for off: Vector3 in [Vector3(side * out, .15, .2), Vector3(-side * out, .15, .2), Vector3(side * out, .6, .2), Vector3(-side * out, .6, .2), Vector3(0, .3, HALF.z + .8), Vector3(0, .3, -HALF.z - .8)]:
 		var p := flat * off
 		p.y = maxf(p.y, royale.game.level.floor_at(p) + .08)
-		if s.fits(p, Soldier.STAND_HEIGHT) and royale.game.clear(here.origin + Vector3.UP * 1.2, p + Vector3.UP * 1.0):
+		if s.fits(p, Soldier.STAND_HEIGHT) and royale.game.clear(here.origin + Vector3.UP * MIDDLE, p + Vector3.UP * 1.0):
 			spot = p
 			break
 	s.climb_out(spot)
@@ -465,12 +472,18 @@ func meet(from: Vector3, dir: Vector3) -> float:
 	if gone:
 		return INF
 	var into := place().affine_inverse()
-	var a := into * from - Vector3(0, MIDDLE - .12, 0)
 	var way := into.basis * dir
+	var least := INF
+	for box: Array in BOXES:
+		least = minf(least, _meet_box(into * from - box[0], way, box[1]))
+	return least
+
+
+static func _meet_box(a: Vector3, way: Vector3, half: Vector3) -> float:
 	var near := 0.0
 	var far := INF
 	for i in 3:
-		var h := HALF[i]
+		var h := half[i]
 		if absf(way[i]) < 1e-6:
 			if absf(a[i]) > h:
 				return INF
@@ -480,6 +493,15 @@ func meet(from: Vector3, dir: Vector3) -> float:
 		near = maxf(near, minf(p, q))
 		far = minf(far, maxf(p, q))
 	return near if near <= far and near > 0.0 else INF
+
+
+## Metres from a place to the nearest part of it.
+func gap(from: Vector3) -> float:
+	var at_ := place().affine_inverse() * from
+	var least := INF
+	for box: Array in BOXES:
+		least = minf(least, ((at_ - box[0]).abs() - box[1]).max(Vector3.ZERO).length())
+	return least
 
 
 ## Host.
@@ -538,8 +560,8 @@ static func drive(s: Soldier, cmd: PlayerCommand, delta: float) -> void:
 		speed = move_toward(speed, -6.0 if power > 0.0 else 0.0, (t.car_brake if speed > 0.0 else t.car_accel * power) * delta)
 	else:
 		speed = move_toward(speed, 0.0, (3.5 if st.car_stall == 0.0 or speed > 0.0 else 9.0) * delta)
-	# The faster, the less the wheels turn.
-	var turn: float = clampf(move.x + c.pulls(), -1, 1) * lerpf(.60, .10, clampf(absf(speed) / float(t.car_top_mps), 0, 1))
+	# The faster, the less the wheels turn. So far, for so long a truck, that it gets round as tight a bend as a small car.
+	var turn: float = clampf(move.x + c.pulls(), -1, 1) * lerpf(.75, .136, clampf(absf(speed) / float(t.car_top_mps), 0, 1))
 	st.lie_yaw = wrapf(st.lie_yaw - tan(turn) * speed / BASE * delta, -PI, PI)
 	var ahead := Basis(Vector3.UP, st.lie_yaw) * Vector3.FORWARD
 	var going := ahead * speed + st.car_drift

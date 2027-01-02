@@ -1,5 +1,5 @@
 // The shadows of the clouds, which drift over Gannet Island with the wind: 1 in the sun, less in a shadow. Asked for
-// each corner of what is drawn, not for each pixel. Soldiers and jeeps are left out, so nobody is harder to make out.
+// each corner of what is drawn, not for each pixel. Soldiers and trucks are left out, so nobody is harder to make out.
 // Needs `gusts` (see growth.gdshaderinc).
 
 float sunlit(vec2 at) {

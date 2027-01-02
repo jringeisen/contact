@@ -136,7 +136,7 @@ static func unpack_match(data: PackedByteArray, round_id: int, count: int) -> Di
 		row.lie_rise = b.get_half()
 		var sits := b.get_u8()
 		row.car = sits >> 2
-		row.seat = sits & 3
+		row.seat = mini(sits & 3, Car.SEATS.size() - 1)
 		out.soldiers.append(row)
 	var points := b.get_u8()
 	if b.get_available_bytes() < points * 3 + 8:

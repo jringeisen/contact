@@ -608,18 +608,20 @@ func explode(at: Vector3, by: Soldier, rule := {}, how := "grenade", spare := fa
 	var space := get_world_3d().direct_space_state
 	if royale:
 		for c in royale.cars:
-			var d := at.distance_to(c.place().origin + Vector3.UP * Car.MIDDLE) - 1.0
+			var d := c.gap(at)
 			if d < frag.radius_m and not c.gone:
 				c.hurt(remap(maxf(d, frag.full_damage_m), frag.full_damage_m, frag.radius_m, frag.damage, frag.damage_at_edge) * 2.5, by)
 				if over:
 					return
 	for s in soldiers:
-		if not s.state.on_foot() or (s.state.team == by.state.team and (s != by or spare)):
+		if not s.state.on_foot() or s.sheltered() or (s.state.team == by.state.team and (s != by or spare)):
 			continue
 		var feet := s.feet()
 		var core := [feet, feet + Vector3.UP * s.height()]
 		if s.lying():
 			core = [s.along_body(0.0), s.along_body(1.0)]
+		elif s.state.in_car():  # the roof covers the rest
+			core[0] = feet + Vector3.UP * Car.SHOWS
 		var d := at.distance_to(Geometry3D.get_closest_point_to_segment(at, core[0], core[1]))
 		if d >= frag.radius_m:
 			continue

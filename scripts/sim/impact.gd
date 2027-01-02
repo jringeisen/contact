@@ -38,7 +38,7 @@ static func tier_of(speed: float, person := false) -> Tier:
 	return Tier.LIGHT if speed >= t.least else Tier.SCRAPE
 
 
-## 0 for the lightest crash there is, 1 at the jeep's top speed.
+## 0 for the lightest crash there is, 1 at the truck's top speed.
 func strength() -> float:
 	if tier == Tier.SCRAPE:
 		return 0.0

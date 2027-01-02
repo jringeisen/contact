@@ -2,9 +2,9 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c4asnokp584rl"
-path.s3tc="res://.godot/imported/jeep_wheel_arm.jpg-cc3a2ff3ff8d289b7e5302b40e8ef198.s3tc.ctex"
-path.etc2="res://.godot/imported/jeep_wheel_arm.jpg-cc3a2ff3ff8d289b7e5302b40e8ef198.etc2.ctex"
+uid="uid://c6l73pvn11l5y"
+path.s3tc="res://.godot/imported/tiger_wheel_arm.jpg-7fe862e68b6462a35591ef33a9526803.s3tc.ctex"
+path.etc2="res://.godot/imported/tiger_wheel_arm.jpg-7fe862e68b6462a35591ef33a9526803.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -12,8 +12,8 @@ metadata={
 
 [deps]
 
-source_file="res://models/vehicles/jeep_wheel_arm.jpg"
-dest_files=["res://.godot/imported/jeep_wheel_arm.jpg-cc3a2ff3ff8d289b7e5302b40e8ef198.s3tc.ctex", "res://.godot/imported/jeep_wheel_arm.jpg-cc3a2ff3ff8d289b7e5302b40e8ef198.etc2.ctex"]
+source_file="res://models/vehicles/tiger_wheel_arm.jpg"
+dest_files=["res://.godot/imported/tiger_wheel_arm.jpg-7fe862e68b6462a35591ef33a9526803.s3tc.ctex", "res://.godot/imported/tiger_wheel_arm.jpg-7fe862e68b6462a35591ef33a9526803.etc2.ctex"]
 
 [params]
 

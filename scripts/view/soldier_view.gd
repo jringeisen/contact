@@ -332,7 +332,7 @@ func _process(delta: float) -> void:
 	_dress()
 	global_position = RoyaleView.shown_feet(soldier)
 	_flight = st.move if st.flying() else PlayerState.Move.NORMAL
-	_seated = st.in_car()
+	_seated = st.move == PlayerState.Move.DRIVE
 	_swing += delta
 	var vel := soldier.velocity
 	var flat := Vector3(vel.x, 0, vel.z)
@@ -370,7 +370,7 @@ func _process(delta: float) -> void:
 	_rush = move_toward(_rush, 1.0 if st.sprinting else 0.0, delta / .15)
 	_tuck = move_toward(_tuck, 1.0 if st.reloading() and st.reload_left > .25 else 0.0, delta / .22)
 	var local := Basis(Vector3.UP, -_body_yaw) * flat
-	if _seated or st.flying():  # carried, not walking
+	if st.in_car() or st.flying():  # carried, not walking
 		local = Vector3.ZERO
 		speed = 0.0
 		_plants = []

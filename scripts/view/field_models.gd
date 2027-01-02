@@ -1,14 +1,15 @@
 class_name FieldModels
 extends RefCounted
-## What only Closing Ground has: the transport helicopter and the jeep, which are models by others (see CREDITS.md),
+## What only Closing Ground has: the transport helicopter and the armoured truck, which are models by others (see CREDITS.md),
 ## and parachutes and the small things lying about, built from shapes here. In metres, pointing along -z.
 
 const DARK := Color(.085, .09, .095)
-const WHEELS := [Vector3(-.665, .421, -1.114), Vector3(.665, .421, -1.114), Vector3(-.665, .421, 1.113), Vector3(.665, .421, 1.113)]
-const WHEEL := .421  ## radius
-const STEER := Vector3(-.336, 1.155, -.048)
+const WHEELS := [Vector3(-.862, .529, -1.628), Vector3(.862, .529, -1.628), Vector3(-.862, .529, 1.422), Vector3(.862, .529, 1.422)]
+const WHEEL := .529  ## radius
+const STEER := Vector3(-.386, 1.265, -.518)
 const STEER_TILT := .84  ## how far its axis leans back from straight up
 const STEER_AXIS := Vector3(0, .667, .745)
+const TINT := Color(.92, .92, .88)  ## of the truck, whose paint is rather pale under our sky
 const ROTOR := Vector3(0, 2.484, -.235)
 const TAIL_ROTOR := Vector3(.467, 2.38, 10.30)
 const RISERS := 1.62  ## height at which a parachute's lines come together, over the feet
@@ -51,23 +52,23 @@ static func _paint(name: String) -> Material:
 			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			m.roughness = .06
 			m.metallic_specular = .9
-		"jeep_glass":
+		"tiger_glass":
 			var pane := ShaderMaterial.new()
 			pane.shader = preload("res://scripts/view/cracked.gdshader")
 			_paints[name] = pane
 			return pane
-		"jeep_body", "jeep_things":  # can be dented
+		"tiger_hull", "tiger_gear":  # can be dented
 			var skin := ShaderMaterial.new()
 			skin.shader = preload("res://scripts/view/dented.gdshader")
-			skin.set_shader_parameter("tint", Color(.68, .68, .62))
+			skin.set_shader_parameter("tint", TINT)
 			skin.set_shader_parameter("colour_map", load(VEHICLES % (name + "_colour.jpg")))
 			skin.set_shader_parameter("arm_map", load(VEHICLES % (name + "_arm.jpg")))
 			_paints[name] = skin
 			return skin
 		_:
 			var pictures := VEHICLES % ("transport" if name == "hull" else name)
-			if name.begins_with("jeep"):
-				m.albedo_color = Color(.68, .68, .62)  # rather pale under our sky
+			if name.begins_with("tiger"):
+				m.albedo_color = TINT
 			m.albedo_texture = load(pictures + "_colour.jpg")
 			m.roughness_texture = load(pictures + "_arm.jpg")
 			m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
@@ -168,16 +169,16 @@ static func _bar(to: Node3D, mat: Material, points: Array, r := .028) -> void:
 		mi.transform = Transform3D(Basis(x, y, x.cross(y)), (a + b) / 2)
 
 
-## The jeep. `body` holds what a crash can bend or tear off, each part in the jeep's own space; `wheel0` to `wheel3` are its wheels, front left first, each with a child `turn` that rolls;
+## The truck. `body` holds what a crash can bend or tear off, each part in the truck's own space; `wheel0` to `wheel3` are its wheels, front left first, each with a child `turn` that rolls;
 ## `steer` is the steering wheel.
 static func car() -> Node3D:
 	var root := Node3D.new()
-	var parts := _model("jeep.glb")
+	var parts := _model("tiger.glb")
 	var body := Node3D.new()
 	body.name = "body"
 	root.add_child(body)
 	for part: String in parts:
-		if part not in ["steer", "wheel"]:
+		if part != "wheel":
 			parts[part].name = "shell" if part == "body" else part
 			body.add_child(parts[part])
 	# What is seen under the hood once it is gone.
@@ -190,10 +191,20 @@ static func car() -> Node3D:
 	engine.remove_child(lump)
 	engine.free()
 	lump.name = "engine"
+	lump.position = Vector3(0, .28, -.65)
 	body.add_child(lump)
-	parts.steer.name = "steer"
-	parts.steer.position = STEER
-	root.add_child(parts.steer)
+	# Theirs is empty inside: what those in the hatch stand on, and a wheel to hold on to.
+	Parts.add(body, Parts.block(Vector3(1.30, .05, .55), .01), iron, Vector3(0, .91, .55)).name = "stand"
+	var steer := Node3D.new()
+	steer.name = "steer"
+	steer.position = STEER
+	root.add_child(steer)
+	var rim := TorusMesh.new()
+	rim.inner_radius = .165
+	rim.outer_radius = .195
+	rim.rings = 24
+	rim.ring_segments = 8
+	Parts.add(steer, rim, iron, Vector3.ZERO, Vector3(STEER_TILT, 0, 0))
 	for i in 4:
 		var w := Node3D.new()
 		w.name = "wheel%d" % i

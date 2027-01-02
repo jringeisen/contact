@@ -1,5 +1,5 @@
 shader_type spatial;
-// Paint and metal of a jeep that crashes have pushed in, see CarView. All of it is in the jeep's own space.
+// Paint and metal of a truck that crashes have pushed in, see CarView. All of it is in the truck's own space.
 render_mode cull_disabled;
 
 uniform sampler2D colour_map : source_color, filter_linear_mipmap_anisotropic;
@@ -54,4 +54,5 @@ void fragment() {
 	ROUGHNESS = mix(arm.g, .48, bare);
 	METALLIC = mix(arm.b, .75, bare);
 	SPECULAR = .4;
+	AO = arm.r;
 }

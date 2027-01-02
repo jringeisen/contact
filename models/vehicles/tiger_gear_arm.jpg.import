@@ -2,9 +2,9 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cgmtfd0walw5l"
-path.s3tc="res://.godot/imported/jeep_body_arm.jpg-c2c1714268504a644d15c413caf0a8dd.s3tc.ctex"
-path.etc2="res://.godot/imported/jeep_body_arm.jpg-c2c1714268504a644d15c413caf0a8dd.etc2.ctex"
+uid="uid://b88eo4egx7vp8"
+path.s3tc="res://.godot/imported/tiger_gear_arm.jpg-b9dbbf41e3ca7feca6d97e7d8c809608.s3tc.ctex"
+path.etc2="res://.godot/imported/tiger_gear_arm.jpg-b9dbbf41e3ca7feca6d97e7d8c809608.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -12,8 +12,8 @@ metadata={
 
 [deps]
 
-source_file="res://models/vehicles/jeep_body_arm.jpg"
-dest_files=["res://.godot/imported/jeep_body_arm.jpg-c2c1714268504a644d15c413caf0a8dd.s3tc.ctex", "res://.godot/imported/jeep_body_arm.jpg-c2c1714268504a644d15c413caf0a8dd.etc2.ctex"]
+source_file="res://models/vehicles/tiger_gear_arm.jpg"
+dest_files=["res://.godot/imported/tiger_gear_arm.jpg-b9dbbf41e3ca7feca6d97e7d8c809608.s3tc.ctex", "res://.godot/imported/tiger_gear_arm.jpg-b9dbbf41e3ca7feca6d97e7d8c809608.etc2.ctex"]
 
 [params]
 

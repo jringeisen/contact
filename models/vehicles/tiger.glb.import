@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://c6wv8nmurmgtf"
-path="res://.godot/imported/jeep.glb-d216e1c5f6e9a7e2d61749e6fefb887b.scn"
+uid="uid://bot3r3ferrtwo"
+path="res://.godot/imported/tiger.glb-6d89d608a44e51db7316084c3d10f64f.scn"
 
 [deps]
 
-source_file="res://models/vehicles/jeep.glb"
-dest_files=["res://.godot/imported/jeep.glb-d216e1c5f6e9a7e2d61749e6fefb887b.scn"]
+source_file="res://models/vehicles/tiger.glb"
+dest_files=["res://.godot/imported/tiger.glb-6d89d608a44e51db7316084c3d10f64f.scn"]
 
 [params]
 
